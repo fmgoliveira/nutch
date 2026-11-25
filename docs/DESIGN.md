@@ -1,0 +1,80 @@
+# Design system
+
+Values live in `docs/design/tokens.yaml`. This file describes how to use them. The live reference is `docs/blueprint.html` (open in a browser; hover the island, scroll over it).
+
+## Principles
+
+1. **Glass, not chrome.** One acrylic surface, a hairline stroke, a 1 px top highlight. No borders inside, separation comes from `tile` fills and spacing.
+2. **Icons over words.** Labels are icons (Segoe Fluent Icons). Text is only for values.
+3. **Comfortable spacing.** 16 px island padding, 12 px gaps, 4 px grid.
+4. **Motion is physical.** Shape changes are springs; opacity and color are short eases. Everything is interruptible.
+5. **Color means something.** Accent marks active/on. `state.*` marks thresholds. Nothing else is colored except album art.
+
+## States and geometry
+
+| State | Size | Radius | Content |
+|---|---|---|---|
+| Compact | h 36, w = content (300–440) | 18 | Slots left / center / right |
+| Peek | Compact + `peek_grow` on each side | h/2 | Compact content, unchanged |
+| Activity | h 44 (one line) or 72 (two lines), w ≤ 440 | h/2 | Activity layout |
+| Expanded | 640 × content (240–440) | 30 | Page + indicator |
+| Ghost | Current size | current | Whole island at `ghost_opacity`, click-through |
+| Stashed | Slides up by its height + offset + shadow | — | — |
+| Hidden | Opacity 0, no hit region | — | — |
+
+Floating shape: all four corners rounded, `offset_top_floating` from the top edge. Notch shape (setting): top corners square, offset 0.
+
+## Compact layout
+
+```
+[ left slot ]          [ center slot ]          [ right slot ]
+ workspace dots          22:20                    wifi bt ◔ 87%
+```
+
+- Slots are configured per monitor profile (`docs/CONFIG.md`). Empty slots take 0 width; island width = padding + slots + gaps, clamped to min/max, animated with `spring.morph`.
+- Center slot is centered on the island, not between neighbors.
+- While media is playing and `media.compact` is `left` (default), the media chip (art 24 px r7 + equalizer bars) replaces the left slot; workspace dots return when playback stops.
+
+## Expanded views
+
+One view visible at a time, horizontal pages, mouse wheel to move, **no tabs**. Indicator: centered dots under the page, 12 px from the bottom padding.
+
+| View | Layout (inside 16 px padding, 12 px gaps) |
+|---|---|
+| Home | 2 columns 1.4fr / 1fr. Left: media tile (art 84 px r14, title, artist, progress 4 px, prev/play/next 18 px icons). Right: weather tile (icon, temp `display_lg`, "City · H / L" caption). If no media: calendar tile on the left. |
+| System | 4 equal tiles (CPU, RAM, GPU, NET) in a row; second row for GPU1, disk, Claude when enabled. Tile: icon top-left, value `display_md`, 60-point sparkline 30 px tall at the bottom. |
+| Controls | Row 1: 4 toggle tiles (Wi-Fi, Bluetooth, DND, Mic mute; configurable). Rows 2–3: sliders (volume, brightness) with icon left. Row 4: power buttons (lock, sleep, restart, shutdown) as icon tiles. |
+| Tray | Grid of tray icons 20 px in 36 px cells. |
+| Inbox | Notifications grouped by app (newest first), then updates summary. |
+
+View order, visibility and contents are config (`views:`).
+
+## Components
+
+| Component | Spec |
+|---|---|
+| Workspace dots | 6 px dots, 5 px gap, `track` color; active dot 16 px wide in `ink.primary`; width animates with `spring.morph`. Hover shows the workspace name as a caption under the island (Peek). Click focuses. |
+| Glyph | 16 px icon + optional value (`compact` type), 8 px between icon and value. Alert variant uses `state.*`. Badge: 6 px dot top-right in accent. |
+| Meter ring | 14 px diameter, 2 px stroke, track `track`, fill `ink.primary` or `state.*` past thresholds. |
+| Tile | `tile` fill, radius `concentric` (14), padding 14. Hover → `tile.hover_opacity`. Press → scale 0.98 with `spring.pop`. |
+| Sparkline | 60 samples, 1.5 px stroke `ink.primary`, optional 12% area fill, last point dot 3 px. Redrawn only on new sample. |
+| Slider | Track 6 px `track`, fill `ink.primary`, thumb 14 px appears on hover. Wheel over slider adjusts by 2. |
+| Toggle tile | 20 px icon centered. On: background accent at `accent_tile_opacity`, icon `ink.primary`. Off: `tile`, icon `ink.secondary`. |
+| Media chip (compact) | Art 24 px r7, title (max 20 chars, marquee when longer), 4 equalizer bars 3 px wide animating only while playing (Composition keyframes, not timers). |
+| Activity layouts | HUD: icon + bar + value. Media: art + title + eq. Notification: app icon 34 px r10 + title + one-line body. BT: device icon + name + battery ring. |
+| Carousel indicator | Dots `indicator.dot`, gap `indicator.gap`, active `dot_active_width`; width animates with `spring.page`; old dot shrinks while new one grows. Only in Expanded. |
+
+## Motion map
+
+| Transition | Shape | Content |
+|---|---|---|
+| Compact → Peek | `spring.pop` | none |
+| Peek → Expanded | `spring.expand` | out `out_ms`; tiles in after `in_delay_ms`, `stagger_ms` apart, blur `in_blur_from`→0, scale `in_scale_from`→1 |
+| Expanded → Compact | `spring.collapse` | content out first (`out_ms`), then shape |
+| Compact ↔ Activity | `spring.morph` (HUD uses `spring.pop`) | cross-fade as above |
+| Page change | Pages offset `spring.page` | neighbors at `page_neighbor` opacity and blur |
+| Ghost | none | opacity to `ghost_opacity` in `ghost_fade_ms`, `easing.standard` |
+| Stash / return | offset Y `spring.morph` | content out first |
+| Workspace change | active dot width `spring.morph` | none |
+
+Reduced motion (`SPI_GETCLIENTAREAANIMATION` false, or setting): springs become fades of `reduced_motion.replace_springs_with_fade_ms`; equalizer bars static.

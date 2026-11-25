@@ -1,0 +1,114 @@
+# Nutch design tokens. Source of truth for sizes, colors and motion.
+# Units: px are device-independent pixels (multiply by the monitor's DPI scale). Colors are sRGB.
+# The renderer loads these as defaults; theme config may override any of them by the same key.
+
+color:
+  glass:
+    tint: "#181A20"          # over the blurred backdrop
+    tint_opacity: 0.58
+    blur_radius: 30
+    saturation: 1.7
+    noise_opacity: 0.02
+    stroke: "#FFFFFF"        # 1 px inset hairline
+    stroke_opacity: 0.10
+    highlight: "#FFFFFF"     # 1 px top inner highlight
+    highlight_opacity: 0.06
+    fallback: "#1C1E24"      # solid, used when blur is unavailable or disabled
+    shadow: { color: "#000000", opacity: 0.35, blur: 32, offset_y: 12 }
+  tile: { color: "#FFFFFF", opacity: 0.06, hover_opacity: 0.09 }
+  track: { color: "#FFFFFF", opacity: 0.14 }
+  ink:
+    primary: "#F4F6FA"
+    secondary: { color: "#F4F6FA", opacity: 0.62 }
+  accent: system             # Windows accent (UISettings.GetColorValue(Accent)); a hex overrides
+  accent_tile_opacity: 0.30  # toggle "on" background
+  state:
+    good: "#7FC8A0"          # below thresholds.medium
+    warn: "#E6C07B"          # thresholds.medium .. thresholds.high
+    crit: "#E88A8A"          # >= thresholds.high
+  thresholds: { low: 25, medium: 50, high: 90 }   # from the user's YASB config
+  ghost_opacity: 0.12
+
+type:
+  family:
+    display: "Segoe UI Variable Display"
+    text: "Segoe UI Variable Text"
+    icons: "Segoe Fluent Icons"
+  numerals: tabular          # DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES on every value
+  scale:
+    display_lg: { size: 30, weight: 600 }   # weather temperature
+    display_md: { size: 20, weight: 600 }   # stat values
+    title:      { size: 15, weight: 600 }   # media title
+    body:       { size: 13, weight: 500 }
+    compact:    { size: 12.5, weight: 600 } # values in the compact island
+    caption:    { size: 11.5, weight: 500 } # secondary lines
+
+icon:
+  size: 16
+  size_toggle: 20
+  size_media_controls: 18
+  ink_rest: ink.secondary
+  ink_active: ink.primary
+
+space: [4, 8, 12, 16, 20, 24, 32, 40]
+island:
+  padding: 16                # content inset inside the island
+  gap: 12                    # between tiles and between compact slot items
+  offset_top_floating: 5     # range 4..6 (setting)
+  offset_top_notch: 0
+size:
+  compact:   { height: 36, min_width: 300, max_width: 440 }
+  peek_grow: 4               # px added on each side in Peek (range 4..6)
+  activity:  { height_single: 44, height_double: 72, max_width: 440 }
+  expanded:  { width: 640, min_height: 240, max_height: 440 }
+  hit_min: 28
+radius:
+  island: half_height        # height / 2, capped at radius.island_max
+  island_max: 30
+  tile: concentric           # island radius - island.padding (30 - 16 = 14)
+  control: 10
+  art_compact: 7
+  art_expanded: 14
+stroke:
+  meter: 2                   # ring stroke at 14 px diameter
+  sparkline: 1.5
+indicator:
+  dot: 6
+  dot_active_width: 18
+  gap: 6
+
+motion:
+  # Springs are specified as response (seconds) and damping ratio.
+  # The Phase 0 spike calibrates Composition `Period` for each spring so motion matches
+  # docs/blueprint.html, and writes the resulting Period values here.
+  spring:
+    morph:    { response: 0.42, damping: 0.80, period: null }   # size/radius changes
+    expand:   { response: 0.48, damping: 0.80, period: null }   # compact -> expanded
+    collapse: { response: 0.36, damping: 0.92, period: null }   # no overshoot
+    pop:      { response: 0.32, damping: 0.62, period: null }   # HUD, peek
+    page:     { response: 0.46, damping: 0.80, period: null }   # view paging + indicator
+  duration:
+    instant: 80
+    fast: 140
+    base: 220
+    slow: 360
+  easing:
+    standard: [0.2, 0.0, 0.0, 1.0]
+    exit: [0.3, 0.0, 0.8, 0.15]
+  content:
+    out_ms: 90               # outgoing layer fade
+    in_delay_ms: 120         # incoming layer waits for the shape
+    in_ms: 140
+    in_blur_from: 6
+    in_scale_from: 0.96
+    stagger_ms: 30           # tiles entering expanded view
+  page_neighbor: { opacity: 0.25, blur: 4 }
+  wheel_throttle_ms: 380
+  ghost_fade_ms: 180
+  reduced_motion: { replace_springs_with_fade_ms: 120 }
+
+behavior_defaults:
+  hover_delay_ms: 250
+  collapse_delay_ms: 400
+  activity_ms: { hud: 1200, media: 2500, notification: 4000, default: 2500 }
+  activity_priority: { warning: 5, notification: 4, hud: 3, media: 2, info: 1 }

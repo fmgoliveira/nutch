@@ -1,0 +1,173 @@
+# Architecture
+
+## Budgets
+
+These gate every release and every runtime PR. Measure with `tools/perf.ps1` (issue "Perf harness").
+
+| Metric | Budget | How measured |
+|---|---|---|
+| Idle private working set (island process) | < 25 MB (target < 20 MB) | `Get-Process nutch` → `PrivateMemorySize64` after 10 min idle, compact state, default config |
+| Idle CPU | < 0.1% average | `\Process(nutch)\% Processor Time` sampled 1 s for 10 min, divided by logical cores |
+| CPU while animating | No app-thread frames | Morph animations are Composition animations; no timers drive visual properties |
+| CPU while System view visible | < 0.3% average | Same counter while the System view is open |
+| Cold start to first frame | < 150 ms | Log timestamp from `main` to first `Commit` |
+| Release binary | < 6 MB | `target/release/nutch.exe` |
+| Settings app | Not counted while closed. < 60 MB while open | Separate process |
+
+## Workspace layout
+
+```
+nutch/
+  Cargo.toml                (workspace)
+  crates/
+    nutch/                  bin: the island process (window, composition, input, scheduler)
+    nutch-core/             lib: config types (serde + schemars), state store, messages, activity scheduler, pure logic. No Windows UI code; unit-testable.
+    nutch-providers/        lib: one module per data source (glazewm, media, audio, power, network, bluetooth, language, stats, gpu, weather, claude, notifications, updates, tray, scripts, hooks)
+    nutch-render/           lib: composition helpers (island visual, springs, surfaces, text/icon drawing, acrylic brush)
+    nutch-settings/         bin: settings app (eframe/egui), edits the YAML
+  docs/                     specs (this folder)
+  tools/perf.ps1            budget measurement
+```
+
+Preferred crates (ask before adding others): `windows` (pinned version, only needed features), `serde`, `serde_yaml_ng` (serde_yaml is archived), `schemars`, `notify` (file watching, debounced), `ureq` (blocking HTTP, rustls), `tungstenite` (GlazeWM WebSocket), `log` + `simplelog` or `tracing` with a file sink, `eframe` (settings only), `nvml-wrapper` (optional, behind a feature). **No tokio** in the island process.
+
+## Threads and data flow
+
+```
+provider threads ──typed Msg──► mpsc channel ──► DispatcherQueue.TryEnqueue ──► UI thread
+                                                                   │
+                                                         State store (nutch-core)
+                                                                   │
+                                                         Scheduler (activity queue)
+                                                                   │
+                                                  Composition tree updates + Commit
+```
+
+- **UI thread:** owns windows, the `Compositor`, all visuals, input. Runs a `DispatcherQueueController` created with `CreateDispatcherQueueController` (thread type `DQTYPE_THREAD_CURRENT`, apartment `DQTAT_COM_STA`) and a standard Win32 message loop.
+- **Provider threads:** each provider owns at most one thread (or none, if its API calls back on its own threads). Providers never touch UI objects. They send `Msg` values.
+- **No shared mutable state** across threads beyond channels.
+
+### Provider contract (`nutch-core`)
+
+```rust
+pub trait Provider: Send {
+    fn id(&self) -> &'static str;
+    /// Start pushing Msg into `tx`. Must not block.
+    fn start(&mut self, tx: Sender<Msg>, cfg: &ProviderConfig) -> Result<()>;
+    /// Visibility hint so pollers can slow down or stop. Event providers may ignore it.
+    fn set_demand(&mut self, demand: Demand); // Demand::{None, Background, Visible}
+    fn stop(&mut self);
+}
+```
+
+`Demand` drives polling: `None` = stopped, `Background` = slow history buffering only if the widget keeps history, `Visible` = the configured interval. The UI computes demand from which widgets are on screen.
+
+## Window model
+
+- One window **per monitor**, class `NutchIsland`, styles `WS_POPUP`, ex-styles `WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED` (layered only if needed for click-through; verify in the spike).
+- Sized to the **maximum** island bounds (expanded size + shadow margin), centered at the top of the monitor work area **ignoring** the taskbar.
+- Per-monitor DPI v2 (`SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)`), handle `WM_DPICHANGED` and `WM_DISPLAYCHANGE`. Monitor add/remove recreates windows.
+- **Hit-testing:** only the island's current rounded rect catches the mouse. Update with `SetWindowRgn` on state changes (to the target bounds at animation start), or answer `WM_NCHITTEST` with `HTTRANSPARENT` outside the shape; pick what the spike proves works with `WS_EX_NOREDIRECTIONBITMAP`.
+- Ghost mode toggles `WS_EX_TRANSPARENT`.
+- Composition: `ICompositorDesktopInterop::CreateDesktopWindowTarget(hwnd, isTopmost=true)`.
+
+## Island visual tree
+
+```
+DesktopWindowTarget.Root (ContainerVisual)
+└── IslandRoot (ContainerVisual)            Offset = centered, Size animated by spring
+    ├── Shadow (LayerVisual + DropShadow)
+    ├── Surface (SpriteVisual)              Brush = acrylic (see below) or solid tint
+    │     Clip = CompositionGeometricClip(CompositionRoundedRectangleGeometry)  ← Size + CornerRadius animated
+    ├── Stroke + Highlight (ShapeVisual)    1 px inset stroke, 1 px top highlight
+    └── Content (ContainerVisual, same clip)
+        ├── Layer.Compact
+        ├── Layer.Activity
+        └── Layer.Expanded
+              ├── Pages (ContainerVisual, Offset.X animated)
+              └── Indicator (dots)
+```
+
+- **Acrylic:** `Compositor.CreateHostBackdropBrush()` (window must set `DWMWA_USE_HOSTBACKDROPBRUSH = TRUE` via `DwmSetWindowAttribute`) → Gaussian blur effect (Win2D effect descriptions are not available in Rust: build the effect graph with `windows::UI::Composition` + the `Windows.Graphics.Effects` interop, or fall back to the host backdrop's own blur; the spike decides) → tint layer (`glass.tint`) → noise texture (tiny tiled surface). Fallback to solid `glass.fallback` when battery saver is on, transparency effects are off (`HKCU\...\Personalize\EnableTransparency = 0`), or on error.
+- **Springs:** `Compositor.CreateSpringVector2Animation()` / `CreateSpringScalarAnimation()`, with `DampingRatio` and `Period` from `tokens.yaml`. Starting a new animation on the same property retargets from the current value and velocity.
+- **Concentric radii:** inner tiles use an `ExpressionAnimation` `outer.CornerRadius - padding`.
+- **Text and icons:** `CompositionGraphicsDevice` from a D3D11/D2D device (`ICompositorInterop::CreateGraphicsDevice`), draw with `ICompositionDrawingSurfaceInterop::BeginDraw` using DirectWrite. Cache text layouts. Redraw only on content change. Handle device lost (`RenderingDeviceReplaced`).
+
+## Island state machine (`nutch-core`, pure)
+
+States: `Hidden`, `Compact`, `Peek`, `Activity(kind)`, `Expanded(view_index)`, `Ghost`, `Stashed`.
+
+| From | Event | To |
+|---|---|---|
+| Compact | pointer enter | Peek (start `hover_delay` timer) |
+| Peek | timer fires | Expanded(last view) |
+| Peek | pointer leave | Compact |
+| Compact / Peek | click, open hotkey | Expanded |
+| Expanded | pointer leave | (start `collapse_delay`) → Compact |
+| Expanded | pointer re-enter before delay | stays Expanded |
+| Expanded | Esc, click outside | Compact |
+| Expanded | wheel | Expanded(next/prev, wraps) |
+| Compact | wheel | stays, emits `GlazeWm::FocusWorkspace(next/prev)` |
+| Compact | activity arrives | Activity(kind) for its duration, then back |
+| Activity | higher-priority activity | Activity(new), old one resumes if time remains |
+| Expanded | activity arrives | stays Expanded; activity queued or dropped by its config |
+| any visible | ghost modifier held while pointer over island, or drag over island | Ghost |
+| Ghost | modifier released AND pointer left, or drag ended | previous |
+| any | stash hotkey | Stashed; again → previous |
+| Stashed / Hidden | pointer hits top edge of that monitor | Peek |
+| any | foreground fullscreen on that monitor | Hidden (unless per-app rule says Strip) |
+
+The state machine is a pure function `(State, Event, Config) -> (State, Vec<Effect>)` with unit tests for every row above.
+
+## Data sources
+
+| Widget | API | Model |
+|---|---|---|
+| Workspaces | GlazeWM IPC WebSocket `ws://localhost:6123`, `sub -e workspace_activated workspace_updated workspace_created workspace_deleted focus_changed`, query `query workspaces`; commands `command "focus --workspace <name>"` / `focus --next-workspace` / `--prev-workspace` | Push. Reconnect with backoff 1→30 s. Hide widget when offline. |
+| Active window | `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` + `EVENT_OBJECT_NAMECHANGE` filtered to the foreground hwnd | Push |
+| Fullscreen | Foreground window rect equals monitor rect and is not the desktop/shell; plus `SHQueryUserNotificationState` | Push (on foreground/location change) |
+| Media | WinRT `GlobalSystemMediaTransportControlsSessionManager`: `CurrentSessionChanged`, `MediaPropertiesChanged`, `PlaybackInfoChanged`, `TimelinePropertiesChanged` | Push. Thumbnail decoded with WIC at display size only. |
+| Volume / mic | Core Audio `IMMDeviceEnumerator`, `IAudioEndpointVolume::RegisterControlChangeNotify`, `IMMNotificationClient` for default device changes | Push |
+| Brightness | WMI `WmiMonitorBrightnessEvent` (root\wmi) for internal panels | Push |
+| Battery / power | `RegisterPowerSettingNotification` (`GUID_BATTERY_PERCENTAGE_REMAINING`, `GUID_ACDC_POWER_SOURCE`, `GUID_POWER_SAVING_STATUS`), `GetSystemPowerStatus`, WinRT `Battery.AggregateBattery.ReportUpdated` for watts | Push |
+| Wi-Fi | `WlanRegisterNotification` (ACM + MSM), `WlanQueryInterface` for SSID/signal | Push |
+| Network status | WinRT `NetworkInformation.NetworkStatusChanged` | Push |
+| Traffic | `GetIfTable2` deltas | Poll 1 s, only while visible |
+| Bluetooth | WinRT `DeviceWatcher` on `BluetoothDevice.GetDeviceSelectorFromConnectionStatus(Connected)` and BLE equivalent; radio state via `Radio.GetRadiosAsync` + `StateChanged` | Push |
+| Keyboard language | Foreground thread `GetKeyboardLayout(GetWindowThreadProcessId(fg))` re-read on foreground change and on `EVENT_OBJECT_FOCUS`/language hotkey; list via `GetKeyboardLayoutList` | Push-ish (event triggered reads) |
+| CPU / RAM | `GetSystemTimes`, `GlobalMemoryStatusEx` | Poll 2 s while visible; 5 s background history buffer |
+| GPU | PDH `\GPU Engine(*)\Utilization Percentage` summed per adapter LUID; `\GPU Adapter Memory(*)\Dedicated Usage`; temp via NVML when present | Poll 2 s while visible only |
+| Disk | `GetDiskFreeSpaceExW` for configured volumes | Every 60 s while visible |
+| Weather | Open-Meteo forecast + geocoding, `ureq` | Every 10 min; paused when locked/screen off |
+| Claude usage | See D14 | Every 60 s, cache 120 s on disk; status page `https://status.claude.com/api/v2/status.json` optional |
+| Notifications | `UserNotificationListener` (needs package identity, see P6) | Push |
+| Updates | `winget upgrade` / `scoop status` parsing; Windows Update via `Microsoft.Update.Session` COM `IUpdateSearcher::Search("IsInstalled=0")` | 4 h / 4 h / 24 h, background thread |
+| Tray | Research issue first | TBD |
+
+All timers pause when the session is locked or the display is off (`WTSRegisterSessionNotification`, `GUID_CONSOLE_DISPLAY_STATE`).
+
+## YASB parity map
+
+| YASB widget | Compact | Expanded view | Activity |
+|---|---|---|---|
+| glazewm_workspaces | Left: dots, active dot wide | Home: (optional) workspace list | Workspace switch pulse |
+| claude_usage | Right: ring (5 h); right-click toggles 7 d | System: 5 h, 7 d, per-model weekly, reset times | Thresholds (default 80, 95) |
+| active_window | Optional slot | Home: title, exe, class | none |
+| clock | Center | Home: calendar | none (timers later) |
+| open_meteo | none by default | Home: weather tile + hourly | none |
+| media | Replaces left slot while playing | Home: art, title, artist, scrubber, controls | Track change |
+| systray | none | Tray view | none |
+| wifi, bluetooth | Right: icons | Controls: toggles, lists | BT connect/disconnect |
+| cpu, memory, gpu0, gpu1, disk, traffic | Optional ring | System view: stat tiles with sparklines | High usage (opt-in) |
+| language | Right: code, only when not default | Controls: layout list | Layout switched |
+| battery | Right: percent | Controls: watts, time remaining, power mode | Plug/unplug, low battery |
+| notifications | Badge dot | Inbox view | Toast-style activity |
+| update_check | Badge dot | Inbox: counts per source, "Update all" | Daily summary |
+| control_center, volume, microphone, power_menu | none | Controls view | Volume/brightness/mic HUD |
+
+## Known risks
+
+- **Systray hosting** has no public API. YASB intercepts `Shell_TrayWnd` messages. Needs a research issue before implementation.
+- **Notifications** need package identity (sparse MSIX) and user consent.
+- **Host backdrop + custom blur from Rust** has few examples. The Phase 0 spike must prove it, or choose the fallback (system backdrop on a shaped window).
+- **GPU temperature/VRAM** is vendor-specific.

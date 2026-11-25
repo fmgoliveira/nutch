@@ -1,0 +1,93 @@
+# Configuration
+
+- Path: `%USERPROFILE%\.config\nutch\config.yaml` (D23). Override: `--config <path>` or `NUTCH_CONFIG`.
+- Missing file: write `docs/examples/config.yaml` there on first run.
+- Format: YAML, parsed with `serde_yaml_ng` into the types in `nutch-core::config`. Unknown keys are an error with line/column, shown as an activity ("Config error: line 12 …") and logged; the last valid config stays active.
+- Schema: `nutch --print-schema > config.schema.json` (schemars). The example file starts with `# yaml-language-server: $schema=./config.schema.json`; the island writes the schema next to the config on start.
+- Hot reload: `notify` watcher on the file's directory, 200 ms debounce, reload only when the parsed value changed. The settings app writes atomically (temp file + rename).
+- Every key has a default. A config containing only `{}` is valid.
+- Durations accept `250ms`, `2.5s`, `10m`, `4h`.
+
+## Top-level keys
+
+```yaml
+appearance:
+  shape: pill            # pill | notch                      (D17)
+  offset_top: 5          # 4..6 for pill; ignored for notch  (D6)
+  surface: auto          # auto | acrylic | solid   (auto = acrylic unless battery saver or transparency is off)
+  accent: system         # system | "#RRGGBB"
+  media_tint: true       # tint accent from album art while playing
+  motion_scale: 1.0      # 0.5..2.0 multiplies spring response and durations
+  reduced_motion: auto   # auto | on | off
+  tokens: {}             # optional overrides of docs/design/tokens.yaml keys, e.g. { color.glass.tint_opacity: 0.5 }
+
+behavior:
+  open_on: hover         # hover | click   (click still works when hover)
+  hover_delay: 250ms
+  collapse_delay: 400ms
+  open_hotkey: "Win+Alt+Space"
+  ghost:
+    enabled: true
+    modifier: alt        # alt | ctrl | shift   (D18)
+  drag_through: true
+  stash_hotkey: "Win+Alt+N"
+  hide_in_fullscreen: true
+  edge_reveal: true      # pointer at top edge reveals a stashed/hidden island as Peek
+  app_rules:             # per-app behavior while that exe is foreground
+    - exe: "eldenring.exe"
+      mode: strip        # strip | hide | normal
+  scroll:
+    compact: workspaces  # workspaces | none
+    expanded: pages      # pages | none
+
+monitors:
+  primary: full          # profile name
+  "*": lite              # every other monitor
+  # "\\\\.\\DISPLAY2": full   # by device name, optional
+
+profiles:
+  full:
+    compact:
+      left: [workspaces, media]
+      center: [clock]
+      right: [claude, wifi, bluetooth, language, battery, notifications_badge, updates_badge]
+    views: [home, system, controls, tray, inbox]
+  lite:
+    compact:
+      left: [workspaces, media]
+      center: [clock]
+      right: [claude, wifi, bluetooth, language, battery]
+    views: [home, controls, tray]
+
+activities:            # per activity kind: enabled, duration, priority
+  media.track_changed: { enabled: true, duration: 2.5s, priority: 2 }
+  audio.volume:        { enabled: true, duration: 1.2s, priority: 3 }
+  audio.mic_mute:      { enabled: true, duration: 1.2s, priority: 3 }
+  display.brightness:  { enabled: true, duration: 1.2s, priority: 3 }
+  bluetooth.connected: { enabled: true, duration: 2.5s, priority: 2 }
+  power.plugged:       { enabled: true, duration: 2.0s, priority: 2 }
+  power.low:           { enabled: true, duration: 4.0s, priority: 5, at: [20, 10] }
+  claude.threshold:    { enabled: true, duration: 3.0s, priority: 4, at: [80, 95] }
+  notification:        { enabled: true, duration: 4.0s, priority: 4 }
+  language.changed:    { enabled: true, duration: 1.2s, priority: 1 }
+  workspace.changed:   { enabled: false }
+
+widgets:               # per-widget options; each widget issue defines its block
+  clock: { format: "%H:%M", alt_format: "%A, %d %B %Y %H:%M:%S" }
+  workspaces: { hide_if_offline: true }
+  claude: { interval: 60s, cache_ttl: 120s, ring: five_hour, thresholds: [80, 95] }
+  weather: { units: metric, interval: 10m, location: auto }  # auto | { lat, lon, name }
+  stats: { cpu_interval: 2s, ram_interval: 5s, gpu_interval: 2s, history: 60, disk_volumes: [C, D, E, F] }
+  traffic: { interval: 1s }
+  updates: { winget: { interval: 4h, exclude: [Microsoft.Edge] }, scoop: { interval: 4h }, windows_update: { interval: 24h } }
+  bluetooth: { aliases: { "DOQAUS LIFE 4": headphones, "Buds": headphones } }
+  controls:
+    toggles: [wifi, bluetooth, dnd, mic_mute]
+    sliders: [volume, brightness]
+    power: [lock, sleep, restart, shutdown]
+
+scripts: []            # script widgets, see the Script widgets issue
+hooks: { enabled: false, port: 18923 }   # local hook endpoint, loopback only
+```
+
+The issue that implements a widget owns that widget's `widgets.<name>` block and must keep this file in sync.
