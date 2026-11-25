@@ -1,0 +1,599 @@
+<title>Nutch Blueprint</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column (~760px) with a sticky section index on wide screens; live island stage opens the page. Dark-first, the island itself is always black. */
+:root{
+  --bg:#0c0e13; --surface:#141821; --surface-2:#1b202b; --line:#262c39;
+  --fg:#e6e9f0; --muted:#8b93a7; --accent:#92a6c8; --accent-2:#c8d4ea;
+  --good:#7fc8a0; --warn:#e6c07b; --crit:#e88a8a;
+  --glass:rgba(24,26,32,.58); --glass-stroke:rgba(255,255,255,.10); --glass-hi:rgba(255,255,255,.06); --tile:rgba(255,255,255,.06); --tile-hover:rgba(255,255,255,.09); --track:rgba(255,255,255,.14); --sys-accent:#4cc2ff; --island-fg:#f4f6fa; --island-dim:rgba(244,246,250,.62);
+  --f-display:"Segoe UI Variable Display","Geist",system-ui,sans-serif;
+  --f-text:"Segoe UI Variable Text","Geist",system-ui,sans-serif;
+  --f-mono:"Geist Mono",ui-monospace,"Cascadia Mono",Consolas,monospace;
+  --spring-soft:linear(0,0.006,0.025 2.8%,0.101 6.1%,0.539 18.9%,0.721 25.3%,0.849 31.5%,0.937 38.1%,0.968 41.8%,0.991 45.7%,1.006 50.1%,1.015 55%,1.017 63.9%,1.001 85.5%,1);
+  --spring-bouncy:linear(0,0.009,0.035 2.1%,0.141,0.281 6.7%,0.723 12.9%,0.938 16.7%,1.017,1.077,1.121,1.149 24.3%,1.159,1.163,1.161,1.154 29.9%,1.129 32.8%,1.051 39.6%,1.017 43.1%,0.991,0.977 51%,0.974 53.8%,0.975 57.1%,0.997 69.8%,1.003 76.9%,1);
+  color-scheme:dark;
+}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){
+  --bg:#f4f5f8; --surface:#ffffff; --surface-2:#eceff4; --line:#dde1e9;
+  --fg:#151924; --muted:#5d6579; --accent:#4d6591; --accent-2:#2f4570;
+  --good:#2f8a5b; --warn:#a2761f; --crit:#b84a4a; color-scheme:light}}
+:root[data-theme="light"]{
+  --bg:#f4f5f8; --surface:#ffffff; --surface-2:#eceff4; --line:#dde1e9;
+  --fg:#151924; --muted:#5d6579; --accent:#4d6591; --accent-2:#2f4570;
+  --good:#2f8a5b; --warn:#a2761f; --crit:#b84a4a; color-scheme:light}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--f-text);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 64px}
+.wrap{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:180px minmax(0,1fr);gap:48px}
+nav.toc{position:sticky;top:calc(env(safe-area-inset-top,0px) + 24px);align-self:start;padding-top:24px;font-size:13px;display:flex;flex-direction:column;gap:6px}
+nav.toc a{color:var(--muted);text-decoration:none}
+nav.toc a:hover,nav.toc a:focus-visible{color:var(--fg)}
+nav.toc b{font:600 11px/1 var(--f-text);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:12px 0 2px}
+main{min-width:0;max-width:780px}
+@media (max-width:860px){.wrap{grid-template-columns:minmax(0,1fr)}nav.toc{display:none}}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;line-height:1.2;margin:0}
+h1{font-size:clamp(32px,5vw,44px);font-weight:700;letter-spacing:-.02em}
+h2{font-size:24px;font-weight:650;margin-top:56px;padding-top:8px;letter-spacing:-.01em}
+h3{font-size:17px;font-weight:600;margin-top:28px}
+p{margin:10px 0}
+.eyebrow{font:600 11px/1 var(--f-text);letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+.lede{color:var(--muted);max-width:62ch}
+code,.mono{font-family:var(--f-mono);font-size:.88em}
+code{background:var(--surface-2);padding:1px 5px;border-radius:5px}
+a{color:var(--accent)}
+.tbl{overflow-x:auto;margin:14px 0;border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;min-width:560px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:12px;letter-spacing:.04em;text-transform:uppercase;background:var(--surface)}
+tr:last-child td{border-bottom:0}
+td.num{font-variant-numeric:tabular-nums;font-family:var(--f-mono);font-size:12.5px;white-space:nowrap}
+tr.pick td{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.chip{display:inline-block;font:600 11px/1 var(--f-text);padding:4px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.chip.ok{color:var(--good);border-color:color-mix(in srgb,var(--good) 40%,transparent)}
+.chip.ask{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,transparent)}
+.chip.risk{color:var(--crit);border-color:color-mix(in srgb,var(--crit) 40%,transparent)}
+ul{padding-left:20px;margin:8px 0}
+li{margin:4px 0}
+pre.code{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;overflow-x:auto;font:12.5px/1.55 var(--f-mono);color:var(--fg)}
+.callout{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:12px 16px;margin:14px 0}
+
+/* ---------- hero stage ---------- */
+.stage{margin-top:calc(-1 * env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 0px)}
+.screen{position:relative;height:320px;border-radius:0 0 18px 18px;overflow:hidden;
+  background:radial-gradient(40% 60% at 30% 10%,#e07b5a 0%,transparent 70%),radial-gradient(45% 70% at 72% 0%,#5a7fe0 0%,transparent 70%),radial-gradient(60% 80% at 50% 100%,#3b2a5c 0%,transparent 70%),#10131b;border:1px solid var(--line);border-top:0}
+.screen::after{content:"";position:absolute;inset:auto 0 0 0;height:40%;background:linear-gradient(transparent,rgba(0,0,0,.35))}
+.controls{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}
+.controls button{font:500 13px var(--f-text);color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:7px 13px;cursor:pointer}
+.controls button[aria-pressed="true"]{background:var(--accent);color:#0c0e13;border-color:var(--accent)}
+.controls button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hint{font-size:12.5px;color:var(--muted)}
+
+/* ---------- the island ---------- */
+.island{position:absolute;left:50%;top:5px;translate:-50% 0;background:var(--glass);color:var(--island-fg);
+  -webkit-backdrop-filter:blur(30px) saturate(170%);backdrop-filter:blur(30px) saturate(170%);
+  outline:1px solid var(--glass-stroke);outline-offset:-1px;
+  font:500 12.5px/1 var(--f-text);overflow:hidden;z-index:2;
+  width:var(--w);height:var(--h);border-radius:var(--r);
+  transition:width .52s var(--spring-soft),height .52s var(--spring-soft),border-radius .52s var(--spring-soft);
+  box-shadow:inset 0 1px 0 var(--glass-hi),0 12px 32px rgba(0,0,0,.35)}
+.island[data-state="compact"]{--w:360px;--h:36px;--r:18px}
+.island[data-state="media"]{--w:400px;--h:44px;--r:22px}
+.island[data-state="hud"]{--w:320px;--h:44px;--r:22px;transition-timing-function:var(--spring-bouncy)}
+.island[data-state="notify"]{--w:440px;--h:72px;--r:28px}
+.island[data-state="ghost"]{--w:360px;--h:36px;--r:18px;opacity:.12;transition:opacity .18s ease-out,width .52s var(--spring-soft)}
+.island[data-state="ghost"] .l-compact{opacity:1;filter:none;scale:1}
+.island[data-state="expanded"]{--w:min(640px,calc(100% - 24px));--h:250px;--r:30px}
+.island[data-state="peek"]{--w:372px;--h:40px;--r:20px}
+.island[data-state="peek"] .l-compact{opacity:1;filter:none;scale:1}
+.layer{position:absolute;inset:0;display:flex;align-items:center;gap:12px;padding:0 16px;opacity:0;filter:blur(6px);scale:.96;
+  transition:opacity .14s ease-out,filter .14s ease-out,scale .22s var(--spring-soft);pointer-events:none}
+.island[data-state="compact"] .l-compact,.island[data-state="media"] .l-media,.island[data-state="hud"] .l-hud,
+.island[data-state="notify"] .l-notify,.island[data-state="expanded"] .l-expanded{opacity:1;filter:none;scale:1;transition-delay:.12s;pointer-events:auto}
+.l-compact{justify-content:space-between}
+.ws{display:flex;gap:5px;align-items:center}
+.ws i{width:6px;height:6px;border-radius:3px;background:var(--track);transition:width .3s var(--spring-soft),background .2s}
+.ws i.on{width:16px;background:var(--island-fg)}
+.time{font:600 13px var(--f-display);font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.glyphs{display:flex;gap:9px;align-items:center;color:var(--island-dim)}
+.glyphs svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8}
+.ring{width:14px;height:14px;border-radius:50%;background:conic-gradient(var(--island-fg) calc(var(--p)*1%),var(--track) 0);mask:radial-gradient(circle,transparent 4.6px,#000 5px)}
+.art{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#d07a55,#6a3c8c);flex:none}
+.eq{display:flex;gap:2px;align-items:flex-end;height:14px;margin-left:auto}
+.eq i{width:3px;background:#e09a72;border-radius:2px;animation:eq 0.9s ease-in-out infinite}
+.eq i:nth-child(2){animation-delay:-.3s}.eq i:nth-child(3){animation-delay:-.6s}.eq i:nth-child(4){animation-delay:-.45s}
+@keyframes eq{0%,100%{height:4px}50%{height:14px}}
+.track{display:flex;flex-direction:column;gap:3px;min-width:0}
+.track small{color:var(--island-dim);font-size:11px}
+.bar{flex:1;height:6px;border-radius:3px;background:var(--track);overflow:hidden}
+.bar b{display:block;height:100%;width:62%;background:var(--island-fg);border-radius:3px}
+.l-notify .app{width:34px;height:34px;border-radius:10px;background:#5865f2;flex:none}
+.l-notify .txt{display:flex;flex-direction:column;gap:5px;min-width:0}
+.l-notify .txt small{color:var(--island-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.l-expanded{display:flex;flex-direction:column;gap:12px;padding:16px;align-items:stretch}
+.ic{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.viewport{flex:1;overflow:hidden;border-radius:14px;min-height:0}
+.pages{display:flex;height:100%;transition:transform .46s var(--spring-soft)}
+.page{flex:0 0 100%;height:100%;display:grid;gap:12px;transition:opacity .2s ease-out,filter .2s ease-out}
+.page:not(.cur){opacity:.25;filter:blur(4px)}
+.p-home{grid-template-columns:1.4fr 1fr}
+.p-sys{grid-template-columns:repeat(4,minmax(0,1fr))}
+.p-ctl{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:1fr auto auto}
+.tile{background:var(--tile);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;min-width:0;color:var(--island-fg)}
+.tile .ic{color:var(--island-dim)}
+.mediaT{flex-direction:row;align-items:center;gap:14px}
+.mediaT .art{width:84px;height:84px;border-radius:14px}
+.mctl{display:flex;gap:16px;margin-top:6px}.mctl .ic{color:var(--island-fg);width:18px;height:18px}
+.wx{justify-content:space-between}
+.wx b{font:600 30px/1 var(--f-display)}
+.wx small,.stat small{color:var(--island-dim);font-size:11.5px}
+.stat{justify-content:space-between}
+.stat b{font:600 20px/1 var(--f-display);font-variant-numeric:tabular-nums}
+.stat svg.spark{width:100%;height:30px;overflow:visible}
+.tog{align-items:center;justify-content:center;gap:0}
+.tog.on{background:color-mix(in srgb,var(--sys-accent) 30%,transparent)}.tog.on .ic{color:var(--island-fg)}
+.tog .ic{width:20px;height:20px}
+.sl{grid-column:1 / -1;flex-direction:row;align-items:center;gap:12px;padding:10px 14px}
+.sl .bar{height:6px}
+.track .bar{flex:none;width:180px;max-width:100%}
+.pager{display:flex;justify-content:center;gap:6px;height:6px}
+.pager i{width:6px;height:6px;border-radius:3px;background:var(--track);transition:width .42s var(--spring-soft),background .2s}
+.pager i.on{width:18px;background:var(--island-fg)}
+@media (max-width:560px){.p-home{grid-template-columns:1fr}.wx{display:none}.p-sys{grid-template-columns:repeat(2,minmax(0,1fr))}.stat svg.spark{display:none}}
+@media (prefers-reduced-motion:reduce){.island,.layer,.ws i{transition-duration:.01s!important}.eq i{animation:none;height:8px}}
+
+/* ---------- design-system specimens ---------- */
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:14px 0}
+.sw{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
+.sw div{height:52px}
+.sw p{margin:0;padding:8px 10px;font-size:12px;line-height:1.4}
+.sw p span{display:block;font-family:var(--f-mono);color:var(--muted);font-size:11px}
+.typeRow{display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}
+.typeRow .mono{color:var(--muted);font-size:11.5px}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:14px 0}
+.state{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:14px;display:flex;flex-direction:column;gap:8px}
+.mini{height:48px;display:flex;justify-content:center;align-items:flex-start;padding-top:3px;background:linear-gradient(120deg,#e07b5a55,#5a7fe055),var(--surface-2);border-radius:8px;overflow:hidden}
+.mini i{display:block;background:rgba(24,26,32,.62);outline:1px solid rgba(255,255,255,.12);outline-offset:-1px;border-radius:var(--r);width:var(--w);height:var(--h)}
+.state b{font-family:var(--f-display)}
+.state small{color:var(--muted);font-size:12.5px;line-height:1.5}
+.curve{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.curve .track2{flex:1;height:22px;position:relative;background:var(--surface-2);border-radius:11px}
+.curve .dot{position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:var(--accent)}
+.curve.run .dot{animation:slide 1.2s var(--e) infinite alternate}
+@keyframes slide{to{left:calc(100% - 19px)}}
+.curve code{min-width:150px}
+@media (prefers-reduced-motion:reduce){.curve.run .dot{animation:none}}
+</style>
+
+<div class="wrap">
+<nav class="toc" aria-label="Sections">
+  <b>Plan</b>
+  <a href="#decisions">Decisions</a>
+  <a href="#stack">Stack</a>
+  <a href="#architecture">Architecture</a>
+  <a href="#dodge">Getting out of the way</a>
+  <a href="#parity">YASB parity</a>
+  <a href="#custom">Customization</a>
+  <a href="#settings">Settings app</a>
+  <a href="#motion-eng">Animation engine</a>
+  <a href="#roadmap">Roadmap and risks</a>
+  <b>Design system</b>
+  <a href="#ds-states">Island states</a>
+  <a href="#ds-color">Color</a>
+  <a href="#ds-type">Type</a>
+  <a href="#ds-space">Space and shape</a>
+  <a href="#ds-motion">Motion</a>
+  <a href="#ds-components">Components</a>
+</nav>
+
+<main>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 6 9 12l9 6zM6 6v12"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m6 6 9 6-9 6zM18 6v12"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+  <symbol id="i-ram" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 17v3M11 17v3M15 17v3M7 10v4M11 10v4M15 10v4"/></symbol>
+  <symbol id="i-gpu" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="15" cy="12" r="3"/><path d="M6 10h3M6 14h3"/></symbol>
+  <symbol id="i-net" viewBox="0 0 24 24"><path d="M8 4v16M8 20l-4-4M8 20l4-4M16 20V4M16 4l-4 4M16 4l4 4"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-bt" viewBox="0 0 24 24"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></symbol>
+</svg>
+<section class="stage" aria-label="Live island preview">
+  <div class="screen">
+    <div class="island" id="island" data-state="compact" role="img" aria-label="Nutch island preview">
+      <div class="layer l-compact">
+        <div class="ws" aria-label="Workspaces"><i></i><i class="on"></i><i></i><i></i></div>
+        <span class="time" id="clock">22:20</span>
+        <div class="glyphs">
+          <svg aria-label="Wi-Fi"><use href="#i-wifi"/></svg><svg aria-label="Bluetooth"><use href="#i-bt"/></svg>
+          <span class="ring" style="--p:42" title="Claude usage 42%"></span>
+          <span class="mono" style="font-size:11.5px">87%</span>
+        </div>
+      </div>
+      <div class="layer l-media">
+        <span class="art" style="width:24px;height:24px"></span>
+        <div class="track"><span>Nightcall</span></div>
+        <div class="eq"><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="layer l-hud">
+        <svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:#fff;fill:none;stroke-width:1.8"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>
+        <div class="bar"><b></b></div>
+        <span class="mono" style="font-size:12px">62</span>
+      </div>
+      <div class="layer l-notify">
+        <span class="app"></span>
+        <div class="txt"><span>Discord · #nutch-dev</span><small>Can you push the composition spike tonight?</small></div>
+      </div>
+      <div class="layer l-expanded">
+        <div class="viewport"><div class="pages" id="pages">
+          <div class="page p-home cur" aria-label="Home">
+            <div class="tile mediaT"><span class="art"></span><div class="track"><span style="font:600 15px var(--f-display)">Nightcall</span><small>Kavinsky · OutRun</small><div class="bar" style="margin-top:8px;height:4px"><b style="width:38%"></b></div><div class="mctl"><svg class="ic"><use href="#i-prev"/></svg><svg class="ic"><use href="#i-pause"/></svg><svg class="ic"><use href="#i-next"/></svg></div></div></div>
+            <div class="tile wx"><svg class="ic"><use href="#i-sun"/></svg><b>17°</b><small>Lisbon · 19° / 12°</small></div>
+          </div>
+          <div class="page p-sys" aria-label="System">
+            <div class="tile stat"><svg class="ic"><use href="#i-cpu"/></svg><b>8%</b><svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none"><polyline points="0,22 10,20 20,24 30,16 40,18 50,12 60,19 70,15 80,21 90,17 100,19" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></div>
+            <div class="tile stat"><svg class="ic"><use href="#i-ram"/></svg><b>41%</b><svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none"><polyline points="0,16 20,16 30,15 50,15 60,14 80,14 100,13" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></div>
+            <div class="tile stat"><svg class="ic"><use href="#i-gpu"/></svg><b>3%</b><svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none"><polyline points="0,27 20,26 30,22 40,27 60,27 70,25 100,27" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></div>
+            <div class="tile stat"><svg class="ic"><use href="#i-net"/></svg><b>1.2M</b><svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none"><polyline points="0,25 10,18 20,24 30,8 40,20 50,26 60,14 70,22 80,10 90,24 100,18" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></div>
+          </div>
+          <div class="page p-ctl" aria-label="Controls">
+            <div class="tile tog on"><svg class="ic"><use href="#i-wifi"/></svg></div><div class="tile tog on"><svg class="ic"><use href="#i-bt"/></svg></div><div class="tile tog"><svg class="ic"><use href="#i-moon"/></svg></div><div class="tile tog"><svg class="ic"><use href="#i-mic"/></svg></div>
+            <div class="tile sl"><svg class="ic"><use href="#i-vol"/></svg><div class="bar"><b style="width:62%"></b></div></div>
+            <div class="tile sl"><svg class="ic"><use href="#i-sun"/></svg><div class="bar"><b style="width:80%"></b></div></div>
+          </div>
+        </div></div>
+        <div class="pager" id="pager" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="controls" role="group" aria-label="Island state">
+    <button data-s="compact" aria-pressed="true">Compact</button>
+    <button data-s="media" aria-pressed="false">Media activity</button>
+    <button data-s="hud" aria-pressed="false">Volume HUD</button>
+    <button data-s="notify" aria-pressed="false">Notification</button>
+    <button data-s="expanded" aria-pressed="false">Expanded</button>
+    <button data-s="ghost" aria-pressed="false">Ghost (Ctrl)</button>
+  </div>
+  <p class="hint">Hover the island for 250 ms to expand it, then scroll over it to page between Home, System and Controls. Scrolling over the compact island switches workspaces. This is a browser approximation of the motion spec. In the app these springs run on the Windows compositor, not in JavaScript.</p>
+
+  <p class="eyebrow" style="margin-top:28px">Nutch · plan and design system · draft v0.1 · 25 Nov 2026</p>
+  <h1>One glass island that replaces the whole bar</h1>
+  <p class="lede">Nutch is a native Windows notch that takes over everything your YASB bar does today: workspaces, media, system stats, the control center and the tray. Its look is clean acrylic with generous spacing, after Venu and NotchPixel. It sits idle at near-zero CPU, and the Windows compositor runs its animations and blur.</p>
+</section>
+
+<h2 id="decisions">Decisions and open questions</h2>
+<div class="tbl"><table>
+<thead><tr><th>Topic</th><th>Status</th><th>Current answer</th></tr></thead>
+<tbody>
+<tr><td>Layout</td><td><span class="chip ok">Decided</span></td><td>A single island. Workspaces, tray and stats move into compact slots and expanded views.</td></tr>
+<tr><td>Stack</td><td><span class="chip ok">Decided</span></td><td>Rust, windows-rs and Windows.UI.Composition</td></tr>
+<tr><td>Look</td><td><span class="chip ok">Decided</span></td><td>Acrylic glass, comfortable spacing, clean. Modeled on Venu and NotchPixel, and replaces the YASB slate palette.</td></tr>
+<tr><td>Shape</td><td><span class="chip ask">Assumed</span></td><td>A floating pill 5 px below the top edge (4–6 px range, adjustable). A notch shape attached to the top edge is a setting. NotchPixel offers both.</td></tr>
+<tr><td>Settings</td><td><span class="chip ok">Decided</span></td><td>Every behavior in this document can be set in a settings app: offset, shape, open trigger, hide modes, hotkeys, monitor profiles, slots, views and theme. See <a href="#settings">Settings app</a>.</td></tr>
+<tr><td>Open on</td><td><span class="chip ok">Decided</span></td><td>Hover. Resting the pointer for 250 ms (configurable) expands the island, and it collapses 400 ms after the pointer leaves. Click and hotkey also work.</td></tr>
+<tr><td>Expanded navigation</td><td><span class="chip ok">Decided</span></td><td>Mouse scroll pages between views. There are no tab icons, only an animated carousel indicator, as in Venu.</td></tr>
+<tr><td>Iconography</td><td><span class="chip ok">Decided</span></td><td>Icons replace text labels everywhere in the island. Text appears only for values.</td></tr>
+<tr><td>Visibility</td><td><span class="chip ask">Assumed</span></td><td>Always visible, attached to the top edge, hidden when an app is fullscreen</td></tr>
+<tr><td>Reserve screen space</td><td><span class="chip ok">Decided</span></td><td>Off. The island sits in front of your apps.</td></tr>
+<tr><td>Reaching what's behind</td><td><span class="chip ask">Proposed</span></td><td>Hold Ctrl over the island to ghost it. A hotkey stashes it, and it goes click-through automatically during a drag. See <a href="#dodge">Getting out of the way</a>.</td></tr>
+<tr><td>GlazeWM</td><td><span class="chip ask">Assumed</span></td><td>Kept. Uses IPC subscriptions and scroll-to-switch.</td></tr>
+<tr><td>Multi-monitor</td><td><span class="chip ask">Assumed</span></td><td>Full island on the primary monitor. Secondary monitors show a reduced profile, as in YASB today.</td></tr>
+<tr><td>Config</td><td><span class="chip ask">Assumed</span></td><td>YAML with hot reload and a JSON Schema for editor autocomplete</td></tr>
+<tr><td>Custom widgets</td><td><span class="chip ask">Assumed</span></td><td>Scripts that print JSON. Lua or WASM can come later.</td></tr>
+</tbody></table></div>
+
+<h2 id="stack">Stack: what actually costs RAM and CPU</h2>
+<p>Idle cost comes from three things: the runtime (a GC, a browser engine, an interpreter), redraw strategy, and polling. The stack only fixes the first. Redraw and polling are architecture, covered next.</p>
+<div class="tbl"><table>
+<thead><tr><th>Option</th><th>Idle RAM (est.)</th><th>Idle CPU</th><th>Animation cost</th><th>Trade-off</th></tr></thead>
+<tbody>
+<tr class="pick"><td><b>Rust + windows-rs + Windows.UI.Composition</b></td><td class="num">10–20 MB</td><td class="num">≈0%</td><td>Runs on the compositor (DWM). It costs about 0% of the app's CPU while running.</td><td>Smallest footprint with memory safety. WinRT interop from Rust is verbose, and there are few Rust examples of the Composition API.</td></tr>
+<tr><td>C++ / Win32 + DirectComposition + D2D</td><td class="num">8–15 MB</td><td class="num">≈0%</td><td>Same as above</td><td>The best-documented path, but you manage memory by hand and config, serde and async take more work.</td></tr>
+<tr><td>Rust + egui + Direct2D (Venu's approach)</td><td class="num">20–50 MB</td><td class="num">≈0% idle</td><td>Venu repaints only on change, but every frame of a morph is still drawn on the app's CPU</td><td>Fast to build and proven, but spends CPU during animation, which Composition avoids</td></tr>
+<tr><td>C# / WinUI 3 (or WPF, like Glance)</td><td class="num">60–150 MB</td><td class="num">low</td><td>Composition is available</td><td>Best tooling, but the .NET runtime and XAML cost several times the RAM</td></tr>
+<tr><td>Tauri / WebView2</td><td class="num">100–200 MB</td><td class="num">low–med</td><td>CSS in the Chromium compositor</td><td>Easiest to theme, but WebView2 runs as several processes, so RAM is high</td></tr>
+<tr><td>YASB today (Python + Qt)</td><td class="num">≈80–150 MB</td><td class="num">low–med</td><td>Qt property animations on the app's CPU</td><td>Baseline to beat</td></tr>
+</tbody></table></div>
+<p class="hint">RAM figures are typical private working sets from comparable apps, not measurements of Nutch. Phase 0 sets a measured budget.</p>
+<div class="callout"><b>Why Composition, not Direct2D frames:</b> the island's shape, size, corner radius, opacity and blur are compositor properties. A spring on <code>Size</code> runs entirely inside DWM. The app only redraws text and icons into a surface when their content changes, such as once a minute for the clock. The Notchify CPU-spike reports and egui-style frame loops are the failure mode this design avoids.</div>
+
+<h2 id="architecture">Architecture</h2>
+<pre class="mermaid">
+flowchart LR
+  subgraph Providers["Providers (event-driven)"]
+    G[GlazeWM IPC]:::e
+    M[SMTC media]:::e
+    W[WinEvent hooks<br/>active window, fullscreen]:::e
+    N[Network / Wi-Fi / BT watchers]:::e
+    P[Power + battery events]:::e
+    S[Stats sampler<br/>adaptive poll]:::p
+    X[Script widgets<br/>JSON stdout]:::p
+  end
+  Providers -->|typed messages| B((State store))
+  B --> R[Scheduler<br/>activity queue + priorities]
+  R --> V[Composition tree<br/>visuals, springs, clips]
+  V --> D[DWM]
+  C[config.yaml<br/>file watcher] --> B
+  classDef e fill:#1b2a22,stroke:#7fc8a0,color:#e6e9f0
+  classDef p fill:#2a2416,stroke:#e6c07b,color:#e6e9f0
+</pre>
+<h3>Process and window model</h3>
+<ul>
+<li>One process with one UI thread on a <code>DispatcherQueue</code>, plus a small tokio runtime or thread pool for providers. No WebView and no interpreter.</li>
+<li>Each monitor gets one top-most <code>WS_EX_NOREDIRECTIONBITMAP</code> window, sized to the expanded bounds. The hit-test region follows the island's current shape, so clicks beside it reach the windows underneath.</li>
+<li><b>Acrylic surface:</b> a Composition <code>HostBackdropBrush</code>, enabled with <code>DWMWA_USE_HOSTBACKDROPBRUSH</code> on Windows 11, feeds a Gaussian blur, a luminosity tint and a noise layer, clipped by the same animated rounded-rectangle geometry as the island. DWM does the blur, so the app pays nothing per frame. The GPU cost is small and nonzero while the content behind the island changes. On battery saver, the surface falls back to a solid tint (<code>surface: auto</code>).</li>
+<li>Icons come from Segoe Fluent Icons, a system font that costs no extra memory, with an optional Nerd Font. WIC decodes album art once, at display size.</li>
+</ul>
+<h3>Data rules that keep idle at zero</h3>
+<div class="tbl"><table>
+<thead><tr><th>Data</th><th>Source</th><th>Update model</th></tr></thead>
+<tbody>
+<tr><td>Workspaces</td><td>GlazeWM WebSocket IPC subscribe</td><td>Push</td></tr>
+<tr><td>Active window, fullscreen</td><td><code>SetWinEventHook</code> (foreground, name change)</td><td>Push</td></tr>
+<tr><td>Media</td><td>WinRT <code>GlobalSystemMediaTransportControls</code></td><td>Push</td></tr>
+<tr><td>Wi-Fi, network, traffic</td><td><code>WlanRegisterNotification</code>, <code>NetworkStatusChanged</code>, <code>GetIfTable2</code></td><td>Push. Traffic is polled at 1 s only while it is on screen.</td></tr>
+<tr><td>Bluetooth</td><td>WinRT <code>DeviceWatcher</code></td><td>Push</td></tr>
+<tr><td>Battery, power</td><td><code>RegisterPowerSettingNotification</code>, <code>Battery.ReportUpdated</code></td><td>Push</td></tr>
+<tr><td>Volume, mic, brightness</td><td>Core Audio <code>IAudioEndpointVolumeCallback</code>, WMI brightness event</td><td>Push. This drives the HUD activity.</td></tr>
+<tr><td>Keyboard language</td><td>Foreground-thread HKL check on focus or input-language change</td><td>Push</td></tr>
+<tr><td>CPU, RAM</td><td><code>GetSystemTimes</code>, <code>GlobalMemoryStatusEx</code></td><td>Poll at 2 s while shown in compact or expanded view. History is buffered at 0.2 Hz while hidden.</td></tr>
+<tr><td>GPU 0/1</td><td>PDH "GPU Engine" counters, which work across vendors, plus NVML where present</td><td>Poll only while visible</td></tr>
+<tr><td>Disk, updates, weather</td><td>GetDiskFreeSpaceEx, winget/scoop/WU, Open-Meteo</td><td>Every 60 s, 4 h, 24 h and 10 min respectively. Paused while the screen is locked or off.</td></tr>
+<tr><td>Notifications</td><td><code>UserNotificationListener</code></td><td>Push. This needs package identity, so Nutch ships as a sparse MSIX package.</td></tr>
+<tr><td>Systray</td><td>Shell tray hook, like YASB's <code>use_hook</code></td><td>Push. This is the hardest piece, see risks.</td></tr>
+</tbody></table></div>
+<p><b>Budgets that gate each release:</b> private working set under 25 MB idle; average CPU under 0.1% over 10 idle minutes; 0 frames drawn by the app while an animation runs; cold start under 150 ms; binary under 6 MB.</p>
+
+<h2 id="dodge">Getting out of the way</h2>
+<p>Beside the island, clicks already pass through to the app behind it, because the hit region matches the island's shape. These modes cover the island itself:</p>
+<div class="tbl"><table>
+<thead><tr><th>Mode</th><th>Trigger</th><th>What happens</th><th>Default</th></tr></thead>
+<tbody>
+<tr><td><b>Ghost</b></td><td>Hold <code>Ctrl</code> while the pointer is over the island</td><td>The island fades to 12%, loses its blur and becomes click-through until the pointer leaves it</td><td><span class="chip ok">On</span></td></tr>
+<tr><td><b>Drag-through</b></td><td>A file or window drag passes over the island</td><td>Ghosts automatically, so you can drop onto tabs or title bars underneath</td><td><span class="chip ok">On</span></td></tr>
+<tr><td><b>Stash</b></td><td>Hotkey <code>Win+Alt+N</code>. The scroll wheel is reserved for workspaces and paging.</td><td>The island slides up off-screen. Pressing the hotkey again or pushing the pointer against the top edge brings it back.</td><td><span class="chip ok">On</span></td></tr>
+<tr><td><b>Per-app rules</b></td><td>A foreground exe is on a list</td><td>Shows only a thin strip, the way NotchPixel handles games</td><td>Off, configured per app</td></tr>
+<tr><td><b>Fullscreen</b></td><td>The foreground window covers the monitor</td><td>Hidden. Reaching the top edge brings it back as a peek.</td><td><span class="chip ok">On</span></td></tr>
+</tbody></table></div>
+<p class="hint">How it works: ghosting toggles <code>WS_EX_TRANSPARENT</code> and animates opacity on the compositor. While the island is ghosted it receives no mouse messages, so a 60 ms cursor check runs, only during that time, to detect when the pointer leaves. All other modes are event-driven.</p>
+
+<h2 id="parity">YASB parity map</h2>
+<p>With a single island, you see the compact slots at a glance. Everything else lives in expanded views that you switch between with the mouse wheel, in the order <span class="mono">Home → System → Control → Tray → Inbox</span>. The views have no tabs, only the carousel indicator. Scrolling over the compact island switches GlazeWM workspaces instead.</p>
+<div class="tbl"><table>
+<thead><tr><th>YASB widget</th><th>Compact</th><th>Expanded view</th><th>Activity (transient)</th></tr></thead>
+<tbody>
+<tr><td>glazewm_workspaces</td><td>Left: dots that stretch for the active workspace</td><td>Home: named list with app icons</td><td>Workspace switch pulse</td></tr>
+<tr><td>claude_usage</td><td>Right: ring (5 h), right-click shows 7 d. Also fed by Claude Code hooks.</td><td>System: both windows plus reset time</td><td>At 80% and 95%</td></tr>
+<tr><td>active_window</td><td>Center when the clock is set to hover-only (optional)</td><td>Home: title, exe, class</td><td>None</td></tr>
+<tr><td>clock</td><td>Center</td><td>Home: calendar</td><td>Timers and alarms (later)</td></tr>
+<tr><td>open_meteo</td><td>None by default</td><td>Home: current conditions plus hourly forecast</td><td>Rain starting (opt-in)</td></tr>
+<tr><td>media</td><td>Replaces the left slot while playing</td><td>Home: art, scrubber, controls</td><td>Track change</td></tr>
+<tr><td>systray</td><td>None</td><td>Tray: pinned and overflow grid</td><td>None</td></tr>
+<tr><td>wifi, bluetooth</td><td>Right: glyphs</td><td>Control: network and device lists</td><td>Device connected, with battery</td></tr>
+<tr><td>cpu, memory, gpu0/1, disk, traffic</td><td>Optional ring</td><td>System: sparklines (60-point history)</td><td>High-usage warning (opt-in)</td></tr>
+<tr><td>language</td><td>Right: code when it isn't the default</td><td>Control: layout list</td><td>Layout switched</td></tr>
+<tr><td>battery</td><td>Right: percent</td><td>Control: watts, time remaining, power mode</td><td>Plugged in, low battery</td></tr>
+<tr><td>notifications</td><td>Dot badge</td><td>Inbox: grouped list, DND</td><td>Toast-style peek</td></tr>
+<tr><td>update_check</td><td>Dot badge</td><td>Inbox: counts per source plus Update all</td><td>Updates available (daily)</td></tr>
+<tr><td>control_center, volume, mic, power_menu</td><td>None</td><td>Control: toggles, sliders, power</td><td>Volume, brightness and mic HUD</td></tr>
+</tbody></table></div>
+
+<h2 id="custom">Customization model</h2>
+<ul>
+<li><b>Three layers:</b> theme tokens, layout (which widget goes in which slot and view), and behavior (triggers, durations, priorities). Each layer can be overridden per monitor profile.</li>
+<li><b>Script widgets:</b> any executable that prints JSON, run on an interval or streamed as JSON lines. Unused scripts are never started. Your Claude usage widget becomes one of these.</li>
+<li><b>Local hook endpoint:</b> a loopback HTTP or named-pipe endpoint, as Venu has, so Claude Code hooks and other tools can push activities and widget values instead of being polled.</li>
+<li><b>Actions:</b> <code>exec</code>, <code>uri</code> and built-in actions such as <code>toggle_dnd</code> and <code>glaze:focus-workspace</code>, bindable to click, middle-click, right-click, scroll and hotkeys.</li>
+</ul>
+<pre class="code">theme:
+  accent: system          # or "#92a6c8"
+  surface: black          # black | acrylic | mica
+  motion: { scale: 1.0, reduce: auto }
+monitors:
+  primary:   { profile: full }
+  "*":       { profile: lite }
+profiles:
+  full:
+    compact: { left: [workspaces, media], center: [clock], right: [claude, wifi, battery] }
+    views:   [home, system, control, tray, inbox]
+  lite:
+    compact: { left: [workspaces], center: [clock], right: [battery] }
+    views:   [home, control]
+activities:
+  media.track_changed: { duration: 2.5s, priority: 2 }
+  volume.changed:      { duration: 1.2s, priority: 3 }
+  claude.threshold:    { at: [80, 95], priority: 4 }
+widgets:
+  claude:
+    script: "pwsh -File ~/.config/nutch/claude.ps1"
+    interval: 60s
+    render: ring          # ring | text | bar
+</pre>
+
+<h2 id="settings">Settings app</h2>
+<p>Every option is editable in a GUI, and the YAML file stays the source of truth. You can edit either one, and the other updates live through hot reload.</p>
+<ul>
+<li><b>Separate process, started on demand:</b> it opens from the tray, from a right-click on the island, or with <code>nutch settings</code>, and it exits when you close it. It costs no RAM while it's closed, which keeps the island's budget honest.</li>
+<li><b>Stack:</b> Rust with egui, using a Mica or acrylic window backdrop. It shares the config types and serde schema with the island, so nothing can drift. Its 30–50 MB only matters while it's open.</li>
+<li><b>Live preview:</b> changes apply to the real island as you make them. You can drag the offset and see the island move.</li>
+<li><b>Pages:</b> Appearance (shape, offset, theme, accent, motion scale), Behavior (hover delay, collapse delay, open trigger, ghost key, stash hotkey, drag-through, fullscreen and per-app rules), Layout (drag widgets into compact slots, reorder views), Monitors (profile per display), Widgets (per-widget options, script widgets, hook endpoint), About (RAM and CPU readout of the island itself).</li>
+<li>The JSON Schema generated from the Rust types drives both the GUI forms and editor autocomplete, so any new option appears in settings automatically.</li>
+</ul>
+
+<h2 id="motion-eng">Animation engine</h2>
+<ul>
+<li>The island is a <code>ContainerVisual</code> with a <code>CompositionRoundedRectangleGeometry</code> clip. Width, height and corner radius are driven by <code>SpringVector2/ScalarNaturalMotionAnimation</code>.</li>
+<li>Springs can be interrupted: a new state retargets the spring from its current velocity, so rapid events never cause a jump.</li>
+<li>Content layers cross-fade with a small scale and blur. The incoming layer waits about 120 ms, until the shape has mostly settled.</li>
+<li>Expression animations tie the inner content's corner radius to the outer radius minus the padding, so curves stay concentric during the morph with no app code per frame.</li>
+<li>The activity scheduler is a priority queue: HUD 3, media 2, notification 4, warnings 5. A higher-priority activity interrupts a lower one, and the lower one resumes if its time hasn't run out.</li>
+<li>Reduced motion follows the Windows setting (<code>SPI_GETCLIENTAREAANIMATION</code>). Springs become 120 ms fades.</li>
+</ul>
+
+<h2 id="roadmap">Roadmap and risks</h2>
+<div class="tbl"><table>
+<thead><tr><th>Phase</th><th>Scope</th><th>Exit gate</th></tr></thead>
+<tbody>
+<tr><td>0 · Spike</td><td>Window per monitor, Composition island, spring morph, hit-test region, fullscreen hide</td><td>Measured below 20 MB and about 0% idle CPU. If this fails, drop to C++ or DComp.</td></tr>
+<tr><td>1 · Daily driver</td><td>Config, hot reload and schema; settings app shell (Appearance, Behavior, Monitors); clock, GlazeWM, media, battery, Wi-Fi, BT, language, volume HUD, active window; ghost, stash and drag-through</td><td>You can turn off YASB for a week</td></tr>
+<tr><td>2 · System</td><td>System view (CPU, RAM, GPU, disk, traffic), weather plus hourly, calendar, Claude script widget; Layout and Widgets settings pages</td><td>Stats cost under 0.3% CPU while visible</td></tr>
+<tr><td>3 · Control</td><td>Control center, power, notifications inbox (sparse MSIX), updates, systray</td><td>Full YASB parity</td></tr>
+<tr><td>4 · Polish</td><td>Milky and graphite themes, artwork-tinted accents, game strip mode, settings live preview, script SDK docs, installer and auto-update</td><td>Public release</td></tr>
+</tbody></table></div>
+<ul>
+<li><span class="chip risk">High</span> <b>Systray:</b> Windows has no public API to host other apps' tray icons. YASB intercepts <code>Shell_TrayWnd</code> messages, which can break on Windows updates. A fallback is a button that opens the native overflow menu.</li>
+<li><span class="chip risk">High</span> <b>Notifications</b> need package identity and user consent. Without identity, the Inbox view can't read them.</li>
+<li><span class="chip ask">Med</span> <b>GPU metrics:</b> PDH counters give utilization on all vendors. Temperature and VRAM need NVML on NVIDIA or ADLX on AMD, loaded lazily.</li>
+<li><span class="chip ask">Med</span> <b>Overlap:</b> because the island overlays windows, a maximized window's title bar sits under it. A GlazeWM gap at the top, or the app-bar option, solves this.</li>
+<li><span class="chip ask">Med</span> <b>Mixed DPI:</b> each monitor's window needs its own DPI. This is handled with per-monitor-v2 awareness.</li>
+</ul>
+
+<p class="eyebrow" style="margin-top:72px">Design system</p>
+<h2 id="ds-states" style="margin-top:8px">Island states</h2>
+<div class="states">
+  <div class="state"><div class="mini" style="--w:42%;--h:14px;--r:7px"><i></i></div><b>Compact</b><small>Idle baseline. 36 px tall, 300–440 px wide depending on slots. Always visible.</small></div>
+  <div class="state"><div class="mini" style="--w:48%;--h:16px;--r:8px"><i></i></div><b>Peek</b><small>Starts the moment the pointer enters. The island swells 4–6 px over the hover delay (250 ms by default) so you can see it is about to open. Leaving before the delay ends cancels it.</small></div>
+  <div class="state"><div class="mini" style="--w:56%;--h:18px;--r:9px"><i></i></div><b>Activity</b><small>A transient event, 44–72 px tall. Stays 1.2–4 s, then returns to its previous state.</small></div>
+  <div class="state"><div class="mini" style="--w:88%;--h:40px;--r:14px"><i></i></div><b>Expanded</b><small>Opens after the hover delay, or on click or hotkey. 640 × 240–440 px. Scrolling pages through views, and a carousel indicator shows where you are. Closes 400 ms after the pointer leaves, or with Esc.</small></div>
+  <div class="state"><div class="mini" style="--w:0%;--h:0px;--r:0px"><i></i></div><b>Hidden</b><small>Used when an app is fullscreen or the island is stashed. Reaching the top edge reveals it in Peek.</small></div>
+  <div class="state"><div class="mini" style="--w:42%;--h:14px;--r:7px;opacity:.25"><i style="opacity:.3"></i></div><b>Ghost</b><small>Shown while Ctrl is held or something is dragged over the island. It fades to 12% and clicks pass through.</small></div>
+</div>
+
+<h2 id="ds-color">Color</h2>
+<p>The surface is glass: the wallpaper blurred behind a neutral tint, with a hairline stroke and a 1 px top highlight. Ink is white at three opacities. Color is reserved for meaning: the accent marks active or selected items, and the semantic colors mark thresholds. The accent follows the Windows accent. While media plays, a tint sampled from the album art can replace it, as in Venu. A light "milky" glass theme and a solid graphite theme ship next to the default.</p>
+<div class="swatches">
+  <div class="sw"><div style="background:linear-gradient(rgba(24,26,32,.58),rgba(24,26,32,.58)),linear-gradient(120deg,#e07b5a,#5a7fe0)"></div><p>glass.tint<span>#181A20 @ 58% · blur 30 · sat 1.7</span></p></div>
+  <div class="sw"><div style="background:linear-gradient(rgba(255,255,255,.10),rgba(255,255,255,.10)),#181a20"></div><p>glass.stroke<span>#FFFFFF @ 10%, 1 px inset</span></p></div>
+  <div class="sw"><div style="background:linear-gradient(rgba(255,255,255,.06),rgba(255,255,255,.06)),#181a20"></div><p>tile<span>#FFFFFF @ 6% (hover 9%)</span></p></div>
+  <div class="sw"><div style="background:linear-gradient(rgba(255,255,255,.14),rgba(255,255,255,.14)),#181a20"></div><p>track<span>#FFFFFF @ 14%</span></p></div>
+  <div class="sw"><div style="background:#f4f6fa"></div><p>ink.primary<span>#F4F6FA</span></p></div>
+  <div class="sw"><div style="background:rgba(244,246,250,.62)"></div><p>ink.secondary<span>#F4F6FA @ 62%</span></p></div>
+  <div class="sw"><div style="background:#4cc2ff"></div><p>accent<span>system accent (sample)</span></p></div>
+  <div class="sw"><div style="background:#7fc8a0"></div><p>state.good<span>#7FC8A0 · &lt;50%</span></p></div>
+  <div class="sw"><div style="background:#e6c07b"></div><p>state.warn<span>#E6C07B · 50–90%</span></p></div>
+  <div class="sw"><div style="background:#e88a8a"></div><p>state.crit<span>#E88A8A · ≥90%</span></p></div>
+</div>
+<p class="hint">The thresholds come from your YASB <code>memory_thresholds</code> and <code>disk_thresholds</code>. On glass, contrast depends on the wallpaper. The tint is the floor: secondary ink stays above 4.5:1 over a white wallpaper, and the tint darkens automatically when the sampled backdrop luminance is high.</p>
+
+<h2 id="ds-type">Type</h2>
+<p>The UI uses Segoe UI Variable, which ships with Windows, so it adds no memory cost and its optical sizes are tuned for small text. All numbers use tabular figures so values don't shift as they update.</p>
+<div class="typeRow"><span class="mono">display.lg 28/600</span><span style="font:600 28px var(--f-display)">17° Lisbon</span></div>
+<div class="typeRow"><span class="mono">display.md 20/600</span><span style="font:600 20px var(--f-display)">Nightcall</span></div>
+<div class="typeRow"><span class="mono">title 15/600</span><span style="font:600 15px var(--f-display)">System</span></div>
+<div class="typeRow"><span class="mono">body 13/500</span><span style="font:500 13px var(--f-text)">Kavinsky · OutRun</span></div>
+<div class="typeRow"><span class="mono">compact 12.5/600 tnum</span><span style="font:600 12.5px var(--f-display);font-variant-numeric:tabular-nums">22:20 · 87%</span></div>
+<div class="typeRow"><span class="mono">label 10.5/600 caps +8%</span><span style="font:600 10.5px var(--f-text);letter-spacing:.08em;text-transform:uppercase">GPU 1 · VRAM</span></div>
+
+<h2 id="ds-space">Space and shape</h2>
+<div class="tbl"><table>
+<thead><tr><th>Token</th><th>Value</th><th>Use</th></tr></thead>
+<tbody>
+<tr><td><code>space.1–8</code></td><td class="num">4 8 12 16 20 24 32 40</td><td>A 4 px grid. Inside the island the padding is 16 px and the gaps are 12 px.</td></tr>
+<tr><td><code>size.compact.h</code></td><td class="num">36</td><td>Taller than your 28 px bar, which leaves room to breathe</td></tr>
+<tr><td><code>size.activity.h</code></td><td class="num">44 / 72</td><td>44 for a single line (HUD, media), 72 for two lines (notification)</td></tr>
+<tr><td><code>size.expanded</code></td><td class="num">640 × 240–440</td><td>Height follows the view's content</td></tr>
+<tr><td><code>offset.top</code></td><td class="num">5 (floating, 4–6) / 0 (notch)</td><td>The notch shape squares off its top corners</td></tr>
+<tr><td><code>radius.island</code></td><td class="num">h / 2, max 30</td><td>All four corners when floating</td></tr>
+<tr><td><code>radius.tile</code></td><td class="num">outer − pad (30 − 16 = 14)</td><td>Concentric rule, enforced by an expression</td></tr>
+<tr><td><code>radius.control</code></td><td class="num">10</td><td>Sliders, toggles, buttons</td></tr>
+<tr><td><code>stroke.meter</code></td><td class="num">2 @ 12–14 px</td><td>Rings, carried over from YASB's progress_bar</td></tr>
+<tr><td><code>hit.min</code></td><td class="num">28</td><td>Smallest click target in the expanded view</td></tr>
+</tbody></table></div>
+
+<h2 id="ds-motion">Motion</h2>
+<p>Springs are specified as response and damping, which map to Composition's <code>Period</code> and <code>DampingRatio</code>. Durations are used only for opacity and color, which shouldn't bounce.</p>
+<div id="curves">
+<div class="curve" style="--e:var(--spring-soft)"><code>spring.morph</code><div class="track2"><span class="dot"></span></div><span class="mono hint">0.42 s · ζ 0.80</span></div>
+<div class="curve" style="--e:var(--spring-bouncy)"><code>spring.pop</code><div class="track2"><span class="dot"></span></div><span class="mono hint">0.32 s · ζ 0.62</span></div>
+<div class="curve" style="--e:cubic-bezier(.2,0,0,1)"><code>ease.standard</code><div class="track2"><span class="dot"></span></div><span class="mono hint">220 ms</span></div>
+<div class="curve" style="--e:cubic-bezier(.3,0,.8,.15)"><code>ease.exit</code><div class="track2"><span class="dot"></span></div><span class="mono hint">140 ms</span></div>
+</div>
+<div class="controls"><button id="playCurves" aria-pressed="false">Play curves</button></div>
+<div class="tbl"><table>
+<thead><tr><th>Transition</th><th>Shape</th><th>Content</th></tr></thead>
+<tbody>
+<tr><td>Compact → Activity</td><td><code>spring.morph</code></td><td>Out 90 ms fade, in after 120 ms with fade, blur 6→0 and scale .96→1</td></tr>
+<tr><td>Volume and brightness HUD</td><td><code>spring.pop</code></td><td>The value bar uses <code>spring.morph</code> and retargets on every tick</td></tr>
+<tr><td>Compact → Expanded</td><td><code>spring.morph</code> (0.48 s)</td><td>Tiles come in with a 30 ms stagger, top-left first</td></tr>
+<tr><td>Collapse</td><td>Spring at ζ 0.92 (no overshoot)</td><td>Content fades out over 90 ms before the shape moves</td></tr>
+<tr><td>Ghost and unghost</td><td>No shape change</td><td>Opacity over 180 ms with <code>ease.standard</code>, blur fades with it</td></tr>
+<tr><td>Stash and return</td><td><code>spring.morph</code> on vertical offset</td><td>Content fades out over 90 ms before the island slides</td></tr>
+<tr><td>Hover → Peek → Expanded</td><td>Peek: <code>spring.pop</code> +4–6 px; then <code>spring.morph</code></td><td>Peek keeps compact content; expanded content arrives with the normal cross-fade</td></tr>
+<tr><td>View paging (scroll)</td><td>Horizontal slide, <code>spring.morph</code> 0.46 s, interruptible</td><td>Neighbor pages dim to 25% with 4 px blur. The active indicator dot springs from 6 to 18 px while the old one shrinks. Scrolling wraps around, and one view moves per 380 ms of wheel input, so trackpads can't overshoot.</td></tr>
+<tr><td>Workspace change</td><td>Dot width spring</td><td>Active dot widens from 6 to 16 px</td></tr>
+</tbody></table></div>
+
+<h2 id="ds-components">Components</h2>
+<div class="tbl"><table>
+<thead><tr><th>Component</th><th>Anatomy</th><th>States and notes</th></tr></thead>
+<tbody>
+<tr><td>Slot</td><td>Holds 1 to 3 glyphs in the compact island's left, center or right position</td><td>Collapses to 0 width when empty, and the island resizes to fit</td></tr>
+<tr><td>Glyph</td><td>14 px icon plus an optional value in compact type</td><td>default, alert (semantic color), badge (6 px dot)</td></tr>
+<tr><td>Meter ring</td><td>14 px ring with a 2 px stroke</td><td>Color shifts at the thresholds</td></tr>
+<tr><td>Workspace dots</td><td>6 px dots, with the active one 16 px wide</td><td>Hover shows the name, scroll switches workspace</td></tr>
+<tr><td>Tile</td><td><code>tile</code> fill, concentric radius, 14 px padding</td><td>Hover raises the fill to 9%, press scales to .98</td></tr>
+<tr><td>Sparkline</td><td>60 points, 1.5 px line, 12% area fill, endpoint dot</td><td>Drawn into a surface only when new data arrives</td></tr>
+<tr><td>Slider</td><td>6 px track, 14 px thumb on hover</td><td>Volume, brightness and mic, each with a source picker</td></tr>
+<tr><td>Toggle tile</td><td>Icon plus label in a 3-column grid</td><td>The on state fills with the accent at 18% opacity and the icon turns accent-colored</td></tr>
+<tr><td>Media card</td><td>Art at 72 px, radius 14, title, artist, scrubber, controls</td><td>Optional background tint taken from the art</td></tr>
+<tr><td>Notification row</td><td>App icon 34 px, title, two-line body</td><td>Swipe or middle-click dismisses it, click opens the app</td></tr>
+<tr><td>Carousel indicator</td><td>6 px dots with a 6 px gap. The active dot is 18 px wide in <code>ink.primary</code>, the rest use <code>track</code>.</td><td>The only navigation chrome in the island, with no tab icons. Width animates with a spring. It shows only while expanded.</td></tr>
+<tr><td>Icon</td><td>16 px line icons with a 1.7 stroke (Segoe Fluent Icons in the app), 20 px on toggles</td><td>Replaces text labels. Ink is secondary at rest and primary when active.</td></tr>
+</tbody></table></div>
+<p class="hint" style="margin-top:28px">Sources: <a href="https://venu.nakulsrivastava.com/">Venu</a>, <a href="https://notchpixel.com/">NotchPixel</a>, <a href="https://www.windowscentral.com/software-apps/want-your-pc-to-be-a-bit-more-like-a-mac-the-dynamic-island-for-windows-just-got-a-big-update">Notchify (Windows Central)</a>, <a href="https://stefantsonev.github.io/Glance/">Glance</a>, <a href="https://github.com/FlorianButz/DynamicWin">DynamicWin</a>.</p>
+</main>
+</div>
+
+<script>
+(function(){
+  var island=document.getElementById('island');
+  var btns=document.querySelectorAll('.controls button[data-s]');
+  var timer=null;
+  function set(s){
+    island.dataset.state=s;
+    btns.forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.s===s))});
+    clearTimeout(timer);
+    if(s==='ghost'){timer=setTimeout(function(){set('compact')},2200)}
+    if(s==='hud'||s==='media'||s==='notify'){timer=setTimeout(function(){set('compact')},s==='hud'?1600:3200)}
+  }
+  btns.forEach(function(b){b.addEventListener('click',function(){set(b.dataset.s)})});
+  island.addEventListener('click',function(){if(island.dataset.state!=='expanded')set('expanded')});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape')set('compact')});
+  var hov=null,leave=null,HOVER_MS=250;
+  island.addEventListener('mouseenter',function(){
+    clearTimeout(leave);
+    if(island.dataset.state!=='compact')return;
+    set('peek');
+    hov=setTimeout(function(){if(island.dataset.state==='peek')set('expanded')},HOVER_MS);
+  });
+  island.addEventListener('mouseleave',function(){
+    clearTimeout(hov);
+    if(island.dataset.state==='peek'){set('compact');return}
+    if(island.dataset.state==='expanded')leave=setTimeout(function(){set('compact')},400);
+  });
+  var pages=document.getElementById('pages'),dots=document.querySelectorAll('#pager i'),pg=0,lock=0;
+  var ws=document.querySelectorAll('.ws i'),wi=1;
+  function go(n){pg=(n+3)%3;pages.style.transform='translateX('+(-100*pg)+'%)';
+    pages.querySelectorAll('.page').forEach(function(p,i){p.classList.toggle('cur',i===pg)});
+    dots.forEach(function(d,i){d.classList.toggle('on',i===pg)})}
+  island.addEventListener('wheel',function(e){
+    e.preventDefault();var now=Date.now();if(now-lock<380)return;lock=now;var d=e.deltaY>0?1:-1;
+    if(island.dataset.state==='expanded'){go(pg+d)}
+    else{wi=Math.max(0,Math.min(ws.length-1,wi+d));ws.forEach(function(w,i){w.classList.toggle('on',i===wi)})}
+  },{passive:false});
+  var c=document.getElementById('clock');
+  function tick(){var d=new Date();c.textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+  tick();setInterval(tick,30000);
+  var pc=document.getElementById('playCurves');
+  pc.addEventListener('click',function(){
+    var on=pc.getAttribute('aria-pressed')!=='true';
+    pc.setAttribute('aria-pressed',String(on));pc.textContent=on?'Stop curves':'Play curves';
+    document.querySelectorAll('.curve').forEach(function(el){el.classList.toggle('run',on)});
+  });
+})();
+</script>
