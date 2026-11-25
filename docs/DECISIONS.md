@@ -18,7 +18,7 @@ Status: **Decided** is final. **Pending** must not be implemented until resolved
 | D12 | Settings | Decided | **Every** behavior is configurable in a settings app. Separate on-demand process (`nutch-settings`, Rust + egui/eframe). YAML file is the source of truth; both sides hot-reload. Settings shell ships in Phase 1. |
 | D13 | Config format | Decided | YAML + JSON Schema generated from the Rust types (schemars). |
 | D14 | Claude usage | Decided | Built-in widget, ported from YASB `claude_usage`: `GET https://api.anthropic.com/api/oauth/usage` with Claude Code's OAuth token from `~/.claude/.credentials.json` (or `CLAUDE_CONFIG_DIR`), header `anthropic-beta: oauth-2025-04-20`. Never log the token. |
-| D15 | Weather | Decided | Open-Meteo (`api.open-meteo.com/v1/forecast`). Location found **automatically** like the Windows weather widget: WinRT Geolocator, coarse accuracy, consentless fallback, one request per refresh at most. Manual search (Open-Meteo geocoding) as an override. No IP geolocation. Reverse-geocoding source for the city name is still open (asked in the weather issue). |
+| D15 | Weather | Decided | Open-Meteo (`api.open-meteo.com/v1/forecast`). Location found **automatically** like the Windows weather widget: WinRT Geolocator, coarse accuracy, consentless fallback, one request per refresh at most. Manual search (Open-Meteo geocoding) as an override. No IP geolocation. City name via D25. |
 | D16 | Custom widgets | Decided | Script widgets (executable printing JSON) + a local hook endpoint (loopback) so tools like Claude Code hooks can push values/activities. |
 | D17 | Island shape default | Decided | Floating pill. Attached notch shape exists as a setting. |
 | D18 | Ghost modifier | Decided | Hold **Alt** while the pointer is over the island (configurable: Alt, Ctrl, Shift). Detect with `GetAsyncKeyState`; never consume or inject the key. Known caveat: some apps show their menu bar on a lone Alt release; the issue documents it, no workaround is invented. |
@@ -28,3 +28,4 @@ Status: **Decided** is final. **Pending** must not be implemented until resolved
 | D22 | Notifications packaging | Decided | Sparse MSIX package (package identity for an unpackaged exe) signed with a self-signed dev certificate; a script creates and trusts the cert. |
 | D23 | Config path | Decided | `%USERPROFILE%\.config\nutch\config.yaml` (override with `--config` or `NUTCH_CONFIG`). |
 | D24 | License | Decided | None (private repository, all rights reserved). |
+| D25 | Weather place name | Decided | Reverse-geocode with OpenStreetMap Nominatim, only when the position moves more than 5 km; cached; generic User-Agent; failure shows the last name or "Current location". |

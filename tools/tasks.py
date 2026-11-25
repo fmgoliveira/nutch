@@ -373,7 +373,7 @@ t("Weather (Open-Meteo) with automatic location", 2, "widgets", [12],
   ["Location mode `widgets.weather.location: auto | {lat, lon, name}`. Default `auto`.",
    "Auto: WinRT `Windows.Devices.Geolocation.Geolocator` with `DesiredAccuracy = Default` (coarse), one `GetGeopositionAsync` per weather refresh at most (never a continuous `PositionChanged` subscription). Call `Geolocator.AllowFallbackToConsentlessPositions()` first so a coarse, city-level position works even when precise location is off, as Windows widgets do.",
    "If access is denied or no position is available: use the last known position (cached in `%LOCALAPPDATA%\\nutch\\cache\\location.json`); if none, show the 'Set location' state that opens settings. Never fall back to IP geolocation services.",
-   "Only refetch the place name when the position moved more than 5 km from the cached one.",
+   "Place name (D25): reverse-geocode with Nominatim `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=..&lon=..&zoom=10&accept-language=<system UI language>`; use `address.city`, else `town`, `village`, `municipality`. Generic User-Agent `Nutch/<version>` (no personal data). Only when the position moved more than 5 km from the cached one; cache name with the position. On failure keep the last name, or show \"Current location\".",
    "Manual mode: search via Open-Meteo geocoding in settings (T34) and save lat/lon/name.",
    "Forecast: `ureq` GET `https://api.open-meteo.com/v1/forecast` with the current, hourly and daily variables YASB uses (amnweb/yasb `src/core/widgets/services/open_meteo/api.py` is the reference), every `interval` (10 min), paused when locked.",
    "Home weather tile per `docs/DESIGN.md#expanded-views`; click expands an hourly row (temperature line) inside the tile.",
@@ -382,7 +382,7 @@ t("Weather (Open-Meteo) with automatic location", 2, "widgets", [12],
   ["docs/DECISIONS.md D15", "docs/CONFIG.md widgets.weather"],
   ["The app needs location capability: unpackaged apps can call Geolocator, but with the sparse package (T36) add `<DeviceCapability Name=\"location\"/>` to the manifest. Verify both paths."],
   ["With location on, the tile shows the right city without any setup.", "With location off, coarse position still works or the tile falls back to the cached/manual location.", "No more than one geolocation request per 10 min; no background location tracking.", BUDGET],
-  ["**Place name for auto location:** Open-Meteo has no reverse geocoding. Options: (a) Nominatim `nominatim.openstreetmap.org/reverse` (free, needs a generic User-Agent, 1 request per location change), (b) show coordinates-free label like 'Current location', (c) a Windows API if one works without a Bing Maps token. Ask Francisco which one before implementing."])
+  [])
 
 t("Claude usage widget", 2, "widgets", [11, 9],
   "Ported from YASB `claude_usage` (D14).",
