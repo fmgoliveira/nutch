@@ -67,8 +67,9 @@ pub trait Provider: Send {
 - One window **per monitor**, class `NutchIsland`, styles `WS_POPUP`, ex-styles `WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED` (layered only if needed for click-through; verify in the spike).
 - Sized to the **maximum** island bounds (expanded size + shadow margin), centered at the top of the monitor work area **ignoring** the taskbar.
 - Per-monitor DPI v2 (declared in the application manifest), handle `WM_DPICHANGED` and `WM_DISPLAYCHANGE`. Monitor add/remove recreates windows. A hidden top-level window (class `NutchController`) hears display changes and rebuilds all island windows 250 ms after the last one.
-- **Hit-testing:** only the island's current rounded rect catches the mouse. Update with `SetWindowRgn` on state changes (to the target bounds at animation start), or answer `WM_NCHITTEST` with `HTTRANSPARENT` outside the shape; pick what the spike proves works with `WS_EX_NOREDIRECTIONBITMAP`.
-- Ghost mode toggles `WS_EX_TRANSPARENT`.
+- **Hit-testing:** only the island's current shape catches the mouse. Proven in Phase 0: a window region on the island window also clips what Composition draws (shadow and shrinking morphs), and `WM_NCHITTEST` → `HTTRANSPARENT` only reaches windows of the same thread. So the island window is always click-through (`WS_EX_LAYERED | WS_EX_TRANSPARENT`) and each monitor has a second window, class `NutchHit`, shown at 1/255 opacity, that carries the `SetWindowRgn` region. The region is set to the **target** shape when a morph starts. `NutchHit` owns the island window, which keeps them together in the z-order.
+- The wheel reaches the island because Windows scrolls the window under the pointer ("Scroll inactive windows", on by default). With that setting off, a never-focused window gets no wheel messages.
+- Ghost mode toggles `WS_EX_TRANSPARENT` on the hit window.
 - Composition: `ICompositorDesktopInterop::CreateDesktopWindowTarget(hwnd, isTopmost=true)`.
 
 ## Island visual tree

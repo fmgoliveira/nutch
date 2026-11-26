@@ -1,6 +1,7 @@
 //! The UI thread: dispatcher queue, compositor, island windows, message loop.
 
 use nutch_core::geometry::{scale_for_dpi, window_rect};
+use nutch_core::hit::{PointerEvent, hit_shape};
 use nutch_core::shape::{Target, Variant};
 use nutch_core::surface::{SurfaceSetting, wants_acrylic};
 #[cfg(debug_assertions)]
@@ -22,6 +23,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Interface, Result};
 
+use crate::input::HitWindow;
 use crate::monitors::{self, Monitor};
 use crate::system::{self, DeviceWatch};
 use crate::window::{self, REBUILD_TIMER, Window};
@@ -31,7 +33,10 @@ use crate::window::{self, REBUILD_TIMER, Window};
 struct IslandWindow {
     island: Island,
     _target: DesktopWindowTarget,
+    // Owned by the hit window, so it is dropped first.
     _window: Window,
+    hit: HitWindow,
+    canvas_width: f32,
 }
 
 impl IslandWindow {
@@ -44,7 +49,8 @@ impl IslandWindow {
     ) -> Result<Self> {
         let scale = scale_for_dpi(monitor.dpi);
         let rect = window_rect(monitor.rect, scale);
-        let window = Window::island(rect, controller)?;
+        let hit = HitWindow::new(Window::hit(rect, controller)?)?;
+        let window = Window::island(rect, controller, hit.window())?;
 
         let interop: ICompositorDesktopInterop = compositor.cast()?;
         // SAFETY: the window is alive for as long as the target is (see the
@@ -69,13 +75,25 @@ impl IslandWindow {
         )?;
         island.set_acrylic(look.acrylic, false)?;
         target.SetRoot(island.visual())?;
-        window.show();
-
-        Ok(Self {
+        let created = Self {
             island,
             _target: target,
             _window: window,
-        })
+            hit,
+            canvas_width: rect.width as f32,
+        };
+        created.update_hit_shape()?;
+        created.hit.window().show();
+        created._window.show();
+        Ok(created)
+    }
+
+    /// Moves the hit region to the island's target shape. Called when a morph
+    /// starts, so the region leads the animation.
+    fn update_hit_shape(&self) -> Result<()> {
+        let (layout, variant) = self.island.target_layout();
+        self.hit
+            .set_shape(hit_shape(layout, variant, self.canvas_width))
     }
 }
 
@@ -167,6 +185,32 @@ impl App {
         }
     }
 
+    /// Mouse messages go to the island under the pointer.
+    fn pointer_message(&mut self, message: &MSG) {
+        let Some(index) = self
+            .islands
+            .iter()
+            .position(|w| w.hit.window().hwnd() == message.hwnd)
+        else {
+            return;
+        };
+        for event in self.islands[index]
+            .hit
+            .translate(message)
+            .into_iter()
+            .flatten()
+        {
+            self.on_pointer(index, event);
+        }
+    }
+
+    /// The state machine that reacts to these is a later task.
+    fn on_pointer(&mut self, island: usize, event: PointerEvent) {
+        if !matches!(event, PointerEvent::Move { .. }) {
+            log::debug!("island {island}: {event:?}");
+        }
+    }
+
     #[cfg(debug_assertions)]
     fn apply_debug_key(&mut self, key: crate::debug_keys::Key) {
         use crate::debug_keys::Key;
@@ -185,6 +229,7 @@ impl App {
                 .island
                 .set_variant(self.look.variant, spring)
                 .and_then(|()| window.island.set_target(self.look.target, spring))
+                .and_then(|()| window.update_hit_shape())
             {
                 log::error!("morph failed: {err}");
             }
@@ -261,6 +306,7 @@ pub fn run() -> Result<()> {
             app.apply_debug_key(key);
             continue;
         }
+        app.pointer_message(&message);
         // SAFETY: dispatches the message just retrieved.
         unsafe {
             let _ = TranslateMessage(&message);
