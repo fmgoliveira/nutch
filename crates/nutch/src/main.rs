@@ -2,16 +2,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod bus;
 mod config_boot;
 #[cfg(debug_assertions)]
 mod debug_keys;
 #[cfg(debug_assertions)]
 mod debug_pipe;
+#[cfg(debug_assertions)]
+mod debug_provider;
 #[cfg(any(debug_assertions, feature = "demo"))]
 mod demo;
 mod input;
 mod logger;
 mod monitors;
+mod session;
 mod system;
 mod window;
 

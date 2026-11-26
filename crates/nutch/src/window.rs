@@ -7,7 +7,9 @@ use windows::Win32::Graphics::Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmSetWindowAtt
 use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::POWERBROADCAST_SETTING;
-use windows::Win32::System::SystemServices::GUID_POWER_SAVING_STATUS;
+use windows::Win32::System::SystemServices::{
+    GUID_CONSOLE_DISPLAY_STATE, GUID_POWER_SAVING_STATUS,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, IDC_ARROW,
     LoadCursorW, MA_NOACTIVATE, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW,
@@ -28,6 +30,22 @@ const WM_APP_DISPLAYS_CHANGED: u32 = WM_APP;
 pub const WM_APP_BATTERY_SAVER: u32 = WM_APP + 1;
 /// Posted to the controller when a system setting may have changed.
 pub const WM_APP_SETTINGS_CHANGED: u32 = WM_APP + 2;
+/// Posted to the controller; `wparam` is a [`SessionEvent`].
+pub const WM_APP_SESSION: u32 = WM_APP + 3;
+
+/// What `WM_APP_SESSION` reports.
+pub mod session_event {
+    pub const LOCKED: usize = 0;
+    pub const UNLOCKED: usize = 1;
+    pub const DISPLAY_OFF: usize = 2;
+    pub const DISPLAY_ON: usize = 3;
+}
+
+/// `WM_WTSSESSION_CHANGE` and its lock and unlock codes.
+const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
+const WTS_SESSION_LOCK: usize = 7;
+const WTS_SESSION_UNLOCK: usize = 8;
+
 /// Controller timer that collapses a burst of display messages into one rebuild.
 pub const REBUILD_TIMER: usize = 1;
 const REBUILD_DELAY_MS: u32 = 250;
@@ -219,7 +237,23 @@ unsafe extern "system" fn controller_proc(
                 usize::from(setting.Data[0] != 0),
             );
         }
+        if setting.PowerSetting == GUID_CONSOLE_DISPLAY_STATE && setting.DataLength >= 1 {
+            // 0 off, 1 on, 2 dimmed.
+            let event = if setting.Data[0] == 0 {
+                session_event::DISPLAY_OFF
+            } else {
+                session_event::DISPLAY_ON
+            };
+            post(hwnd, WM_APP_SESSION, event);
+        }
         return LRESULT(1);
+    }
+    if message == WM_WTSSESSION_CHANGE {
+        match wparam.0 {
+            WTS_SESSION_LOCK => post(hwnd, WM_APP_SESSION, session_event::LOCKED),
+            WTS_SESSION_UNLOCK => post(hwnd, WM_APP_SESSION, session_event::UNLOCKED),
+            _ => {}
+        }
     }
     // SAFETY: forwards the message exactly as received.
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }

@@ -10,4 +10,6 @@ pub enum Msg {
     ConfigChanged(Arc<Config>),
     /// The config file cannot be used; the last valid one stays.
     ConfigError(ConfigError),
+    /// From the fake provider of debug builds.
+    Debug(String),
 }

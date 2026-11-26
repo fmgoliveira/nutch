@@ -1,11 +1,19 @@
 //! The UI thread: dispatcher queue, compositor, island windows, message loop.
 
-use nutch_core::config::{Config, Surface};
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::mpsc::Sender;
+use std::time::Instant;
+
+use nutch_core::activity::{Kind, Payload, Scheduler};
+use nutch_core::config::{Config, Shape};
 use nutch_core::geometry::{scale_for_dpi, window_rect};
 use nutch_core::hit::{PointerEvent, hit_shape};
+use nutch_core::msg::Msg;
+use nutch_core::provider::Host;
 use nutch_core::shape::{Target, Variant};
 use nutch_core::surface::wants_acrylic;
-#[cfg(debug_assertions)]
 use nutch_core::tokens;
 use nutch_render::glass;
 use nutch_render::graphics::Graphics;
@@ -20,14 +28,17 @@ use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, KillTimer, MSG, TranslateMessage, WM_TIMER,
+    DispatchMessageW, GetMessageW, KillTimer, MSG, SetTimer, TranslateMessage, WM_TIMER,
 };
 use windows::core::{Interface, Result};
 
 use crate::input::HitWindow;
 use crate::monitors::{self, Monitor};
 use crate::system::{self, DeviceWatch};
-use crate::window::{self, REBUILD_TIMER, Window};
+use crate::window::{self, REBUILD_TIMER, Window, session_event};
+
+/// Controller timer for the next activity change.
+const ACTIVITY_TIMER: usize = 3;
 
 /// One monitor's island. Field order is drop order: the composition target is
 /// released before its window is destroyed.
@@ -156,16 +167,37 @@ impl Paint {
 }
 
 struct App {
+    config: Arc<Config>,
     look: Look,
-    setting: Surface,
     battery_saver: bool,
+    locked: bool,
+    display_off: bool,
+    providers: Host,
+    scheduler: Scheduler,
+    started: Instant,
     islands: Vec<IslandWindow>,
     paint: Option<Paint>,
     compositor: Compositor,
     controller: Window,
 }
 
+fn variant(shape: Shape) -> Variant {
+    match shape {
+        Shape::Pill => Variant::Pill,
+        Shape::Notch => Variant::Notch,
+    }
+}
+
+fn compact_target() -> Target {
+    let size = &tokens::get().size.compact;
+    Target::new(size.min_width, size.height)
+}
+
 impl App {
+    fn now_ms(&self) -> u64 {
+        self.started.elapsed().as_millis() as u64
+    }
+
     /// Replaces every island window with a fresh one for the current monitors.
     fn rebuild(&mut self) {
         self.islands.clear();
@@ -192,7 +224,11 @@ impl App {
 
     /// Cross-fades the surfaces if the system state now asks for the other one.
     fn update_surface(&mut self) {
-        let acrylic = wants_acrylic(self.setting, self.battery_saver, system::transparency());
+        let acrylic = wants_acrylic(
+            self.config.appearance.surface,
+            self.battery_saver,
+            system::transparency(),
+        );
         if acrylic == self.look.acrylic {
             return;
         }
@@ -215,6 +251,84 @@ impl App {
             {
                 log::warn!("demo clock: {err}");
             }
+        }
+    }
+
+    fn on_msg(&mut self, msg: Msg) {
+        match msg {
+            Msg::ConfigChanged(config) => self.apply_config(config),
+            Msg::ConfigError(err) => {
+                log::warn!("config error: {err}");
+                self.activity(
+                    Kind::ConfigError,
+                    Payload::Text(format!("Config error: {err}")),
+                );
+            }
+            Msg::Debug(text) => log::debug!("{text}"),
+        }
+    }
+
+    fn apply_config(&mut self, config: Arc<Config>) {
+        match config.tokens() {
+            Ok(tokens) => tokens::set(tokens),
+            Err(err) => {
+                log::warn!("config error: {err}");
+                return;
+            }
+        }
+        log::info!("config applied");
+        self.config = config;
+        self.look = Look {
+            target: compact_target(),
+            variant: variant(self.config.appearance.shape),
+            acrylic: wants_acrylic(
+                self.config.appearance.surface,
+                self.battery_saver,
+                system::transparency(),
+            ),
+        };
+        self.rebuild();
+    }
+
+    fn activity(&mut self, kind: Kind, payload: Payload) {
+        let now = self.now_ms();
+        if self.scheduler.push(now, kind, payload, &self.config) {
+            self.activity_changed();
+        }
+    }
+
+    fn activity_changed(&mut self) {
+        log::debug!("activity: {:?}", self.scheduler.current().map(|a| a.kind));
+        let now = self.now_ms();
+        // SAFETY: timers on our own window.
+        unsafe {
+            match self.scheduler.deadline_ms() {
+                Some(deadline) => {
+                    let wait = deadline.saturating_sub(now).clamp(1, u32::MAX.into()) as u32;
+                    if SetTimer(Some(self.controller.hwnd()), ACTIVITY_TIMER, wait, None) == 0 {
+                        log::warn!("SetTimer failed; the activity will not end");
+                    }
+                }
+                // Fails if the timer is not set, which is fine.
+                None => {
+                    let _ = KillTimer(Some(self.controller.hwnd()), ACTIVITY_TIMER);
+                }
+            }
+        }
+    }
+
+    fn session(&mut self, event: usize) {
+        match event {
+            session_event::LOCKED => self.locked = true,
+            session_event::UNLOCKED => self.locked = false,
+            session_event::DISPLAY_OFF => self.display_off = true,
+            session_event::DISPLAY_ON => self.display_off = false,
+            _ => return,
+        }
+        let paused = self.locked || self.display_off;
+        if paused != self.providers.paused() {
+            log::info!("providers {}", if paused { "paused" } else { "resumed" });
+            self.providers.set_paused(paused);
         }
     }
 
@@ -269,6 +383,101 @@ impl App {
             }
         }
     }
+
+    /// One queued window message, before it is dispatched. Returns whether it
+    /// was consumed.
+    fn window_message(&mut self, message: &MSG) -> bool {
+        if message.hwnd == self.controller.hwnd() {
+            match message.message {
+                WM_TIMER => {
+                    self.timer(message.wParam.0);
+                    return true;
+                }
+                window::WM_APP_BATTERY_SAVER => {
+                    self.battery_saver = message.wParam.0 != 0;
+                    self.update_surface();
+                    return true;
+                }
+                window::WM_APP_SETTINGS_CHANGED => {
+                    self.update_surface();
+                    return true;
+                }
+                window::WM_APP_SESSION => {
+                    self.session(message.wParam.0);
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        #[cfg(debug_assertions)]
+        if message.message == windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY {
+            let size = &tokens::get().size.activity;
+            let activity = Target::new(size.width, size.height_single);
+            if let Some(key) = crate::debug_keys::from_id(message.wParam.0, activity) {
+                self.apply_debug_key(key);
+                return true;
+            }
+        }
+        self.pointer_message(message);
+        false
+    }
+
+    fn timer(&mut self, id: usize) {
+        let controller = Some(self.controller.hwnd());
+        match id {
+            REBUILD_TIMER => {
+                // SAFETY: stops the one-shot countdown on our own window.
+                if let Err(err) = unsafe { KillTimer(controller, REBUILD_TIMER) } {
+                    log::warn!("KillTimer failed: {err}");
+                }
+                self.rebuild();
+            }
+            ACTIVITY_TIMER => {
+                let now = self.now_ms();
+                self.scheduler.tick(now);
+                self.activity_changed();
+            }
+            #[cfg(any(debug_assertions, feature = "demo"))]
+            crate::demo::CLOCK_TIMER => {
+                self.tick();
+                // Replaces the timer with one for the next minute.
+                crate::demo::schedule_tick(self.controller.hwnd());
+            }
+            _ => {}
+        }
+    }
+}
+
+thread_local! {
+    /// The application, owned by the UI thread.
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    /// Messages that arrived while the application was busy.
+    static PENDING: RefCell<VecDeque<Msg>> = const { RefCell::new(VecDeque::new()) };
+}
+
+/// Runs `f` on the application unless it is already borrowed, which happens when
+/// Windows calls back into us from inside one of our own calls.
+fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+    APP.with(|app| {
+        app.try_borrow_mut()
+            .ok()
+            .and_then(|mut app| app.as_mut().map(f))
+    })
+}
+
+fn deliver(msg: Msg) {
+    PENDING.with_borrow_mut(|pending| pending.push_back(msg));
+    drain();
+}
+
+fn drain() {
+    while let Some(()) = with_app(|app| {
+        PENDING
+            .with_borrow_mut(|pending| pending.pop_front())
+            .map(|msg| app.on_msg(msg))
+    })
+    .flatten()
+    {}
 }
 
 /// Runs the UI thread until the message loop ends.
@@ -277,38 +486,64 @@ pub fn run(config: Config) -> Result<()> {
     let _queue = dispatcher_queue()?;
     window::register_classes()?;
 
+    let controller = Window::controller()?;
+    let controller_hwnd = controller.hwnd();
     let mut app = App {
         look: Look {
-            target: Target::new(360.0, 36.0),
-            variant: Variant::Pill,
+            target: compact_target(),
+            variant: variant(config.appearance.shape),
             acrylic: wants_acrylic(config.appearance.surface, false, system::transparency()),
         },
-        setting: config.appearance.surface,
+        config: Arc::new(config),
         battery_saver: false,
+        locked: false,
+        display_off: false,
+        providers: Host::default(),
+        scheduler: Scheduler::default(),
+        started: Instant::now(),
         islands: Vec::new(),
         paint: None,
         compositor: Compositor::new()?,
-        controller: Window::controller()?,
+        controller,
     };
     app.rebuild();
+
+    let tx = crate::bus::start(deliver)?;
+    let _watcher = watch_config(&app.config, tx.clone());
+    #[cfg(debug_assertions)]
+    {
+        use nutch_core::provider::Demand;
+        let provider = Box::new(crate::debug_provider::DebugProvider);
+        match app.providers.start(provider, tx.clone(), &app.config) {
+            Ok(()) => app.providers.set_demand("debug", Demand::Visible),
+            Err(err) => log::warn!("debug provider: {err}"),
+        }
+    }
+    APP.with_borrow_mut(|slot| *slot = Some(app));
+
     // Reports the current battery saver state right away, then every change.
-    let _power = system::PowerWatch::new(app.controller.hwnd())
+    let _power = system::PowerWatch::new(controller_hwnd)
         .inspect_err(|err| log::warn!("cannot watch battery saver: {err}"))
+        .ok();
+    let _session = crate::session::SessionWatch::new(controller_hwnd)
+        .inspect_err(|err| log::warn!("cannot watch the session: {err}"))
         .ok();
 
     #[cfg(debug_assertions)]
-    let activity = {
-        let size = &tokens::get().size.activity;
-        Target::new(size.width, size.height_single)
-    };
+    crate::debug_keys::register(controller_hwnd);
     #[cfg(debug_assertions)]
-    crate::debug_keys::register(app.controller.hwnd());
-    #[cfg(debug_assertions)]
-    crate::debug_pipe::serve(app.controller.hwnd());
+    crate::debug_pipe::serve(controller_hwnd);
 
     #[cfg(any(debug_assertions, feature = "demo"))]
-    crate::demo::schedule_tick(app.controller.hwnd());
+    crate::demo::schedule_tick(controller_hwnd);
 
+    let result = message_loop();
+    // Torn down here, while the dispatcher queue still exists.
+    APP.with_borrow_mut(|slot| *slot = None);
+    result
+}
+
+fn message_loop() -> Result<()> {
     let mut message = MSG::default();
     loop {
         // SAFETY: `message` is a valid out pointer.
@@ -317,55 +552,35 @@ pub fn run(config: Config) -> Result<()> {
             -1 => return Err(windows::core::Error::from_thread()),
             _ => {}
         }
-        if message.message == WM_TIMER
-            && message.hwnd == app.controller.hwnd()
-            && message.wParam.0 == REBUILD_TIMER
-        {
-            // SAFETY: stops the one-shot countdown on our own window.
-            if let Err(err) = unsafe { KillTimer(Some(message.hwnd), REBUILD_TIMER) } {
-                log::warn!("KillTimer failed: {err}");
-            }
-            app.rebuild();
-            continue;
-        }
-        #[cfg(any(debug_assertions, feature = "demo"))]
-        if message.message == WM_TIMER
-            && message.hwnd == app.controller.hwnd()
-            && message.wParam.0 == crate::demo::CLOCK_TIMER
-        {
-            app.tick();
-            // Replaces the timer with one for the next minute.
-            crate::demo::schedule_tick(message.hwnd);
-            continue;
-        }
-        if message.hwnd == app.controller.hwnd() {
-            match message.message {
-                window::WM_APP_BATTERY_SAVER => {
-                    app.battery_saver = message.wParam.0 != 0;
-                    app.update_surface();
-                    continue;
-                }
-                window::WM_APP_SETTINGS_CHANGED => {
-                    app.update_surface();
-                    continue;
-                }
-                _ => {}
+        if with_app(|app| app.window_message(&message)) != Some(true) {
+            // The application is not borrowed here: dispatching may run queued
+            // dispatcher work, which borrows it.
+            // SAFETY: dispatches the message just retrieved.
+            unsafe {
+                let _ = TranslateMessage(&message);
+                DispatchMessageW(&message);
             }
         }
-        #[cfg(debug_assertions)]
-        if message.message == windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY
-            && let Some(key) = crate::debug_keys::from_id(message.wParam.0, activity)
-        {
-            app.apply_debug_key(key);
-            continue;
-        }
-        app.pointer_message(&message);
-        // SAFETY: dispatches the message just retrieved.
-        unsafe {
-            let _ = TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
+        drain();
     }
+}
+
+fn watch_config(
+    config: &Arc<Config>,
+    tx: Sender<Msg>,
+) -> Option<nutch_core::config::file::Watcher> {
+    use nutch_core::config::file;
+    let path = file::path()?;
+    file::Watcher::new(path, (**config).clone(), move |report| {
+        let msg = match report {
+            Ok(config) => Msg::ConfigChanged(Arc::new(config)),
+            Err(err) => Msg::ConfigError(err),
+        };
+        // The receiver only goes away on shutdown.
+        let _ = tx.send(msg);
+    })
+    .inspect_err(|err| log::warn!("cannot watch the config file: {err}"))
+    .ok()
 }
 
 fn dispatcher_queue() -> Result<DispatcherQueueController> {
