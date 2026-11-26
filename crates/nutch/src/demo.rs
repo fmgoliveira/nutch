@@ -2,7 +2,7 @@
 //! icon, to check text rendering and measure it before the widgets exist.
 
 use nutch_core::text::TypeToken;
-use nutch_core::tokens::{color, island};
+use nutch_core::tokens;
 use nutch_render::graphics::Graphics;
 use nutch_render::icons;
 use nutch_render::island::{Align, Island};
@@ -30,18 +30,19 @@ impl Demo {
             clock: TextVisual::new(&island.compositor()?)?,
             icon: TextVisual::new(&island.compositor()?)?,
         };
+        let t = tokens::get();
         demo.icon.set(
             graphics,
             engine,
             &icons::WIFI.to_string(),
             TypeToken::Icon,
-            color::INK_PRIMARY,
-            color::INK_SECONDARY_OPACITY,
+            t.color.ink.secondary.color,
+            t.color.ink.secondary.opacity,
             dpi,
         )?;
         demo.tick(graphics, engine, dpi)?;
         island.add_content(demo.clock.visual(), Align::Center)?;
-        let inset = (island::PADDING * dpi as f32 / 96.0).round();
+        let inset = (t.island.padding * dpi as f32 / 96.0).round();
         island.add_content(demo.icon.visual(), Align::Left(inset))?;
         Ok(demo)
     }
@@ -56,7 +57,7 @@ impl Demo {
             engine,
             &text,
             TypeToken::Compact,
-            color::INK_PRIMARY,
+            tokens::get().color.ink.primary,
             1.0,
             dpi,
         )?;

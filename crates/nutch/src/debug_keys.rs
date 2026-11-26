@@ -2,7 +2,7 @@
 //! F1 compact, F2 activity, F3 expanded, F4 notch/pill.
 
 use nutch_core::shape::Target;
-use nutch_core::tokens::motion::{self, Spring};
+use nutch_core::tokens::{self, Spring};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_NOREPEAT, RegisterHotKey, VIRTUAL_KEY, VK_F1, VK_F2, VK_F3, VK_F4,
@@ -29,10 +29,11 @@ pub fn register(window: HWND) {
 
 /// `activity` is the F2 size, which the config file can change.
 pub fn from_id(id: usize, activity: Target) -> Option<Key> {
+    let spring = tokens::get().motion.spring.clone();
     Some(match id {
-        0 => Key::Size(Target::COMPACT, motion::COLLAPSE),
-        1 => Key::Size(activity, motion::MORPH),
-        2 => Key::Size(Target::new(640.0, 250.0), motion::EXPAND),
+        0 => Key::Size(Target::new(360.0, 36.0), spring.collapse),
+        1 => Key::Size(activity, spring.morph),
+        2 => Key::Size(Target::new(640.0, 250.0), spring.expand),
         3 => Key::ToggleShape,
         _ => return None,
     })

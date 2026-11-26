@@ -1,0 +1,88 @@
+use super::*;
+
+#[test]
+fn an_empty_config_is_the_defaults() {
+    for yaml in ["{}", "", "# only a comment\n"] {
+        assert_eq!(Config::parse(yaml), Ok(Config::default()), "{yaml:?}");
+    }
+}
+
+#[test]
+fn the_example_file_parses() {
+    let config = Config::parse(EXAMPLE).unwrap();
+    assert_eq!(config.behavior.app_rules.len(), 1);
+    // Apart from the example app rule it states the defaults.
+    let mut expected = Config::default();
+    expected.behavior.app_rules = config.behavior.app_rules.clone();
+    expected.activities = config.activities.clone();
+    assert_eq!(config, expected);
+}
+
+#[test]
+fn an_unknown_key_names_its_place() {
+    let err = Config::parse("appearance:\n  shape: pill\n  colour: red\n").unwrap_err();
+    assert_eq!(err.line, 3, "{err}");
+    assert!(err.column > 0);
+    assert!(err.message.contains("colour"));
+}
+
+#[test]
+fn rejects_values_out_of_range() {
+    for yaml in [
+        "appearance: { offset_top: 9 }",
+        "appearance: { motion_scale: 3 }",
+        "appearance: { accent: blue }",
+        "behavior: { open_hotkey: A }",
+        "behavior: { hover_delay: 3 }",
+        "monitors: { primary: huge }",
+        "appearance: { tokens: { size.activity.widht: 1 } }",
+        "activities: { audio.volum: { enabled: false } }",
+    ] {
+        assert!(Config::parse(yaml).is_err(), "{yaml}");
+    }
+}
+
+#[test]
+fn built_in_profiles_stay_beside_custom_ones() {
+    let config = Config::parse(
+        "profiles: { mine: { compact: { center: [clock] }, views: [home] } }\n\
+         monitors: { primary: mine }",
+    )
+    .unwrap();
+    assert!(config.profiles.contains_key("full"));
+    assert_eq!(config.monitors["*"], "lite");
+}
+
+#[test]
+fn applies_appearance_to_the_tokens() {
+    let config = Config::parse(
+        "appearance: { offset_top: 6, motion_scale: 2, accent: '#102030', \
+         tokens: { size.activity.width: 430 } }",
+    )
+    .unwrap();
+    let tokens = config.tokens().unwrap();
+    assert_eq!(tokens.island.offset_top_floating, 6.0);
+    assert_eq!(tokens.size.activity.width, 430.0);
+    assert_eq!(tokens.color.accent, "#102030");
+    assert_eq!(tokens.motion.duration.base, 440);
+}
+
+#[test]
+fn writing_and_reading_gives_the_same_config() {
+    let config = Config::parse(EXAMPLE).unwrap();
+    let written = serde_yaml_ng::to_string(&config).unwrap();
+    assert_eq!(Config::parse(&written).unwrap(), config);
+}
+
+#[test]
+fn the_schema_accepts_the_example_file() {
+    let schema: serde_json::Value = serde_json::from_str(&Config::schema()).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let example: serde_json::Value = serde_yaml_ng::from_str(EXAMPLE).unwrap();
+    let errors: Vec<String> = validator
+        .iter_errors(&example)
+        .map(|err| format!("{err} at {}", err.instance_path()))
+        .collect();
+    assert!(errors.is_empty(), "{errors:#?}");
+    assert!(!validator.is_valid(&serde_json::json!({ "appearence": {} })));
+}
