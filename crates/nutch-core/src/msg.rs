@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::bluetooth::Bluetooth;
 use crate::config::{Config, ConfigError};
 use crate::media::Media;
 use crate::network::Network;
@@ -25,6 +26,7 @@ pub enum Msg {
     /// The battery, or `None` without one.
     Battery(Option<Battery>),
     Network(Network),
+    Bluetooth(Bluetooth),
     /// From the fake provider of debug builds.
     Debug(String),
 }

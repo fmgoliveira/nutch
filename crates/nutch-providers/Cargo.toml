@@ -10,8 +10,12 @@ log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 windows-core.workspace = true
+windows-collections.workspace = true
 windows = { workspace = true, features = [
+    "Devices_Bluetooth",
+    "Devices_Enumeration",
     "Devices_Power",
+    "Devices_Radios",
     "Foundation",
     "Foundation_Collections",
     "Networking",

@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::bluetooth::Bluetooth;
 use crate::media::Media;
 use crate::network::Network;
 use crate::power::Battery;
@@ -44,6 +45,8 @@ pub struct Store {
     /// `None` while GlazeWM cannot be reached.
     pub workspaces: Option<Vec<WorkspaceMonitor>>,
     pub audio: Audio,
+    /// `None` until first read.
+    pub bluetooth: Option<Bluetooth>,
     /// `None` until first read.
     pub network: Option<Network>,
     /// `None` without a battery.

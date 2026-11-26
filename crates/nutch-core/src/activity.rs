@@ -37,6 +37,12 @@ pub enum Payload {
         icon: char,
         percent: u8,
     },
+    /// A device that connected, with its battery if known.
+    Device {
+        icon: char,
+        name: String,
+        battery: Option<u8>,
+    },
     /// An icon and a few words, centered, in `color` if it means something.
     Status {
         icon: char,

@@ -6,7 +6,7 @@ use nutch_core::config::{Config, View};
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Host, Provider, ProviderConfig};
 use nutch_core::tokens;
-use nutch_providers::{audio, brightness, glazewm, media, network, power};
+use nutch_providers::{audio, bluetooth, brightness, glazewm, media, network, power};
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
 const ART_EXPANDED: f32 = 84.0;
@@ -26,6 +26,7 @@ pub fn used(config: &Config, widget: &str) -> bool {
 pub struct Commands {
     pub glazewm: Option<glazewm::Commands>,
     pub media: Option<media::Commands>,
+    pub bluetooth: Option<bluetooth::Commands>,
     #[allow(dead_code)] // The Controls view uses these.
     pub audio: Option<audio::Commands>,
     #[allow(dead_code)]
@@ -89,6 +90,17 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
     if used(config, "wifi") {
         let provider = network::NetworkProvider::default();
         start(host, Box::new(provider), tx, config);
+    }
+    if used(config, "bluetooth")
+        || config
+            .activities
+            .bluetooth_connected
+            .enabled
+            .unwrap_or(true)
+    {
+        let (provider, handle) = bluetooth::BluetoothProvider::new();
+        start(host, Box::new(provider), tx, config);
+        commands.bluetooth = Some(handle);
     }
     #[cfg(debug_assertions)]
     start(

@@ -9,6 +9,7 @@ use std::time::Instant;
 use chrono::{Local, Timelike};
 use nutch_core::action::Action;
 use nutch_core::activity::{Kind, Payload, Scheduler};
+use nutch_core::bluetooth::{self, Bluetooth};
 use nutch_core::clock::{self, Tick};
 use nutch_core::config::{Config, Shape};
 use nutch_core::fullscreen;
@@ -202,6 +203,11 @@ impl App {
         match action {
             Action::Redraw => self.refresh(),
             Action::Workspace(command) => self.workspace(command),
+            Action::ToggleBluetooth => {
+                if let Some(bluetooth) = &self.commands.bluetooth {
+                    bluetooth.toggle();
+                }
+            }
             Action::Media(command) => {
                 if let Some(media) = &self.commands.media {
                     media.run(command);
@@ -503,6 +509,7 @@ impl App {
             }
             Msg::Media(media) => self.on_media(media),
             Msg::Battery(battery) => self.on_battery(battery),
+            Msg::Bluetooth(state) => self.on_bluetooth(state),
             Msg::Network(network) => {
                 self.store.network = Some(network);
                 self.refresh();
@@ -604,6 +611,24 @@ impl App {
                     icon: power::glyph(now.percent, false),
                     text: format!("{}%", now.percent),
                     color: Some(color),
+                },
+            );
+        }
+    }
+
+    /// Announces devices that connect after the first listing.
+    fn on_bluetooth(&mut self, state: Bluetooth) {
+        let before = self.store.bluetooth.replace(state.clone());
+        self.refresh();
+        let Some(before) = before else { return };
+        for device in bluetooth::connected(&before, &state) {
+            let icon = bluetooth::icon(&self.config.widgets.bluetooth, &device.name);
+            self.activity(
+                Kind::BluetoothConnected,
+                Payload::Device {
+                    icon,
+                    name: device.name.clone(),
+                    battery: device.battery,
                 },
             );
         }
