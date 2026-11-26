@@ -4,11 +4,12 @@
 //! root                 fills the window
 //! ├── shadow           follows the body; draws only a DropShadow, shaped by a
 //! │                    visual surface of the same rounded rectangle
-//! └── body             Size and Offset.Y are sprung; Offset.X follows Size
-//!     ├── surface      solid fill, clipped by the sprung rounded rectangle
-//!     ├── acrylic      the same, cross-faded over the solid fill
-//!     ├── edges        1 px inset stroke and top highlight
-//!     └── content      same clip
+//! ├── body             Size and Offset.Y are sprung; Offset.X follows Size
+//! │   ├── surface      solid fill, clipped by the sprung rounded rectangle
+//! │   ├── acrylic      the same, cross-faded over the solid fill
+//! │   ├── edges        1 px inset stroke and top highlight
+//! │   └── content      same clip
+//! └── flares           the notch's outward top corners; see `flare`
 //! ```
 //!
 //! Everything that moves is either a Composition spring or an expression bound
@@ -26,6 +27,8 @@ use windows::UI::Composition::{
 use windows::core::{HSTRING, Interface, Result, h};
 use windows_numerics::{Vector2, Vector3};
 
+use crate::flare;
+
 /// Horizontal placement of content.
 #[derive(Clone, Copy)]
 pub enum Align {
@@ -39,8 +42,9 @@ pub struct Island {
     body: ContainerVisual,
     content: ContainerVisual,
     clip_geometry: CompositionRoundedRectangleGeometry,
-    /// `None` when the effect could not be built.
-    acrylic: Option<SpriteVisual>,
+    /// Cross-faded over the solid fill: the body's sprite and the flares'.
+    /// Empty when the effect could not be built.
+    acrylic: Vec<SpriteVisual>,
     /// `Size.X`, `Size.Y` and `Offset.Y` of the body, then both channels of
     /// the clip's corner radius. Each animation object is reused: restarting it
     /// on the same property keeps the current value and velocity.
@@ -103,17 +107,26 @@ impl Island {
 
         let children = body.Children()?;
         children.InsertAtTop(&surface)?;
-        let acrylic = match acrylic_brush {
-            Some(brush) => {
-                let sprite = clipped_sprite(compositor, &clip_geometry, brush)?;
-                sprite.SetOpacity(0.0)?;
-                children.InsertAtTop(&sprite)?;
-                Some(sprite)
-            }
-            None => None,
-        };
+        let mut acrylic = Vec::new();
+        if let Some(brush) = acrylic_brush {
+            let sprite = clipped_sprite(compositor, &clip_geometry, brush)?;
+            sprite.SetOpacity(0.0)?;
+            children.InsertAtTop(&sprite)?;
+            acrylic.push(sprite);
+        }
         children.InsertAtTop(&edges)?;
         children.InsertAtTop(&content)?;
+
+        let brushes: Vec<&CompositionBrush> = std::iter::once(&fill).chain(acrylic_brush).collect();
+        for side in [flare::Side::Left, flare::Side::Right] {
+            let mut flare = flare::add(compositor, &root, &body, &brushes, side, scale)?;
+            if acrylic_brush.is_some()
+                && let Some(sprite) = flare.fills.pop()
+            {
+                sprite.SetOpacity(0.0)?;
+                acrylic.push(sprite);
+            }
+        }
 
         let spring = |property: &HSTRING| -> Result<SpringScalarNaturalMotionAnimation> {
             let animation = compositor.CreateSpringScalarAnimation()?;
@@ -184,14 +197,17 @@ impl Island {
     /// Shows the acrylic or the solid surface. Without an acrylic brush the
     /// surface stays solid.
     pub fn set_acrylic(&self, on: bool, animate: bool) -> Result<()> {
-        let Some(sprite) = &self.acrylic else {
+        let Some(first) = self.acrylic.first() else {
             return Ok(());
         };
         let opacity = if on { 1.0 } else { 0.0 };
         if !animate {
-            return sprite.SetOpacity(opacity);
+            return self
+                .acrylic
+                .iter()
+                .try_for_each(|sprite| sprite.SetOpacity(opacity));
         }
-        let compositor = sprite.Compositor()?;
+        let compositor = first.Compositor()?;
         let [x1, y1, x2, y2] = motion::EASING_STANDARD;
         let easing = compositor
             .CreateCubicBezierEasingFunction(Vector2 { X: x1, Y: y1 }, Vector2 { X: x2, Y: y2 })?;
@@ -200,9 +216,11 @@ impl Island {
         fade.SetDuration(TimeSpan {
             Duration: motion::DURATION_BASE_MS as i64 * 10_000,
         })?;
-        sprite
-            .cast::<CompositionObject>()?
-            .StartAnimation(h!("Opacity"), &fade)
+        self.acrylic.iter().try_for_each(|sprite| {
+            sprite
+                .cast::<CompositionObject>()?
+                .StartAnimation(h!("Opacity"), &fade)
+        })
     }
 
     /// Morphs to a new size and radius. Safe to call mid-flight.

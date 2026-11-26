@@ -1,6 +1,7 @@
 //! Composition helpers: island visual, springs, surfaces, drawing, acrylic.
 
 mod effect;
+mod flare;
 pub mod glass;
 pub mod graphics;
 pub mod icons;
