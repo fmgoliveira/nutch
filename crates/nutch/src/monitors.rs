@@ -1,0 +1,72 @@
+//! The attached monitors and their DPI.
+
+use nutch_core::geometry::Rect;
+use windows::Win32::Foundation::{LPARAM, RECT};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::core::BOOL;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Monitor {
+    /// The whole monitor, taskbar included.
+    pub rect: Rect,
+    pub dpi: u32,
+}
+
+pub fn enumerate() -> Vec<Monitor> {
+    let mut monitors: Vec<Monitor> = Vec::new();
+    // SAFETY: `collect` only runs during this call, while `monitors` is alive
+    // and not otherwise borrowed.
+    let ok = unsafe {
+        EnumDisplayMonitors(
+            None,
+            None,
+            Some(collect),
+            LPARAM(&raw mut monitors as isize),
+        )
+    };
+    if !ok.as_bool() {
+        log::warn!("EnumDisplayMonitors failed");
+    }
+    monitors
+}
+
+unsafe extern "system" fn collect(
+    handle: HMONITOR,
+    _dc: HDC,
+    _clip: *mut RECT,
+    data: LPARAM,
+) -> BOOL {
+    // SAFETY: `data` is the vector passed by `enumerate`.
+    let monitors = unsafe { &mut *(data.0 as *mut Vec<Monitor>) };
+
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` has its size set, as the call requires.
+    if !unsafe { GetMonitorInfoW(handle, &mut info) }.as_bool() {
+        log::warn!("GetMonitorInfoW failed");
+        return true.into();
+    }
+
+    let (mut dpi, mut dpi_y) = (96, 96);
+    // SAFETY: both out pointers are valid for the duration of the call.
+    if let Err(err) = unsafe { GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y) } {
+        log::warn!("GetDpiForMonitor failed: {err}");
+    }
+
+    let r = info.rcMonitor;
+    monitors.push(Monitor {
+        rect: Rect {
+            x: r.left,
+            y: r.top,
+            width: r.right - r.left,
+            height: r.bottom - r.top,
+        },
+        dpi,
+    });
+    true.into()
+}
