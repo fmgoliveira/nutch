@@ -1,10 +1,10 @@
-//! The Home view: the media tile in the left of its two columns. The weather
-//! tile and the calendar are later tasks.
+//! The Home view: in the left of its two columns the media tile, or the month
+//! while there is no media. The weather tile is a later task.
 
 use std::sync::Arc;
 
 use nutch_core::action::Action;
-use nutch_core::config::View;
+
 use nutch_core::hit::Button;
 use nutch_core::media::{Command, Media, Repeat};
 use nutch_core::text::TypeToken;
@@ -12,7 +12,8 @@ use nutch_render::draw::Panel;
 use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::{Interface, Result};
 
-use super::{Page, Placeholder};
+use super::Page;
+use super::calendar::Calendar;
 use crate::ui::parts::{Bar, art, glyph, media_color};
 use crate::ui::{Ctx, container, place};
 
@@ -35,7 +36,7 @@ const REPEAT_ONE: char = '\u{E8ED}';
 pub struct Home {
     root: ContainerVisual,
     tile: ContainerVisual,
-    empty: Placeholder,
+    calendar: Calendar,
     shown: Option<Arc<Media>>,
     /// Where each control is, as (left, top, side) on the page.
     controls: Vec<(f32, f32, f32, Command)>,
@@ -48,14 +49,14 @@ impl Home {
     pub fn new(ctx: &Ctx) -> Result<Self> {
         let size = &ctx.tokens.size.expanded;
         let root = container(ctx.compositor, ctx.px(size.width), ctx.px(size.min_height))?;
-        let empty = Placeholder::new(ctx, View::Home)?;
-        root.Children()?.InsertAtTop(&empty.root)?;
+        let calendar = Calendar::new(ctx)?;
+        root.Children()?.InsertAtTop(&calendar.root)?;
         let tile = container(ctx.compositor, 0.0, 0.0)?;
         root.Children()?.InsertAtTop(&tile)?;
         Ok(Self {
             root,
             tile,
-            empty,
+            calendar,
             shown: None,
             controls: Vec::new(),
             seek: None,
@@ -194,6 +195,11 @@ impl Page for Home {
 
     fn update(&mut self, ctx: &Ctx) -> Result<()> {
         let media = ctx.store.media.as_ref();
+        // The day can change while nothing else does.
+        self.calendar.root.SetIsVisible(media.is_none())?;
+        if media.is_none() {
+            self.calendar.update(ctx, Self::tile_rect(ctx))?;
+        }
         if media == self.shown.as_ref() {
             return Ok(());
         }
@@ -205,13 +211,16 @@ impl Page for Home {
                 self.seek = None;
             }
         }
-        self.empty.root.SetIsVisible(media.is_none())?;
         self.shown = media.cloned();
         Ok(())
     }
 
+    fn rest(&mut self) {
+        self.calendar.reset();
+    }
+
     fn tiles(&self) -> Vec<Visual> {
-        [&self.tile, &self.empty.root]
+        [&self.tile, &self.calendar.root]
             .into_iter()
             .filter_map(|visual| visual.cast().ok())
             .collect()
@@ -220,6 +229,9 @@ impl Page for Home {
     fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {
         if button != Button::Left {
             return None;
+        }
+        if self.shown.is_none() {
+            return self.calendar.click(ctx, x, y).then_some(Action::Redraw);
         }
         // Targets are at least `size.hit_min` square.
         let hit = ctx.px(ctx.tokens.size.hit_min);
