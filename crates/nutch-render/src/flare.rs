@@ -1,4 +1,6 @@
-//! The notch's flares: where its sides meet the screen edge they curve outward.
+//! Flares: outward curves where the island's sides meet the screen edge. They
+//! show only while a push against the edge bulges it; the notch itself has
+//! straight sides.
 //!
 //! Each flare is a small fixed shape filled like the island and hung on one side
 //! of it. It follows the body through expressions and grows out of the corner as
@@ -103,6 +105,8 @@ fn path(side: Side, r: f32, overlap: f32, inset: Option<f32>) -> Result<Composit
 /// as the island's surfaces; the returned sprites are in the same order.
 pub struct Flare {
     pub fills: Vec<SpriteVisual>,
+    /// The whole flare, to show or hide.
+    pub holder: ContainerVisual,
 }
 
 pub fn add(
@@ -208,7 +212,9 @@ pub fn add(
     holder.StartAnimation(h!("Scale"), &grow)?;
 
     root.Children()?.InsertAtTop(&holder)?;
-    Ok(Flare { fills })
+    // Only the push against the screen edge shows them.
+    holder.SetIsVisible(false)?;
+    Ok(Flare { fills, holder })
 }
 
 /// A filled polygon through `points`, in pixels.
