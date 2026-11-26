@@ -29,6 +29,35 @@ pub struct Audio {
     pub input: Option<Level>,
 }
 
+/// One installed keyboard layout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Layout {
+    pub handle: isize,
+    /// Country code, such as `US`.
+    pub code: String,
+    pub name: String,
+}
+
+/// The layout in front and the installed ones, the default first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Language {
+    pub current: isize,
+    pub layouts: Vec<Layout>,
+}
+
+impl Language {
+    pub fn layout(&self) -> Option<&Layout> {
+        self.layouts.iter().find(|l| l.handle == self.current)
+    }
+
+    /// Whether the first layout of the list is in use.
+    pub fn is_default(&self) -> bool {
+        self.layouts
+            .first()
+            .is_some_and(|l| l.handle == self.current)
+    }
+}
+
 /// The window in front.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActiveWindow {
@@ -45,6 +74,8 @@ pub struct Store {
     /// `None` while GlazeWM cannot be reached.
     pub workspaces: Option<Vec<WorkspaceMonitor>>,
     pub audio: Audio,
+    /// `None` until first read.
+    pub language: Option<Language>,
     /// `None` until first read.
     pub bluetooth: Option<Bluetooth>,
     /// `None` until first read.
