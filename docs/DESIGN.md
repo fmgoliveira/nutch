@@ -33,7 +33,7 @@ Laid out like Windows 11 Settings: a page list with icons on the left, then a ti
 - **Ghost:** hold the modifier (default Alt) while the pointer is over the island. It fades to `ghost_opacity` and lets clicks through; it comes back once the modifier is released and the pointer has left.
 - **Alt caveat (D18):** Nutch only reads the keyboard. Some applications show or focus their menu bar when Alt is pressed and released alone. There is no workaround; use Ctrl or Shift as the modifier if it bothers you.
 - **Drag-through:** while something is dragged from another window across the island, it ghosts, and comes back when the pointer leaves it or the button is released.
-- **Stash:** the stash hotkey slides every island above the screen edge. The hotkey again, or the pointer at the top edge, brings it back.
+- **Stash:** the stash hotkey slides every island above the screen edge, and the hotkey again brings it back. Pushing the pointer against the top centre also pulls it out: its lip gives way, widening, for `behavior.reveal_delay`, then it springs down. It goes back after the pointer leaves, and does not open on hover during that visit.
 
 ## Compact layout
 
