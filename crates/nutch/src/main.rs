@@ -18,6 +18,7 @@ mod icon;
 mod input;
 mod instance;
 mod island_window;
+mod keys;
 mod language;
 mod logger;
 mod monitors;
