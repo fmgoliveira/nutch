@@ -46,8 +46,11 @@ fn main() {
 
     // A second launch hands over to the running one. The guard lives as long
     // as this process runs the island.
-    let Some(_instance) = instance::claim() else {
-        return;
+    // A debug build can be told to run beside another, to look at it.
+    let beside = cfg!(debug_assertions) && std::env::var_os("NUTCH_SECOND").is_some();
+    let _instance = match instance::claim() {
+        None if !beside => return,
+        instance => instance,
     };
 
     // A missing log file must not stop the island from starting.
