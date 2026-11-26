@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use log::{LevelFilter, Log, Metadata, Record};
+use log::{Level, LevelFilter, Log, Metadata, Record};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
 const FILE_NAME: &str = "nutch.log";
@@ -77,7 +77,12 @@ struct FileLogger(Mutex<RotatingFile>);
 
 impl Log for FileLogger {
     fn enabled(&self, metadata: &Metadata) -> bool {
-        metadata.level() <= log::max_level()
+        // The HTTP crates trace requests with their headers and the position
+        // in their address; neither belongs in a log.
+        let network = ["ureq", "rustls"]
+            .iter()
+            .any(|name| metadata.target().starts_with(name));
+        metadata.level() <= log::max_level() && (!network || metadata.level() == Level::Error)
     }
 
     fn log(&self, record: &Record) {

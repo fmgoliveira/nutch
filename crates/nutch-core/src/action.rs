@@ -10,6 +10,8 @@ pub enum Action {
     Workspace(String),
     Media(Command),
     ToggleBluetooth,
+    /// Open the settings app on this page.
+    Settings(&'static str),
     /// Open a `ms-settings:` or other shell address.
     Open(String),
 }
