@@ -9,6 +9,7 @@ use std::time::Instant;
 use nutch_core::action::Action;
 use nutch_core::activity::{Kind, Payload, Scheduler};
 use nutch_core::config::{Config, Shape};
+use nutch_core::fullscreen;
 use nutch_core::hit::{Button, PointerEvent};
 use nutch_core::island::{Effect, Event};
 use nutch_core::msg::Msg;
@@ -19,16 +20,17 @@ use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens::{self, Rgb};
 use windows::System::DispatcherQueueController;
 use windows::UI::Composition::Compositor;
-use windows::Win32::Foundation::POINT;
+use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetCursorPos, GetMessageW, KillTimer, MSG, SetTimer, TranslateMessage,
-    WM_HOTKEY, WM_TIMER,
+    WM_HOTKEY, WM_MOUSEMOVE, WM_TIMER,
 };
 use windows::core::Result;
 
+use crate::foreground;
 use crate::hotkeys::{self, ExpandedInput};
 use crate::island_window::{COLLAPSE_TIMER, HOVER_TIMER, IslandWindow, Look, TIMER_SPAN};
 use crate::monitors;
@@ -36,6 +38,7 @@ use crate::paint::Paint;
 use crate::system;
 use crate::ui::Shared;
 use crate::window::{self, REBUILD_TIMER, Window, session_event};
+use crate::winevents::{self, WinEvents};
 
 /// Controller timer for the next activity change.
 const ACTIVITY_TIMER: usize = 3;
@@ -49,6 +52,7 @@ struct App {
     providers: Host,
     scheduler: Scheduler,
     expanded_input: Option<ExpandedInput>,
+    win_events: Option<WinEvents>,
     started: Instant,
     store: Store,
     accent: Rgb,
@@ -113,6 +117,7 @@ impl App {
         }
         self.watch_expanded();
         self.refresh();
+        self.update_fullscreen();
         let kind = self.scheduler.current().map(|activity| activity.kind);
         self.broadcast(Event::Activity(kind));
     }
@@ -153,6 +158,66 @@ impl App {
         for island in 0..self.islands.len() {
             self.event(island, event);
         }
+    }
+
+    /// Hides the islands whose monitor has a fullscreen app (or one with a
+    /// `hide` rule) and brings the others back.
+    fn update_fullscreen(&mut self) {
+        let front = foreground::window();
+        let behavior = &self.config.behavior;
+        let mut changes = Vec::with_capacity(self.islands.len());
+        for island in &mut self.islands {
+            let m = island.monitor;
+            let on_this = front.as_ref().filter(|w| {
+                let (x, y) = (w.rect.x + w.rect.width / 2, w.rect.y + w.rect.height / 2);
+                (m.x..m.x + m.width).contains(&x) && (m.y..m.y + m.height).contains(&y)
+            });
+            island.fullscreen = match on_this {
+                Some(window) => fullscreen::hides(behavior, window, m).then_some(window.id),
+                // Focus is elsewhere; a fullscreen app stays so until it stops
+                // covering its monitor. A `hide` rule needs the focus.
+                None => island.fullscreen.filter(|&id| {
+                    foreground::describe(HWND(id as *mut _)).is_some_and(|window| {
+                        fullscreen::rule(behavior, &window.exe).is_none()
+                            && fullscreen::hides(behavior, &window, m)
+                    })
+                }),
+            };
+            changes.push(island.fullscreen.is_some());
+        }
+        for (island, hidden) in changes.into_iter().enumerate() {
+            self.event(island, Event::Fullscreen(hidden));
+        }
+    }
+
+    fn win_event(&mut self, kind: usize) {
+        if kind == winevents::FOREGROUND {
+            if let Some(events) = &mut self.win_events {
+                events.follow_foreground();
+            }
+            self.update_fullscreen();
+        } else if kind == winevents::MOVED {
+            self.update_fullscreen();
+        }
+    }
+
+    /// The pointer touched the top edge of a monitor whose island is away.
+    fn edge_message(&mut self, message: &MSG) -> bool {
+        let Some(index) = self
+            .islands
+            .iter()
+            .position(|w| w.edge_window() == Some(message.hwnd))
+        else {
+            return false;
+        };
+        if message.message == WM_MOUSEMOVE {
+            let effects = self.islands[index].reveal(&self.config);
+            for effect in effects {
+                self.effect(index, effect);
+            }
+            self.watch_expanded();
+        }
+        true
     }
 
     fn effect(&mut self, island: usize, effect: Effect) {
@@ -446,6 +511,10 @@ impl App {
                     self.mouse_down(message.wParam.0 as i32, message.lParam.0 as i32);
                     return true;
                 }
+                window::WM_APP_WIN_EVENT => {
+                    self.win_event(message.wParam.0);
+                    return true;
+                }
                 WM_HOTKEY if self.hotkey(message.wParam.0 as i32) => return true,
                 _ => {}
             }
@@ -459,7 +528,9 @@ impl App {
                 return true;
             }
         }
-        self.pointer_message(message);
+        if !self.edge_message(message) {
+            self.pointer_message(message);
+        }
         false
     }
 
@@ -547,6 +618,7 @@ pub fn run(config: Config) -> Result<()> {
         views: HashMap::new(),
         scheduler: Scheduler::default(),
         expanded_input: None,
+        win_events: None,
         started: Instant::now(),
         islands: Vec::new(),
         paint: None,
@@ -555,6 +627,7 @@ pub fn run(config: Config) -> Result<()> {
     };
     app.rebuild();
     app.register_hotkeys();
+    app.win_events = Some(WinEvents::new(controller_hwnd));
 
     let tx = crate::bus::start(deliver)?;
     let _watcher = watch_config(&app.config, tx.clone());
