@@ -29,12 +29,11 @@ pub enum Msg {
     Network(Network),
     Bluetooth(Bluetooth),
     /// CPU use in percent.
-    Cpu(f32),
+    Cpu(f32, crate::stats::Processor),
     Memory(Memory),
     /// Every adapter, in tile order.
     Gpu(Vec<crate::gpu::Sample>),
-    /// Bytes a second, down and up.
-    Traffic(u64, u64),
+    Traffic(crate::stats::Traffic),
     Disks(Vec<crate::stats::Volume>),
     Weather(crate::weather::Weather),
     /// `None` without Claude Code's credentials.
