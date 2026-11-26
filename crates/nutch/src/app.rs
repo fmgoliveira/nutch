@@ -94,6 +94,8 @@ struct App {
     display_off: bool,
     providers: Host,
     commands: Commands,
+    /// A stat ring or the System view is on screen.
+    stats_seen: bool,
     /// The scripts last said to be on screen.
     scripts_shown: HashSet<String>,
     /// Where providers send; set once the bus is up.
@@ -523,10 +525,30 @@ impl App {
             .islands
             .iter()
             .any(|w| w.shows_widget(&self.config, "cpu") || w.shows_widget(&self.config, "ram"));
-        self.providers.set_demand("stats", wanted(system || ring));
-        for id in ["gpu", "traffic", "disk"] {
+        // With a System view to open, CPU, memory and network keep their
+        // history slowly; the GPU is left alone until it is looked at.
+        let history = self
+            .config
+            .profiles
+            .values()
+            .any(|profile| profile.views.contains(&View::System));
+        let sampled = |seen: bool| match seen {
+            true => Demand::Visible,
+            false if history => Demand::Background,
+            false => Demand::None,
+        };
+        self.providers.set_demand("stats", sampled(system || ring));
+        self.providers.set_demand("traffic", sampled(system));
+        for id in ["gpu", "disk"] {
             self.providers.set_demand(id, wanted(system));
         }
+        // What was only stored while unseen is drawn when it comes on screen.
+        let seen = system || ring;
+        if seen && !self.stats_seen {
+            self.stats_seen = true;
+            self.refresh();
+        }
+        self.stats_seen = seen;
         let Some(scripts) = &self.commands.scripts else {
             return;
         };
@@ -548,6 +570,13 @@ impl App {
         if shown != self.scripts_shown {
             scripts.visible(&shown);
             self.scripts_shown = shown;
+        }
+    }
+
+    /// Redraws for a new figure only if somebody can see it.
+    fn refresh_stats(&mut self) {
+        if self.stats_seen {
+            self.refresh();
         }
     }
 
@@ -709,13 +738,13 @@ impl App {
                 let length = self.config.widgets.stats.history as usize;
                 self.store.stats.cpu.push(percent, length);
                 self.store.stats.processor = Some(processor);
-                self.refresh();
+                self.refresh_stats();
             }
             Msg::Memory(memory) => {
                 let length = self.config.widgets.stats.history as usize;
                 self.store.stats.memory = Some(memory);
                 self.store.stats.ram.push(memory.percent(), length);
-                self.refresh();
+                self.refresh_stats();
             }
             Msg::Gpu(samples) => {
                 let length = self.config.widgets.stats.history as usize;
@@ -727,7 +756,7 @@ impl App {
                 self.store.stats.traffic = Some(traffic);
                 self.store.stats.download.push(traffic.down as f32, length);
                 self.store.stats.upload.push(traffic.up as f32, length);
-                self.refresh();
+                self.refresh_stats();
             }
             Msg::Disks(volumes) => {
                 self.store.stats.volumes = volumes;
@@ -1315,6 +1344,7 @@ pub fn run(config: Config) -> Result<()> {
         providers: Host::default(),
         commands: Commands::default(),
         scripts_shown: HashSet::new(),
+        stats_seen: false,
         bus: None,
         store: Store::default(),
         accent: tokens::get().color.ink.primary,
