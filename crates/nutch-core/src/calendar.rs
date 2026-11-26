@@ -7,6 +7,36 @@ pub type Weekday = u32;
 
 const NAMES: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 
+/// The dates of the six weeks the grid shows: the month, with the end of the
+/// one before and the start of the one after around it.
+pub fn cells(month: NaiveDate, first: Weekday) -> [NaiveDate; 42] {
+    let (blanks, _) = grid(month, first);
+    let start = month
+        .checked_sub_days(Days::new(blanks.into()))
+        .unwrap_or(month);
+    std::array::from_fn(|index| {
+        start
+            .checked_add_days(Days::new(index as u64))
+            .unwrap_or(start)
+    })
+}
+
+/// How many months `date` is after the month of `today`.
+pub fn months_from(today: NaiveDate, date: NaiveDate) -> i32 {
+    (date.year() - today.year()) * 12 + date.month0() as i32 - today.month0() as i32
+}
+
+/// `Today`, `Tomorrow`, `In 5 days`, `3 days ago`.
+pub fn distance(today: NaiveDate, date: NaiveDate) -> String {
+    match (date - today).num_days() {
+        0 => "Today".to_owned(),
+        1 => "Tomorrow".to_owned(),
+        -1 => "Yesterday".to_owned(),
+        days if days > 0 => format!("In {days} days"),
+        days => format!("{} days ago", -days),
+    }
+}
+
 /// The seven column headings of a week that starts on `first`.
 pub fn headings(first: Weekday) -> [&'static str; 7] {
     std::array::from_fn(|column| NAMES[(first as usize + column) % 7])
@@ -50,6 +80,25 @@ mod tests {
         assert_eq!(grid(date(2026, 11, 1), 0), (6, 30));
         assert_eq!(grid(date(2026, 11, 1), 6), (0, 30));
         assert_eq!(grid(date(2028, 2, 1), 0), (1, 29));
+    }
+
+    #[test]
+    fn six_weeks_around_the_month() {
+        let cells = cells(date(2026, 11, 1), 0);
+        assert_eq!(cells[0], date(2026, 10, 26));
+        assert_eq!(cells[6], date(2026, 11, 1));
+        assert_eq!(cells[41], date(2026, 12, 6));
+        assert_eq!(months_from(date(2026, 11, 26), date(2027, 1, 3)), 2);
+        assert_eq!(months_from(date(2026, 11, 26), date(2026, 10, 26)), -1);
+    }
+
+    #[test]
+    fn says_how_far_a_date_is() {
+        let today = date(2026, 11, 26);
+        assert_eq!(distance(today, today), "Today");
+        assert_eq!(distance(today, date(2026, 11, 27)), "Tomorrow");
+        assert_eq!(distance(today, date(2026, 12, 1)), "In 5 days");
+        assert_eq!(distance(today, date(2026, 11, 20)), "6 days ago");
     }
 
     #[test]
