@@ -10,6 +10,6 @@ A native Windows notch: one acrylic island at the top of the screen that replace
 - **Tasks:** `tasks/README.md` (each task = the GitHub issue with the same number)
 - **Agent rules:** `CLAUDE.md`
 
-Status: Phase 0 (issues #1–#7) is implemented; see `perf/phase0.md` for the performance gate.
+Status: Phase 0 (issues #1–#7) and Phase 1 (#8–#26) are implemented; see `perf/m1.md` for the latest performance gate.
 
 Regenerate task files after editing `tools/tasks.py`: `python tools/tasks.py`.
