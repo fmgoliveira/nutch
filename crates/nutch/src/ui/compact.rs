@@ -210,6 +210,12 @@ impl Compact {
         None
     }
 
+    /// Whether `x` pixels from the left is on a widget with something to
+    /// click.
+    pub fn holds_open(&mut self, x: f32, width: f32) -> bool {
+        self.at(x, width).is_some_and(|(item, _)| item.holds_open())
+    }
+
     /// A button released on the compact island. `None` means no widget wants
     /// it.
     pub fn click(&mut self, ctx: &Ctx, button: Button, x: f32, width: f32) -> Option<Action> {
