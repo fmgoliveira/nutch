@@ -1,6 +1,8 @@
 //! The Win32 windows: one island window per monitor and one hidden controller
 //! window that hears about display changes.
 
+use std::sync::OnceLock;
+
 use nutch_core::geometry::Rect;
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmSetWindowAttribute};
@@ -13,10 +15,11 @@ use windows::Win32::System::SystemServices::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, IDC_ARROW,
     LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW,
-    SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, ShowWindow,
-    WINDOW_EX_STYLE, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_MOUSEACTIVATE, WM_POWERBROADCAST,
-    WM_SETTINGCHANGE, WM_TIMECHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    RegisterShellHookWindow, RegisterWindowMessageW, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes,
+    SetTimer, SetWindowLongPtrW, ShowWindow, WINDOW_EX_STYLE, WM_APP, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_MOUSEACTIVATE, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMECHANGE, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, Result, w};
 
@@ -42,6 +45,12 @@ pub const WM_APP_WIN_EVENT: u32 = WM_APP + 5;
 
 /// Posted when another process may have started a drag; see `gestures`.
 pub const WM_APP_GESTURE: u32 = WM_APP + 6;
+
+/// Posted when the shell reports a keyboard language switch.
+pub const WM_APP_LANGUAGE: u32 = WM_APP + 7;
+
+/// `HSHELL_LANGUAGE` of the shell hook.
+const HSHELL_LANGUAGE: usize = 8;
 
 /// What `WM_APP_SESSION` reports.
 pub mod session_event {
@@ -274,6 +283,9 @@ unsafe extern "system" fn controller_proc(
         }
         return LRESULT(1);
     }
+    if message == shell_hook_message() && wparam.0 == HSHELL_LANGUAGE {
+        post(hwnd, WM_APP_LANGUAGE, 0);
+    }
     if message == WM_WTSSESSION_CHANGE {
         match wparam.0 {
             WTS_SESSION_LOCK => post(hwnd, WM_APP_SESSION, session_event::LOCKED),
@@ -283,6 +295,21 @@ unsafe extern "system" fn controller_proc(
     }
     // SAFETY: forwards the message exactly as received.
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+}
+
+/// The message the shell hook sends.
+fn shell_hook_message() -> u32 {
+    static MESSAGE: OnceLock<u32> = OnceLock::new();
+    // SAFETY: a static string.
+    *MESSAGE.get_or_init(|| unsafe { RegisterWindowMessageW(w!("SHELLHOOK")) })
+}
+
+/// Has the shell report events, language switches among them, to `controller`.
+pub fn watch_shell(controller: HWND) {
+    // SAFETY: registers our own window; the registration ends with it.
+    if !unsafe { RegisterShellHookWindow(controller) }.as_bool() {
+        log::warn!("RegisterShellHookWindow failed");
+    }
 }
 
 /// Queues a message for the loop, which owns the application state.

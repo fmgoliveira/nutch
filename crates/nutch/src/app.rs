@@ -41,6 +41,7 @@ use crate::gestures::{self, DragWatch};
 use crate::hotkeys::{self, ExpandedInput};
 use crate::hud;
 use crate::island_window::{COLLAPSE_TIMER, HOVER_TIMER, IslandWindow, Look, TIMER_SPAN};
+use crate::language;
 use crate::monitors;
 use crate::paint::Paint;
 use crate::providers::{self, Commands};
@@ -49,6 +50,8 @@ use crate::ui::Shared;
 use crate::window::{self, REBUILD_TIMER, Window, session_event};
 use crate::winevents::{self, WinEvents};
 
+/// The icon of a layout switch.
+const KEYBOARD: char = '\u{E765}';
 /// Controller timer for the next activity change.
 const ACTIVITY_TIMER: usize = 3;
 /// Controller timer for the next change of a clock.
@@ -79,6 +82,8 @@ struct App {
     started: Instant,
     store: Store,
     accent: Rgb,
+    /// The window the layout was last read from.
+    language_window: HWND,
     /// One icon per executable path, for the active window.
     icons: HashMap<String, Option<Arc<Pixels>>>,
     /// The view each monitor showed last, by device name.
@@ -152,6 +157,7 @@ impl App {
         self.refresh();
         self.update_fullscreen();
         self.update_window();
+        self.update_language(false);
         let kind = self.scheduler.current().map(|activity| activity.kind);
         self.broadcast(Event::Activity(kind));
     }
@@ -264,6 +270,41 @@ impl App {
         }
     }
 
+    /// Rereads the keyboard layout. `switched` is the shell saying the user
+    /// changed it; otherwise a change in the same window counts as one too.
+    fn update_language(&mut self, switched: bool) {
+        let activity = self.config.activities.language_changed.enabled;
+        if !providers::used(&self.config, "language") && activity == Some(false) {
+            return;
+        }
+        let window = language::foreground();
+        let same_window = window == self.language_window;
+        self.language_window = window;
+        let now = language::read();
+        if now == self.store.language {
+            return;
+        }
+        let before = std::mem::replace(&mut self.store.language, now);
+        self.refresh();
+        let (Some(before), Some(now)) = (before, &self.store.language) else {
+            return;
+        };
+        if before.current != now.current
+            && (switched || same_window)
+            && let Some(layout) = now.layout()
+        {
+            let text = layout.code.clone();
+            self.activity(
+                Kind::LanguageChanged,
+                Payload::Status {
+                    icon: KEYBOARD,
+                    text,
+                    color: None,
+                },
+            );
+        }
+    }
+
     /// Rereads the window in front, if a widget shows it.
     fn update_window(&mut self) {
         if !providers::used(&self.config, "active_window") {
@@ -283,10 +324,13 @@ impl App {
             }
             self.update_fullscreen();
             self.update_window();
+            self.update_language(false);
         } else if kind == winevents::MOVED {
             self.update_fullscreen();
-        } else {
+        } else if kind == winevents::RENAMED {
             self.update_window();
+        } else {
+            self.update_language(false);
         }
     }
 
@@ -832,6 +876,10 @@ impl App {
                     self.mouse_down(message.wParam.0 as i32, message.lParam.0 as i32);
                     return true;
                 }
+                window::WM_APP_LANGUAGE => {
+                    self.update_language(true);
+                    return true;
+                }
                 window::WM_APP_GESTURE => {
                     self.drag_started();
                     return true;
@@ -949,6 +997,7 @@ pub fn run(config: Config) -> Result<()> {
         accent: tokens::get().color.ink.primary,
         views: HashMap::new(),
         icons: HashMap::new(),
+        language_window: HWND::default(),
         scheduler: Scheduler::default(),
         expanded_input: None,
         win_events: None,
@@ -965,6 +1014,7 @@ pub fn run(config: Config) -> Result<()> {
     app.register_hotkeys();
     app.win_events = Some(WinEvents::new(controller_hwnd));
     app.watch_drags();
+    window::watch_shell(controller_hwnd);
 
     let tx = crate::bus::start(deliver)?;
     let _watcher = watch_config(&app.config, tx.clone());
