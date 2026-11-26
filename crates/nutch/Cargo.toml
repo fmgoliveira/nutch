@@ -5,6 +5,10 @@ edition.workspace = true
 publish.workspace = true
 build = "build.rs"
 
+[features]
+# Placeholder clock and icon in release builds, for measuring with content.
+demo = []
+
 [dependencies]
 log.workspace = true
 nutch-core.workspace = true
