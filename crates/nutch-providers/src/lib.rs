@@ -2,3 +2,5 @@
 //! [`nutch_core::msg::Msg`] values.
 
 pub mod glazewm;
+mod image;
+pub mod media;

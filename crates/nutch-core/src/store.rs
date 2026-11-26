@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use crate::media::Media;
+
 /// Premultiplied BGRA pixels, row by row from the top.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pixels {
@@ -25,6 +27,8 @@ pub struct ActiveWindow {
 pub struct Store {
     /// `None` while GlazeWM cannot be reached.
     pub workspaces: Option<Vec<WorkspaceMonitor>>,
+    /// `None` when no player has a session.
+    pub media: Option<Arc<Media>>,
     /// `None` over the desktop.
     pub window: Option<ActiveWindow>,
 }

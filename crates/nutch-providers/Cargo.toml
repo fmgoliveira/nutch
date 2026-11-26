@@ -9,4 +9,11 @@ nutch-core.workspace = true
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+windows = { workspace = true, features = [
+    "Foundation",
+    "Media_Control",
+    "Storage_Streams",
+    "Win32_Graphics_Imaging",
+    "Win32_System_Com",
+] }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

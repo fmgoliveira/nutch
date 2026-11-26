@@ -12,8 +12,10 @@ use nutch_core::activity::{Kind, Payload, Scheduler};
 use nutch_core::clock::{self, Tick};
 use nutch_core::config::{Config, Shape};
 use nutch_core::fullscreen;
+use nutch_core::geometry::scale_for_dpi;
 use nutch_core::hit::{Button, PointerEvent};
 use nutch_core::island::{Direction, Effect, Event};
+use nutch_core::media::Media;
 use nutch_core::msg::Msg;
 use nutch_core::provider::Host;
 use nutch_core::shape::{Target, Variant};
@@ -89,6 +91,14 @@ fn variant(shape: Shape) -> Variant {
         Shape::Pill => Variant::Pill,
         Shape::Notch => Variant::Notch,
     }
+}
+
+/// The scale of the sharpest monitor.
+fn max_scale() -> f32 {
+    monitors::enumerate()
+        .iter()
+        .map(|monitor| scale_for_dpi(monitor.dpi))
+        .fold(1.0, f32::max)
 }
 
 impl App {
@@ -190,6 +200,11 @@ impl App {
         match action {
             Action::Redraw => self.refresh(),
             Action::Workspace(command) => self.workspace(command),
+            Action::Media(command) => {
+                if let Some(media) = &self.commands.media {
+                    media.run(command);
+                }
+            }
             Action::Open(address) => system::open(&address),
         }
     }
@@ -484,7 +499,27 @@ impl App {
                 self.store.workspaces = workspaces;
                 self.refresh();
             }
+            Msg::Media(media) => self.on_media(media),
             Msg::Debug(text) => log::debug!("{text}"),
+        }
+    }
+
+    /// A new track while something was already known announces itself.
+    fn on_media(&mut self, media: Option<Arc<Media>>) {
+        let before = std::mem::replace(&mut self.store.media, media.clone());
+        self.refresh();
+        let Some(media) = media.filter(|media| media.playing) else {
+            return;
+        };
+        let Some(before) = before else { return };
+        if !before.same_track(&media) {
+            self.activity(Kind::MediaTrackChanged, Payload::Media(media));
+        } else if self
+            .scheduler
+            .amend(Kind::MediaTrackChanged, Payload::Media(media))
+        {
+            // The art often follows the title.
+            self.refresh();
         }
     }
 
@@ -501,7 +536,8 @@ impl App {
         self.register_hotkeys();
         self.watch_drags();
         if let Some(tx) = &self.bus {
-            self.commands = providers::restart(&mut self.providers, tx, &self.config);
+            let scale = max_scale();
+            self.commands = providers::restart(&mut self.providers, tx, &self.config, scale);
         }
         self.look = Look {
             variant: variant(self.config.appearance.shape),
@@ -635,13 +671,18 @@ impl App {
     #[cfg(debug_assertions)]
     fn apply_debug_key(&mut self, key: crate::debug_keys::Key) {
         use crate::debug_keys::Key;
-        log::debug!("debug morph");
+        log::debug!("debug key");
+        if matches!(key, Key::OpenAll) {
+            self.broadcast(Event::OpenHotkey);
+            return;
+        }
         if matches!(key, Key::ToggleShape) {
             self.look.variant = self.look.variant.toggled();
         }
         for window in &self.islands {
             let result = match key {
                 Key::Size(target, spring) => window.island.set_target(target, spring),
+                Key::OpenAll => Ok(()),
                 Key::ToggleShape => window
                     .island
                     .set_variant(self.look.variant, tokens::get().motion.spring.morph),
@@ -816,7 +857,7 @@ pub fn run(config: Config) -> Result<()> {
 
     let tx = crate::bus::start(deliver)?;
     let _watcher = watch_config(&app.config, tx.clone());
-    app.commands = providers::restart(&mut app.providers, &tx, &app.config);
+    app.commands = providers::restart(&mut app.providers, &tx, &app.config, max_scale());
     app.bus = Some(tx);
     APP.with_borrow_mut(|slot| *slot = Some(app));
 
