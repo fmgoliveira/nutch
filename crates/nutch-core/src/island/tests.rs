@@ -145,8 +145,32 @@ fn a_swipe_moves_one_view_however_long_it_glides() {
     let (state, effects) = run(state, &[swipe(-130, 1400)]);
     assert_eq!(effects, [Effect::Page(Direction::Previous)]);
     assert_eq!(state.visible(), Visible::Expanded(0));
-    // Closed, it does nothing.
-    assert_eq!(run(State::new(3), &[swipe(500, 0)]).1, []);
+}
+
+#[test]
+fn a_closed_island_moves_one_workspace_per_scroll_or_swipe() {
+    let switches = |effects: &[Effect]| {
+        effects
+            .iter()
+            .filter(|e| matches!(e, Effect::Workspace(_)))
+            .count()
+    };
+    let long_swipe: Vec<_> = (0..20)
+        .map(|i| Swipe {
+            delta: 90,
+            now_ms: 1000 + i * 16,
+        })
+        .collect();
+    let (_, effects) = run(State::new(3), &long_swipe);
+    assert_eq!(switches(&effects), 1);
+    assert!(effects.contains(&Effect::Workspace(Direction::Next)));
+    let long_scroll: Vec<_> = (0..20)
+        .map(|i| Wheel {
+            delta: 120,
+            now_ms: 1000 + i * 16,
+        })
+        .collect();
+    assert_eq!(switches(&run(State::new(3), &long_scroll).1), 1);
 }
 
 #[test]
