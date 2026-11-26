@@ -123,6 +123,12 @@ impl Pager {
             })
     }
 
+    /// Takes the pager off its layer, to build another in its place.
+    pub fn remove(&mut self) -> Result<()> {
+        self.settle()?;
+        self.root.Parent()?.Children()?.Remove(&self.root)
+    }
+
     /// Tells the pages that nobody sees them.
     pub fn rest(&mut self) {
         for slot in &mut self.slots {

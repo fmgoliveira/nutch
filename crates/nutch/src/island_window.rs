@@ -4,7 +4,7 @@
 use nutch_core::action::Action;
 use nutch_core::activity::Activity;
 use nutch_core::clock::Tick;
-use nutch_core::config::{Config, Profile, View};
+use nutch_core::config::{Config, Profile, View, shown_views};
 use nutch_core::geometry::{Rect, scale_for_dpi, window_rect};
 use nutch_core::hit::{Button, HitShape, hit_shape};
 use nutch_core::island::{Direction, Effect, Event, State, Visible, spring_for, step};
@@ -51,14 +51,20 @@ struct Content {
 }
 
 impl Content {
-    fn new(ctx: &Ctx, island: &Island, profile: &Profile, view: usize) -> Result<Self> {
+    fn new(
+        ctx: &Ctx,
+        island: &Island,
+        profile: &Profile,
+        views: &[View],
+        view: usize,
+    ) -> Result<Self> {
         let body = island.body()?;
         let compact_layer = Layer::new(ctx.compositor, island.content())?;
         let activity_layer = Layer::new(ctx.compositor, island.content())?;
         let expanded_layer = Layer::new(ctx.compositor, island.content())?;
         let compact = Compact::new(ctx, compact_layer.content(), &body, &profile.compact)?;
         let activity = ActivityView::new(ctx, activity_layer.content(), &body)?;
-        let pager = Pager::new(ctx, expanded_layer.content(), &body, &profile.views, view)?;
+        let pager = Pager::new(ctx, expanded_layer.content(), &body, views, view)?;
         Ok(Self {
             compact_layer,
             activity_layer,
@@ -92,6 +98,8 @@ pub struct IslandWindow {
     pub device: String,
     /// What this monitor's island is made of.
     profile: Profile,
+    /// The views offered right now, which the music changes.
+    views: Vec<View>,
     canvas: (f32, f32),
     pub scale: f32,
     pub dpi: u32,
@@ -153,9 +161,11 @@ impl IslandWindow {
         target.SetRoot(island.visual())?;
 
         let profile = config.profile_for(&monitor.device, monitor.primary);
+        let playing = shared.is_some_and(|shared| playing(shared));
+        let views = shown_views(&profile.views, playing);
         let content = shared.and_then(|shared| {
             let ctx = Ctx::new(shared, scale, monitor.dpi, &monitor.device);
-            Content::new(&ctx, &island, &profile, view)
+            Content::new(&ctx, &island, &profile, &views, view)
                 .inspect_err(|err| log::error!("no content: {err}"))
                 .ok()
         });
@@ -166,10 +176,11 @@ impl IslandWindow {
             _target: target,
             _window: window,
             hit,
-            state: State::new(profile.views.len()),
+            state: State::new(views.len()),
             monitor: monitor.rect,
             device: monitor.device.clone(),
             profile,
+            views,
             canvas: (rect.width as f32, rect.height as f32),
             scale,
             dpi: monitor.dpi,
@@ -430,6 +441,12 @@ impl IslandWindow {
     /// Redraws widgets whose data changed, and resizes the island if they need
     /// a different width.
     pub fn refresh(&mut self, shared: &Shared, activity: Option<&Activity>) {
+        // Pages never come or go under an open island.
+        if !self.expanded()
+            && let Err(err) = self.offer_views(shared)
+        {
+            log::warn!("views: {err}");
+        }
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
         // While something plays, the glass takes the album's color.
         let tint = ctx
@@ -482,6 +499,31 @@ impl IslandWindow {
                 log::error!("resize failed: {err}");
             }
         }
+    }
+
+    /// Rebuilds the pages if the music changed which views there are, keeping
+    /// the view that was open last.
+    fn offer_views(&mut self, shared: &Shared) -> Result<()> {
+        let wanted = shown_views(&self.profile.views, playing(shared));
+        if wanted == self.views {
+            return Ok(());
+        }
+        let current = self.views.get(self.state.view()).copied();
+        let index = wanted
+            .iter()
+            .position(|&view| Some(view) == current)
+            .unwrap_or(0);
+        self.state.set_views(wanted.len());
+        self.state.set_view(index);
+        self.views = wanted;
+        let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        let body = self.island.body()?;
+        if let Some(content) = &mut self.content {
+            content.pager.remove()?;
+            let layer = content.expanded_layer.content();
+            content.pager = Pager::new(&ctx, layer, &body, &self.views, index)?;
+        }
+        Ok(())
     }
 
     /// How often this island's content changes with the time alone.
@@ -571,7 +613,7 @@ impl IslandWindow {
     /// Whether `view` is the one on screen.
     pub fn showing(&self, view: View) -> bool {
         match self.state.visible() {
-            Visible::Expanded(index) => self.profile.views.get(index) == Some(&view),
+            Visible::Expanded(index) => self.views.get(index) == Some(&view),
             _ => false,
         }
     }
@@ -589,6 +631,14 @@ impl IslandWindow {
     pub fn expanded(&self) -> bool {
         matches!(self.state.visible(), Visible::Expanded(_))
     }
+}
+
+fn playing(shared: &Shared) -> bool {
+    shared
+        .store
+        .media
+        .as_ref()
+        .is_some_and(|media| media.playing)
 }
 
 pub fn compact_target(_config: &Config) -> Target {
