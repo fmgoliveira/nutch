@@ -21,7 +21,9 @@ use nutch_core::media::Media;
 use nutch_core::msg::Msg;
 use nutch_core::power::{self, Battery};
 use nutch_core::provider::Host;
-use nutch_core::shape::{Target, Variant};
+#[cfg(debug_assertions)]
+use nutch_core::shape::Target;
+use nutch_core::shape::Variant;
 use nutch_core::store::{Audio, Pixels, Store};
 use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens::{self, Rgb};
