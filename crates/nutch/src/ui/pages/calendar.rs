@@ -1,12 +1,17 @@
-//! The month tile of the Home view, shown while there is no media. Its arrows
-//! change the month; the wheel stays page navigation.
+//! The month: a tile of the Home view while there is no media, and the
+//! Calendar view. Its arrows change the month; the wheel stays page
+//! navigation.
 
 use chrono::{Datelike, Local, NaiveDate};
+use nutch_core::action::Action;
 use nutch_core::calendar::{Weekday, grid, headings, month};
+use nutch_core::hit::Button;
 use nutch_core::text::TypeToken;
 use nutch_render::draw::{Panel, v2};
-use windows::UI::Composition::ContainerVisual;
-use windows::core::Result;
+use windows::UI::Composition::{ContainerVisual, Visual};
+use windows::core::{Interface, Result};
+
+use super::Page;
 
 use crate::system::first_weekday;
 use crate::ui::parts::glyph;
@@ -18,6 +23,8 @@ const NEXT: char = '\u{E76C}';
 const PADDING: f32 = 14.0;
 /// The month and the weekday headings, then six weeks.
 const ROWS: f32 = 8.0;
+/// The island height of the Calendar view.
+const VIEW_HEIGHT: f32 = 320.0;
 
 /// What the tile was last drawn from.
 #[derive(Clone, Copy, PartialEq)]
@@ -29,6 +36,8 @@ struct Shown {
 
 pub struct Calendar {
     pub root: ContainerVisual,
+    /// The day numbers in the larger body style.
+    large: bool,
     offset: i32,
     shown: Option<Shown>,
     /// The arrows' middles on the page.
@@ -39,6 +48,7 @@ impl Calendar {
     pub fn new(ctx: &Ctx) -> Result<Self> {
         Ok(Self {
             root: container(ctx.compositor, 0.0, 0.0)?,
+            large: false,
             offset: 0,
             shown: None,
             arrows: [(0.0, 0.0); 2],
@@ -82,9 +92,14 @@ impl Calendar {
         let column = ((width - 2.0 * padding) / 7.0).floor();
         // The grid is centered in the tile.
         let start = ((width - 7.0 * column) / 2.0).floor();
+        let (style, heading) = if self.large {
+            (TypeToken::Body, TypeToken::Title)
+        } else {
+            (TypeToken::Caption, TypeToken::Compact)
+        };
         // Centers `text` in the cell at `(column, row)`.
         let cell = |text: &str, color, x: f32, y: f32| -> Result<()> {
-            let label = ctx.label(text, TypeToken::Caption, color, None)?;
+            let label = ctx.label(text, style, color, None)?;
             let (w, h) = label.size();
             place(label.visual(), x + (column - w) / 2.0, y + (row - h) / 2.0)?;
             children.InsertAtTop(label.visual())
@@ -92,7 +107,7 @@ impl Calendar {
 
         let shown = month(wanted.today, wanted.offset);
         let name = shown.format("%B %Y").to_string();
-        let title = ctx.label(&name, TypeToken::Compact, ctx.primary(), None)?;
+        let title = ctx.label(&name, heading, ctx.primary(), None)?;
         let (w, h) = title.size();
         place(title.visual(), (width - w) / 2.0, padding + (row - h) / 2.0)?;
         children.InsertAtTop(title.visual())?;
@@ -160,5 +175,63 @@ impl Calendar {
             None => return false,
         }
         true
+    }
+}
+
+/// The Calendar view: the month over the whole page.
+pub struct Month {
+    root: ContainerVisual,
+    calendar: Calendar,
+}
+
+impl Month {
+    pub fn new(ctx: &Ctx) -> Result<Self> {
+        let size = &ctx.tokens.size.expanded;
+        let root = container(ctx.compositor, ctx.px(size.width), ctx.px(size.max_height))?;
+        let mut calendar = Calendar::new(ctx)?;
+        calendar.large = true;
+        root.Children()?.InsertAtTop(&calendar.root)?;
+        let mut page = Self { root, calendar };
+        page.update(ctx)?;
+        Ok(page)
+    }
+
+    fn rect(ctx: &Ctx) -> (f32, f32, f32, f32) {
+        let t = &ctx.tokens;
+        let padding = ctx.px(t.island.padding);
+        // The indicator takes a gap, its dots and a gap below the tile.
+        let below = 2.0 * ctx.px(t.island.gap) + ctx.px(t.indicator.dot);
+        (
+            padding,
+            padding,
+            ctx.px(t.size.expanded.width) - 2.0 * padding,
+            ctx.px(VIEW_HEIGHT) - padding - below,
+        )
+    }
+}
+
+impl Page for Month {
+    fn visual(&self) -> &ContainerVisual {
+        &self.root
+    }
+
+    fn height(&self, _ctx: &Ctx) -> f32 {
+        VIEW_HEIGHT
+    }
+
+    fn update(&mut self, ctx: &Ctx) -> Result<()> {
+        self.calendar.update(ctx, Self::rect(ctx))
+    }
+
+    fn tiles(&self) -> Vec<Visual> {
+        self.calendar.root.cast().into_iter().collect()
+    }
+
+    fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {
+        (button == Button::Left && self.calendar.click(ctx, x, y)).then_some(Action::Redraw)
+    }
+
+    fn rest(&mut self) {
+        self.calendar.reset();
     }
 }
