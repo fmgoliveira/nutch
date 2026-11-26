@@ -120,6 +120,23 @@ pub fn cycle<T: Interface>(
     object.StartAnimation(&HSTRING::from(property), &animation)
 }
 
+/// Repeats a loop through `(progress, value)` frames forever.
+pub fn keyframes<T: Interface>(
+    object: &T,
+    property: &str,
+    frames: &[(f32, f32)],
+    duration_ms: u64,
+) -> Result<()> {
+    let object: CompositionObject = object.cast()?;
+    let animation = object.Compositor()?.CreateScalarKeyFrameAnimation()?;
+    for &(progress, value) in frames {
+        animation.InsertKeyFrame(progress.clamp(0.0, 1.0), value)?;
+    }
+    animation.SetDuration(span(duration_ms.max(1)))?;
+    animation.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+    object.StartAnimation(&HSTRING::from(property), &animation)
+}
+
 /// Moves a scalar property linearly to `to`, as a progress bar does.
 pub fn linear<T: Interface>(
     object: &T,

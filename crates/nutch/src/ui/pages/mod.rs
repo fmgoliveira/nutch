@@ -1,5 +1,7 @@
 //! The expanded views. Each is one page of the pager.
 
+mod home;
+
 use nutch_core::action::Action;
 use nutch_core::config::View;
 use nutch_core::hit::Button;
@@ -36,7 +38,7 @@ pub trait Page {
 
 /// A view whose contents are not built yet: a dim icon of what will be there.
 pub struct Placeholder {
-    root: ContainerVisual,
+    pub root: ContainerVisual,
     icon: ContainerVisual,
 }
 
@@ -87,5 +89,8 @@ impl Page for Placeholder {
 
 /// The page of a view.
 pub fn create(ctx: &Ctx, view: View) -> Result<Box<dyn Page>> {
-    Ok(Box::new(Placeholder::new(ctx, view)?))
+    Ok(match view {
+        View::Home => Box::new(home::Home::new(ctx)?),
+        _ => Box::new(Placeholder::new(ctx, view)?),
+    })
 }

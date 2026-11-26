@@ -2,10 +2,14 @@
 
 use std::sync::mpsc::Sender;
 
-use nutch_core::config::Config;
+use nutch_core::config::{Config, View};
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Host, Provider, ProviderConfig};
-use nutch_providers::glazewm;
+use nutch_core::tokens;
+use nutch_providers::{glazewm, media};
+
+/// `docs/DESIGN.md#expanded-views`: album art in the Home view.
+const ART_EXPANDED: f32 = 84.0;
 
 /// Whether any profile puts the widget in a compact slot.
 pub fn used(config: &Config, widget: &str) -> bool {
@@ -21,6 +25,7 @@ pub fn used(config: &Config, widget: &str) -> bool {
 #[derive(Default)]
 pub struct Commands {
     pub glazewm: Option<glazewm::Commands>,
+    pub media: Option<media::Commands>,
 }
 
 fn start(host: &mut Host, provider: Box<dyn Provider>, tx: &Sender<Msg>, cfg: &ProviderConfig) {
@@ -33,7 +38,8 @@ fn start(host: &mut Host, provider: Box<dyn Provider>, tx: &Sender<Msg>, cfg: &P
 }
 
 /// Stops what runs and starts what `config` needs.
-pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig) -> Commands {
+/// `scale` is the largest of the monitors, for the size of album art.
+pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale: f32) -> Commands {
     host.stop_all();
     let mut commands = Commands::default();
     let wheel = config.behavior.scroll.compact == nutch_core::config::CompactScroll::Workspaces;
@@ -41,6 +47,19 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig) -> Co
         let (provider, handle) = glazewm::GlazeWm::new();
         start(host, Box::new(provider), tx, config);
         commands.glazewm = Some(handle);
+    }
+    // The Home view shows what plays even when no slot has the chip.
+    let home = config
+        .profiles
+        .values()
+        .any(|profile| profile.views.contains(&View::Home));
+    if used(config, "media") || home {
+        let tokens = tokens::get();
+        let side = |dip: f32| (dip * scale).round() as u32;
+        let (small, large) = (tokens.size.compact.height - tokens.island.gap, ART_EXPANDED);
+        let (provider, handle) = media::MediaProvider::new((side(small), side(large)));
+        start(host, Box::new(provider), tx, config);
+        commands.media = Some(handle);
     }
     #[cfg(debug_assertions)]
     start(
