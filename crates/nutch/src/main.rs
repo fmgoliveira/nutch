@@ -16,6 +16,7 @@ mod hotkeys;
 mod hud;
 mod icon;
 mod input;
+mod instance;
 mod island_window;
 mod language;
 mod logger;
@@ -24,6 +25,7 @@ mod paint;
 mod providers;
 mod session;
 mod system;
+mod tray;
 mod ui;
 mod window;
 mod winevents;
@@ -39,6 +41,12 @@ fn main() {
         println!("{}", nutch_core::config::Config::schema());
         return;
     }
+
+    // A second launch hands over to the running one. The guard lives as long
+    // as this process runs the island.
+    let Some(_instance) = instance::claim() else {
+        return;
+    };
 
     // A missing log file must not stop the island from starting.
     if let Err(err) = logger::init() {

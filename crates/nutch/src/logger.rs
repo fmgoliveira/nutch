@@ -117,10 +117,15 @@ impl Log for FileLogger {
     }
 }
 
+/// `%LOCALAPPDATA%\nutch\logs`.
+pub fn folder() -> Option<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA")?;
+    Some(PathBuf::from(base).join("nutch").join("logs"))
+}
+
 pub fn init() -> io::Result<()> {
-    let base = std::env::var_os("LOCALAPPDATA")
+    let dir = folder()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "LOCALAPPDATA is not set"))?;
-    let dir = PathBuf::from(base).join("nutch").join("logs");
     fs::create_dir_all(&dir)?;
     let file = RotatingFile::open(dir.join(FILE_NAME), MAX_BYTES)?;
     log::set_boxed_logger(Box::new(FileLogger(Mutex::new(file)))).map_err(io::Error::other)?;
