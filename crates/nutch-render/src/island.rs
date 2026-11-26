@@ -28,14 +28,6 @@ use windows_numerics::{Vector2, Vector3};
 
 use crate::flare;
 
-/// Horizontal placement of content.
-#[derive(Clone, Copy)]
-pub enum Align {
-    /// This many pixels from the left edge.
-    Left(f32),
-    Center,
-}
-
 pub struct Island {
     root: ContainerVisual,
     body: ContainerVisual,
@@ -157,29 +149,14 @@ impl Island {
         self.root.Compositor()
     }
 
-    /// Places a visual of fixed size over the island, vertically centered in
-    /// the visible part and following the morph. Offsets stay on whole pixels.
-    pub fn add_content(&self, visual: &SpriteVisual, align: Align) -> Result<()> {
-        let compositor = self.compositor()?;
-        let body: CompositionObject = self.body.cast()?;
-        let own: CompositionObject = visual.cast()?;
-        let x = match align {
-            Align::Left(inset) => format!("{inset}"),
-            Align::Center => "Floor((body.Size.X - own.Size.X) / 2 + 0.5)".to_owned(),
-        };
-        // `Max(0, -body.Offset.Y)` is the part of a notch above the screen.
-        let expression = format!(
-            "Vector3({x}, Floor(Max(0, -body.Offset.Y) + \
-             (body.Size.Y - Max(0, -body.Offset.Y) - own.Size.Y) / 2 + 0.5), 0)"
-        );
-        bind(
-            &compositor,
-            &own,
-            h!("Offset"),
-            &expression,
-            &[("body", &body), ("own", &own)],
-        )?;
-        self.content.Children()?.InsertAtTop(visual)
+    /// Where content goes: the size of the island and clipped to it.
+    pub fn content(&self) -> &ContainerVisual {
+        &self.content
+    }
+
+    /// The animated rectangle, for expressions that follow it.
+    pub fn body(&self) -> Result<CompositionObject> {
+        self.body.cast()
     }
 
     /// The shape the island has, or is morphing to.

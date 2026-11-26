@@ -18,8 +18,8 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_FEATURE, DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
     DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_METRICS,
-    DWRITE_TEXT_RANGE, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory,
-    IDWriteTextLayout,
+    DWRITE_TEXT_RANGE, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+    DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextLayout,
 };
 use windows::Win32::System::WinRT::Composition::ICompositionDrawingSurfaceInterop;
 use windows::core::{Interface, PCWSTR, Result, w};
@@ -35,6 +35,8 @@ struct LayoutKey {
     text: String,
     token: TypeToken,
     dpi: u32,
+    /// Longer text ends in an ellipsis; pixels.
+    max_width: Option<u32>,
 }
 
 /// A laid-out string and the surface size, in pixels, that holds it.
@@ -132,6 +134,19 @@ impl TextEngine {
             }
             let mut metrics = DWRITE_TEXT_METRICS::default();
             layout.GetMetrics(&mut metrics)?;
+            if let Some(max) = key.max_width
+                && metrics.widthIncludingTrailingWhitespace > max as f32
+            {
+                let trimming = DWRITE_TRIMMING {
+                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                    delimiter: 0,
+                    delimiterCount: 0,
+                };
+                let sign = self.factory.CreateEllipsisTrimmingSign(&format)?;
+                layout.SetTrimming(&trimming, &sign)?;
+                layout.SetMaxWidth(max as f32)?;
+                layout.GetMetrics(&mut metrics)?;
+            }
             Ok(Measured {
                 layout,
                 width: metrics.widthIncludingTrailingWhitespace.ceil().max(1.0) as i32,
@@ -154,6 +169,8 @@ pub struct TextVisual {
     brush: CompositionSurfaceBrush,
     surface: Option<CompositionDrawingSurface>,
     shown: Option<Shown>,
+    max_width: Option<u32>,
+    size: (f32, f32),
 }
 
 impl TextVisual {
@@ -167,11 +184,23 @@ impl TextVisual {
             brush,
             surface: None,
             shown: None,
+            max_width: None,
+            size: (0.0, 0.0),
         })
     }
 
     pub fn visual(&self) -> &SpriteVisual {
         &self.sprite
+    }
+
+    /// Limits the width, in pixels, from the next [`TextVisual::set`] on.
+    pub fn set_max_width(&mut self, max_width: Option<u32>) {
+        self.max_width = max_width;
+    }
+
+    /// The size of what is shown, in pixels.
+    pub fn size(&self) -> (f32, f32) {
+        self.size
     }
 
     /// Shows `text`, redrawing only if the text, token, DPI or color differ
@@ -192,6 +221,7 @@ impl TextVisual {
                 text: text.to_owned(),
                 token,
                 dpi,
+                max_width: self.max_width,
             },
             color,
             opacity,
@@ -266,6 +296,7 @@ impl TextVisual {
                 surface
             }
         };
+        self.size = (width as f32, height as f32);
         self.sprite.SetSize(Vector2 {
             X: width as f32,
             Y: height as f32,

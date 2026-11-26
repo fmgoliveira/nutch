@@ -26,3 +26,4 @@ windows = { workspace = true, features = [
 windows-core.workspace = true
 log.workspace = true
 windows-numerics.workspace = true
+windows-collections.workspace = true

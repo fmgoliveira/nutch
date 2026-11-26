@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
+use nutch_core::action::Action;
 use nutch_core::activity::{Kind, Payload, Scheduler};
 use nutch_core::config::{Config, Shape};
 use nutch_core::hit::{Button, PointerEvent};
@@ -13,8 +14,9 @@ use nutch_core::island::{Effect, Event};
 use nutch_core::msg::Msg;
 use nutch_core::provider::Host;
 use nutch_core::shape::{Target, Variant};
+use nutch_core::store::Store;
 use nutch_core::surface::wants_acrylic;
-use nutch_core::tokens;
+use nutch_core::tokens::{self, Rgb};
 use windows::System::DispatcherQueueController;
 use windows::UI::Composition::Compositor;
 use windows::Win32::Foundation::POINT;
@@ -32,6 +34,7 @@ use crate::island_window::{COLLAPSE_TIMER, HOVER_TIMER, IslandWindow, Look, TIME
 use crate::monitors;
 use crate::paint::Paint;
 use crate::system;
+use crate::ui::Shared;
 use crate::window::{self, REBUILD_TIMER, Window, session_event};
 
 /// Controller timer for the next activity change.
@@ -47,6 +50,8 @@ struct App {
     scheduler: Scheduler,
     expanded_input: Option<ExpandedInput>,
     started: Instant,
+    store: Store,
+    accent: Rgb,
     islands: Vec<IslandWindow>,
     paint: Option<Paint>,
     compositor: Compositor,
@@ -72,14 +77,25 @@ impl App {
         self.paint = Paint::new(&self.compositor, &self.controller)
             .inspect_err(|err| log::warn!("no drawing device, using solid: {err}"))
             .ok();
+        self.accent = Rgb::parse(&self.config.appearance.accent)
+            .or_else(system::accent)
+            .unwrap_or(tokens::get().color.ink.primary);
         for monitor in monitors::enumerate() {
+            let shared = self.paint.as_ref().map(|paint| Shared {
+                compositor: &self.compositor,
+                paint,
+                config: &self.config,
+                store: &self.store,
+                accent: self.accent,
+            });
             match IslandWindow::new(
                 &self.compositor,
-                monitor,
+                &monitor,
                 self.islands.len(),
                 &self.controller,
                 self.look,
-                self.paint.as_ref(),
+                &self.config,
+                shared.as_ref(),
             ) {
                 Ok(island) => {
                     log::info!("island on {:?} at {} dpi", monitor.rect, monitor.dpi);
@@ -89,8 +105,31 @@ impl App {
             }
         }
         self.watch_expanded();
+        self.refresh();
         let kind = self.scheduler.current().map(|activity| activity.kind);
         self.broadcast(Event::Activity(kind));
+    }
+
+    /// Redraws what the islands show from the latest data.
+    fn refresh(&mut self) {
+        let Some(paint) = &self.paint else { return };
+        let shared = Shared {
+            compositor: &self.compositor,
+            paint,
+            config: &self.config,
+            store: &self.store,
+            accent: self.accent,
+        };
+        for island in &mut self.islands {
+            island.refresh(&shared, self.scheduler.current());
+        }
+    }
+
+    fn act(&mut self, action: Action) {
+        match action {
+            Action::Redraw => self.refresh(),
+            Action::Open(address) => system::open(&address),
+        }
     }
 
     fn event(&mut self, island: usize, event: Event) {
@@ -239,6 +278,8 @@ impl App {
     }
 
     fn activity_changed(&mut self) {
+        // Content first, so the layer is ready when it fades in.
+        self.refresh();
         let kind = self.scheduler.current().map(|activity| activity.kind);
         self.broadcast(Event::Activity(kind));
         let now = self.now_ms();
@@ -301,8 +342,25 @@ impl App {
                 delta,
                 now_ms: self.now_ms(),
             },
-            PointerEvent::Up(Button::Left) => Event::Click,
-            PointerEvent::Move { .. } | PointerEvent::Down(_) | PointerEvent::Up(_) => return,
+            PointerEvent::Up(button) => {
+                let (x, y) = self.islands[island].hit.pointer();
+                let action = self.paint.as_ref().and_then(|paint| {
+                    let shared = Shared {
+                        compositor: &self.compositor,
+                        paint,
+                        config: &self.config,
+                        store: &self.store,
+                        accent: self.accent,
+                    };
+                    self.islands[island].click(&shared, button, x, y)
+                });
+                match action {
+                    Some(action) => return self.act(action),
+                    None if button == Button::Left => Event::Click,
+                    None => return,
+                }
+            }
+            PointerEvent::Move { .. } | PointerEvent::Down(_) => return,
         };
         self.event(island, event);
     }
@@ -450,6 +508,8 @@ pub fn run(config: Config) -> Result<()> {
         locked: false,
         display_off: false,
         providers: Host::default(),
+        store: Store::default(),
+        accent: tokens::get().color.ink.primary,
         scheduler: Scheduler::default(),
         expanded_input: None,
         started: Instant::now(),

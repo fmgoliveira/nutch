@@ -54,6 +54,24 @@ fn built_in_profiles_stay_beside_custom_ones() {
 }
 
 #[test]
+fn resolves_a_profile_per_monitor() {
+    let config = Config::default();
+    assert_eq!(
+        config.profile_for(r"\.\DISPLAY1", true),
+        config.profiles["full"]
+    );
+    assert_eq!(
+        config.profile_for(r"\.\DISPLAY2", false),
+        config.profiles["lite"]
+    );
+    let config = Config::parse(r"monitors: { '\.\display2': full }").unwrap();
+    assert_eq!(
+        config.profile_for(r"\.\DISPLAY2", false),
+        config.profiles["full"]
+    );
+}
+
+#[test]
 fn applies_appearance_to_the_tokens() {
     let config = Config::parse(
         "appearance: { offset_top: 6, motion_scale: 2, accent: '#102030', \
