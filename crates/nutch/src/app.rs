@@ -504,7 +504,9 @@ impl App {
             .iter()
             .any(|w| w.shows_widget(&self.config, "cpu") || w.shows_widget(&self.config, "ram"));
         self.providers.set_demand("stats", wanted(system || ring));
-        self.providers.set_demand("gpu", wanted(system));
+        for id in ["gpu", "traffic", "disk"] {
+            self.providers.set_demand(id, wanted(system));
+        }
     }
 
     /// Esc and outside clicks are watched only while an island is expanded.
@@ -675,6 +677,16 @@ impl App {
             Msg::Gpu(samples) => {
                 let length = self.config.widgets.stats.history as usize;
                 self.store.stats.set_gpus(samples, length);
+                self.refresh();
+            }
+            Msg::Traffic(down, up) => {
+                let length = self.config.widgets.stats.history as usize;
+                self.store.stats.traffic = Some((down, up));
+                self.store.stats.download.push(down as f32, length);
+                self.refresh();
+            }
+            Msg::Disks(volumes) => {
+                self.store.stats.volumes = volumes;
                 self.refresh();
             }
             Msg::Debug(text) => log::debug!("{text}"),
