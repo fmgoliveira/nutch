@@ -1,0 +1,13 @@
+[package]
+name = "nutch"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[dependencies]
+log.workspace = true
+windows = { workspace = true, features = ["Win32_System_Console", "Win32_System_SystemInformation"] }
+
+[build-dependencies]
+embed-resource.workspace = true
