@@ -120,6 +120,7 @@ States: `Hidden`, `Compact`, `Peek`, `Activity(kind)`, `Expanded(view_index)`, `
 | any visible | ghost modifier held while pointer over island, or drag over island | Ghost |
 | Ghost | modifier released AND pointer left, or drag ended | previous |
 | any | stash hotkey | Stashed; again → previous |
+| Stashed | activity arrives | Activity(kind) for its duration, then Stashed |
 | Stashed / Hidden | pointer hits top edge of that monitor | Peek |
 | any | foreground fullscreen on that monitor | Hidden (unless per-app rule says Strip) |
 
