@@ -95,6 +95,16 @@ pub fn appearance(ui: &mut Ui, config: &mut Config) {
             1.0,
         );
         divider(ui);
+        number(
+            ui,
+            '\u{E8E2}',
+            "Spacing",
+            "Between the items of the closed island, in pixels",
+            &mut a.spacing,
+            0.0..=32.0,
+            1.0,
+        );
+        divider(ui);
         choice(
             ui,
             '\u{E727}',

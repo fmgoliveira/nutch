@@ -169,6 +169,7 @@ pub struct Icon {
 pub struct IslandTokens {
     pub padding: f32,
     pub gap: f32,
+    pub compact_gap: f32,
     pub offset_top_floating: f32,
     pub offset_top_notch: f32,
 }
