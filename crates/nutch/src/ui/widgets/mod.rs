@@ -2,6 +2,7 @@
 
 mod active_window;
 mod clock;
+mod media;
 mod workspaces;
 
 use nutch_core::action::Action;
@@ -43,6 +44,7 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
         widget.map(|widget| Box::new(widget) as Box<dyn Item>)
     }
     match name {
+        "media" => Some(boxed(media::Chip::new(ctx))),
         "active_window" => Some(boxed(active_window::Window::new(ctx))),
         "clock" => Some(boxed(clock::Clock::new(ctx))),
         "workspaces" => Some(boxed(workspaces::Workspaces::new(ctx))),

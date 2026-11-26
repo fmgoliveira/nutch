@@ -1,7 +1,10 @@
 //! Activities (short-lived island content) and the queue that decides which one
 //! shows. Time is passed in as milliseconds, so this is pure.
 
+use std::sync::Arc;
+
 use crate::config::{ActivityOverride, Config};
+use crate::media::Media;
 use crate::tokens;
 
 /// Preempted activities with less than this left are not resumed.
@@ -28,6 +31,7 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Payload {
     Text(String),
+    Media(Arc<Media>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -178,6 +182,23 @@ impl Scheduler {
         true
     }
 
+    /// Replaces what the showing or a waiting activity of `kind` shows, without
+    /// restarting it. Returns whether the showing one changed.
+    pub fn amend(&mut self, kind: Kind, payload: Payload) -> bool {
+        for waiting in &mut self.waiting {
+            if waiting.activity.kind == kind {
+                waiting.activity.payload = payload.clone();
+            }
+        }
+        match &mut self.current {
+            Some(running) if running.activity.kind == kind => {
+                running.activity.payload = payload;
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub fn clear(&mut self) {
         self.current = None;
         self.waiting.clear();
@@ -193,8 +214,9 @@ mod tests {
     }
 
     fn shown(s: &Scheduler) -> Option<&str> {
-        s.current().map(|a| match &a.payload {
-            Payload::Text(text) => text.as_str(),
+        s.current().and_then(|a| match &a.payload {
+            Payload::Text(text) => Some(text.as_str()),
+            _ => None,
         })
     }
 
@@ -241,6 +263,16 @@ mod tests {
         assert_eq!(s.deadline_ms(), Some(2200));
         assert!(s.tick(2200));
         assert_eq!(shown(&s), None);
+    }
+
+    #[test]
+    fn amending_keeps_the_deadline() {
+        let mut s = Scheduler::default();
+        push(&mut s, 0, Kind::MediaTrackChanged, "no art yet");
+        assert!(s.amend(Kind::MediaTrackChanged, Payload::Text("with art".into())));
+        assert_eq!(shown(&s), Some("with art"));
+        assert_eq!(s.deadline_ms(), Some(2500));
+        assert!(!s.amend(Kind::Volume, Payload::Text("none".into())));
     }
 
     #[test]
