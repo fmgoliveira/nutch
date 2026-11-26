@@ -3,7 +3,7 @@
 
 use eframe::egui::{
     self, Align, Align2, Color32, ComboBox, CornerRadius, CursorIcon, Frame, Layout, Margin,
-    Response, RichText, Sense, Slider, Stroke, StrokeKind, Ui, vec2,
+    Response, RichText, Sense, Stroke, Ui, vec2,
 };
 use nutch_core::duration::Dur;
 use nutch_core::hotkey::Hotkey;
@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::theme::{self, CARD_RADIUS, CONTROL_RADIUS, palette};
+use crate::theme::{self, PILL, card_radius, palette};
 
 /// Up to this many choices show side by side instead of in a dropdown.
 const SEGMENTS: usize = 3;
@@ -68,23 +68,29 @@ pub fn section<R>(ui: &mut Ui, heading: &str, rows: impl FnOnce(&mut Ui) -> R) -
 
 pub fn card<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> R {
     let p = palette();
-    Frame::new()
-        .fill(p.card)
-        .stroke(Stroke::new(1.0, p.card_edge))
-        .corner_radius(CornerRadius::same(CARD_RADIUS))
+    let shown = Frame::new()
+        .fill(p.tile)
+        .corner_radius(CornerRadius::same(card_radius()))
         .inner_margin(Margin::symmetric(16, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 4.0;
             contents(ui)
-        })
-        .inner
+        });
+    // The island's top highlight.
+    let rect = shown.response.rect;
+    let inset = f32::from(card_radius());
+    ui.painter().hline(
+        (rect.left() + inset)..=(rect.right() - inset),
+        rect.top() + 0.5,
+        Stroke::new(1.0, p.highlight),
+    );
+    shown.inner
 }
 
-/// A hairline between the rows of a card.
+/// Space between the rows of a card: the island has no lines inside.
 pub fn divider(ui: &mut Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, palette().card_edge);
+    ui.add_space(4.0);
 }
 
 /// A setting: icon, title and explanation on the left, its control on the
@@ -134,22 +140,16 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
     let t = ui.ctx().animate_bool_responsive(response.id, *on);
     let radius = rect.height() / 2.0;
     let track = if *on {
-        p.accent
+        p.active
     } else if response.hovered() {
-        p.control_hover
+        p.track.gamma_multiply(1.3)
     } else {
-        p.control
+        p.track
     };
     let painter = ui.painter();
-    painter.rect(
-        rect,
-        radius,
-        track,
-        Stroke::new(1.0, if *on { Color32::TRANSPARENT } else { p.dim }),
-        StrokeKind::Inside,
-    );
+    painter.rect_filled(rect, radius, track);
     let x = egui::lerp((rect.left() + radius)..=(rect.right() - radius), t);
-    let knob = if *on { p.on_accent } else { p.dim };
+    let knob = if *on { p.on_active } else { p.dim };
     let grow = if response.hovered() { 1.0 } else { 0.0 };
     painter.circle_filled(egui::pos2(x, rect.center().y), 6.5 + grow, knob);
     response.on_hover_cursor(CursorIcon::PointingHand)
@@ -176,8 +176,7 @@ where
         let size = vec2(count * SEGMENT + (count - 1.0) * 2.0 + 4.0, 28.0);
         ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
             let p = palette();
-            ui.painter()
-                .rect_filled(ui.max_rect(), CONTROL_RADIUS + 2, p.control);
+            ui.painter().rect_filled(ui.max_rect(), PILL, p.tile_hover);
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.spacing_mut().button_padding = vec2(0.0, 2.0);
             ui.spacing_mut().interact_size.y = 24.0;
@@ -186,9 +185,9 @@ where
             for option in &options {
                 let selected = *option == current;
                 let text =
-                    RichText::new(title(option)).color(if selected { p.on_accent } else { p.ink });
+                    RichText::new(title(option)).color(if selected { p.on_active } else { p.dim });
                 let fill = if selected {
-                    p.accent
+                    p.active
                 } else {
                     Color32::TRANSPARENT
                 };
@@ -230,16 +229,75 @@ where
     row(ui, icon, name, help, |ui| choice_control(ui, name, value));
 }
 
+/// The island's slider (`docs/DESIGN.md#components`): a 6 px track filled in
+/// ink with a 14 px thumb. Arrow keys step it while focused.
+fn slider(ui: &mut Ui, value: &mut f64, range: (f64, f64), step: f64) -> Response {
+    let p = palette();
+    let (low, high) = range;
+    let (rect, mut response) = ui.allocate_exact_size(vec2(180.0, 20.0), Sense::click_and_drag());
+    let (left, right) = (rect.left() + 7.0, rect.right() - 7.0);
+    let mut wanted = None;
+    if let Some(pointer) = response.interact_pointer_pos() {
+        let fraction = f64::from(((pointer.x - left) / (right - left)).clamp(0.0, 1.0));
+        wanted = Some(low + fraction * (high - low));
+        response.request_focus();
+    }
+    if response.has_focus() {
+        let steps = ui.input(|input| {
+            f64::from(input.num_presses(egui::Key::ArrowRight) as u32)
+                - f64::from(input.num_presses(egui::Key::ArrowLeft) as u32)
+        });
+        if steps != 0.0 {
+            wanted = Some(*value + steps * step);
+        }
+    }
+    if let Some(wanted) = wanted {
+        let snapped = ((wanted / step).round() * step).clamp(low, high);
+        if (snapped - *value).abs() > step / 2.0 {
+            *value = snapped;
+            response.mark_changed();
+        }
+    }
+    let fraction = ((*value - low) / (high - low)).clamp(0.0, 1.0) as f32;
+    let x = egui::lerp(left..=right, fraction);
+    let y = rect.center().y;
+    let bar = |from: f32, to: f32| {
+        egui::Rect::from_min_max(egui::pos2(from, y - 3.0), egui::pos2(to, y + 3.0))
+    };
+    let painter = ui.painter();
+    painter.rect_filled(bar(rect.left(), rect.right()), 3.0, p.track);
+    painter.rect_filled(bar(rect.left(), x), 3.0, p.active);
+    let grow = if response.hovered() || response.dragged() {
+        1.0
+    } else {
+        0.0
+    };
+    painter.circle_filled(egui::pos2(x, y), 6.0 + grow, p.active);
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// The value of a slider, beside it.
+fn value_pill(ui: &mut Ui, text: String) {
+    let p = palette();
+    let (rect, _) = ui.allocate_exact_size(vec2(64.0, 26.0), Sense::hover());
+    ui.painter().rect_filled(rect, PILL, p.tile);
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        text,
+        egui::FontId::proportional(13.0),
+        p.ink,
+    );
+}
+
 /// A slider in milliseconds.
 pub fn duration(ui: &mut Ui, icon: char, name: &str, help: &str, value: &mut Dur, max_ms: u64) {
     row(ui, icon, name, help, |ui| {
-        let mut ms = value.as_millis();
-        if ui
-            .add(Slider::new(&mut ms, 0..=max_ms).suffix(" ms").step_by(10.0))
-            .changed()
-        {
-            *value = Dur::millis(ms);
+        let mut ms = value.as_millis() as f64;
+        if slider(ui, &mut ms, (0.0, max_ms as f64), 10.0).changed() {
+            *value = Dur::millis(ms as u64);
         }
+        value_pill(ui, format!("{} ms", value.as_millis()));
     });
 }
 
@@ -253,13 +311,15 @@ pub fn number(
     step: f64,
 ) {
     // Whole steps need no decimals.
-    let decimals = if step < 1.0 { 1 } else { 0 };
+    let decimals = usize::from(step < 1.0);
     row(ui, icon, name, help, |ui| {
-        ui.add(
-            Slider::new(value, range)
-                .fixed_decimals(decimals)
-                .step_by(step),
-        );
+        let mut wide = f64::from(*value);
+        let bounds = (f64::from(*range.start()), f64::from(*range.end()));
+        if slider(ui, &mut wide, bounds, step).changed() {
+            // One decimal, so that the file stays tidy.
+            *value = ((wide * 10.0).round() / 10.0) as f32;
+        }
+        value_pill(ui, format!("{value:.decimals$}"));
     });
 }
 
