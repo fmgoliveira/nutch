@@ -75,9 +75,10 @@ pub trait Provider: Send {
 
 ```
 DesktopWindowTarget.Root (ContainerVisual)
+├── Shadow (SpriteVisual + DropShadow)      follows IslandRoot; mask = CompositionVisualSurface of the same rounded rect
 └── IslandRoot (ContainerVisual)            Offset = centered, Size animated by spring
-    ├── Shadow (LayerVisual + DropShadow)
-    ├── Surface (SpriteVisual)              Brush = acrylic (see below) or solid tint
+    ├── Surface (SpriteVisual)              solid glass.fallback
+    ├── Acrylic (SpriteVisual)              cross-faded over Surface (motion.duration.base)
     │     Clip = CompositionGeometricClip(CompositionRoundedRectangleGeometry)  ← Size + CornerRadius animated
     ├── Stroke + Highlight (ShapeVisual)    1 px inset stroke, 1 px top highlight
     └── Content (ContainerVisual, same clip)
@@ -91,7 +92,8 @@ DesktopWindowTarget.Root (ContainerVisual)
 - **Animated geometry:** `IslandRoot.Size`, `Offset.Y` and the clip's `CornerRadius` are driven by scalar springs (one per channel); `Offset.X` and the stroke geometry are expressions bound to them.
 - **Notch shape:** the same rounded rectangle, extended above the screen edge by one radius so the window cuts off its top corners (no geometry path). Pill ↔ notch is therefore an ordinary spring morph.
 - **Debug hotkeys** (debug builds only, global): F1 compact 360×36, F2 activity 400×44, F3 expanded 640×250, F4 notch/pill.
-- **Acrylic:** `Compositor.CreateHostBackdropBrush()` (window must set `DWMWA_USE_HOSTBACKDROPBRUSH = TRUE` via `DwmSetWindowAttribute`) → Gaussian blur effect (Win2D effect descriptions are not available in Rust: build the effect graph with `windows::UI::Composition` + the `Windows.Graphics.Effects` interop, or fall back to the host backdrop's own blur; the spike decides) → tint layer (`glass.tint`) → noise texture (tiny tiled surface). Fallback to solid `glass.fallback` when battery saver is on, transparency effects are off (`HKCU\...\Personalize\EnableTransparency = 0`), or on error.
+- **Acrylic:** `Compositor.CreateHostBackdropBrush()` (window sets `DWMWA_USE_HOSTBACKDROPBRUSH`) in one effect graph: Gaussian blur → saturation (color matrix) → composite with a flood of `glass.tint` and a tiled 128 px noise surface at `noise_opacity`. The effects are our own `IGraphicsEffect` + `IGraphicsEffectD2D1Interop` objects; this was proven to work from Rust in Phase 0. The solid `glass.fallback` shows when battery saver is on, transparency effects are off (`HKCU\...\Personalize\EnableTransparency = 0`), or the effect fails to build.
+- **Drawing device:** Direct3D 11 on the WARP rasterizer (the surfaces are tiny and static, and this keeps the GPU driver out of the process). Device removal and `RenderingDeviceReplaced` rebuild the island windows.
 - **Springs:** `Compositor.CreateSpringVector2Animation()` / `CreateSpringScalarAnimation()`, with `DampingRatio` and `Period` from `tokens.yaml` (Composition's natural frequency is `1/Period` rad/s, measured in Phase 0). Starting a new animation on the same property retargets from the current value and velocity.
 - **Concentric radii:** inner tiles use an `ExpressionAnimation` `outer.CornerRadius - padding`.
 - **Text and icons:** `CompositionGraphicsDevice` from a D3D11/D2D device (`ICompositorInterop::CreateGraphicsDevice`), draw with `ICompositionDrawingSurfaceInterop::BeginDraw` using DirectWrite. Cache text layouts. Redraw only on content change. Handle device lost (`RenderingDeviceReplaced`).

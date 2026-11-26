@@ -6,6 +6,7 @@ mod app;
 mod debug_keys;
 mod logger;
 mod monitors;
+mod system;
 mod window;
 
 fn main() {
