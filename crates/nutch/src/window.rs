@@ -16,10 +16,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, IDC_ARROW,
     LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW,
     RegisterShellHookWindow, RegisterWindowMessageW, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes,
-    SetTimer, SetWindowLongPtrW, ShowWindow, WINDOW_EX_STYLE, WM_APP, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_MOUSEACTIVATE, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMECHANGE, WNDCLASSW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    SetTimer, SetWindowLongPtrW, ShowWindow, WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_MOUSEACTIVATE, WM_POWERBROADCAST, WM_RBUTTONUP,
+    WM_SETTINGCHANGE, WM_TIMECHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, Result, w};
 
@@ -51,6 +51,15 @@ pub const WM_APP_LANGUAGE: u32 = WM_APP + 7;
 
 /// `HSHELL_LANGUAGE` of the shell hook.
 const HSHELL_LANGUAGE: usize = 8;
+
+/// Queued when the icon asks for its menu.
+pub const WM_APP_TRAY_MENU: u32 = WM_APP + 11;
+/// Sent by the notification icon.
+pub const WM_APP_TRAY: u32 = WM_APP + 8;
+/// Posted by a second launch, which then exits.
+pub const WM_APP_SECOND_LAUNCH: u32 = WM_APP + 9;
+/// Posted to the controller when the taskbar was recreated.
+pub const WM_APP_TASKBAR: u32 = WM_APP + 10;
 
 /// What `WM_APP_SESSION` reports.
 pub mod session_event {
@@ -282,6 +291,17 @@ unsafe extern "system" fn controller_proc(
             post(hwnd, WM_APP_SESSION, event);
         }
         return LRESULT(1);
+    }
+    // The tray icon's callback is sent, not posted, so it is queued here.
+    if message == WM_APP_TRAY {
+        let event = lparam.0 as u32 & 0xFFFF;
+        if event == WM_RBUTTONUP || event == WM_CONTEXTMENU {
+            post(hwnd, WM_APP_TRAY_MENU, 0);
+        }
+        return LRESULT(0);
+    }
+    if message == crate::tray::taskbar_created() {
+        post(hwnd, WM_APP_TASKBAR, 0);
     }
     if message == shell_hook_message() && wparam.0 == HSHELL_LANGUAGE {
         post(hwnd, WM_APP_LANGUAGE, 0);
