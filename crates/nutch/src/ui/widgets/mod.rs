@@ -33,6 +33,12 @@ pub trait Item {
         None
     }
 
+    /// Whether the widget has something to click, so that resting on it must
+    /// not open the island.
+    fn holds_open(&self) -> bool {
+        false
+    }
+
     /// A button released `x` pixels into the widget. `None` leaves the click to
     /// the island.
     fn click(&mut self, _ctx: &Ctx, _button: Button, _x: f32) -> Option<Action> {

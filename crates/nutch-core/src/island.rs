@@ -42,6 +42,11 @@ pub struct State {
     views: usize,
     activity: Option<Kind>,
     pointer_over: bool,
+    /// The pointer is on a compact control, which hovering must leave usable.
+    over_control: bool,
+    /// The compact island was scrolled or clicked, so this visit does not open
+    /// it by hovering.
+    used: bool,
     stashed: bool,
     fullscreen: bool,
     /// Shown by the top edge although a fullscreen app hides it.
@@ -62,6 +67,8 @@ impl State {
             views,
             activity: None,
             pointer_over: false,
+            over_control: false,
+            used: false,
             stashed: false,
             fullscreen: false,
             revealed: false,
@@ -116,6 +123,10 @@ impl State {
 pub enum Event {
     PointerEnter,
     PointerLeave,
+    /// The pointer moved onto a compact control, or off it.
+    OverControl(bool),
+    /// A compact control took a click.
+    ControlUsed,
     HoverElapsed,
     CollapseElapsed,
     Click,
@@ -186,6 +197,8 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
         }
         Event::PointerLeave => {
             next.pointer_over = false;
+            next.over_control = false;
+            next.used = false;
             next.wheel = 0;
             match next.base {
                 Base::Peek => {
@@ -197,8 +210,27 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
                 Base::Compact => next.revealed = false,
             }
         }
+        Event::OverControl(over) => {
+            if over != next.over_control {
+                next.over_control = over;
+                if next.base == Base::Peek && next.ghost.is_none() {
+                    if over {
+                        effects.push(Effect::CancelHoverTimer);
+                    } else if !next.used && config.behavior.open_on == OpenOn::Hover {
+                        // The full delay again, from where it is now.
+                        effects.push(Effect::StartHoverTimer);
+                    }
+                }
+            }
+        }
+        Event::ControlUsed => used(&mut next, &mut effects),
         Event::HoverElapsed => {
-            if next.base == Base::Peek && next.views > 0 && next.ghost.is_none() {
+            if next.base == Base::Peek
+                && next.views > 0
+                && next.ghost.is_none()
+                && !next.over_control
+                && !next.used
+            {
                 next.base = Base::Expanded;
             }
         }
@@ -226,7 +258,12 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
                 effects.push(Effect::CancelCollapseTimer);
             }
         }
-        Event::Wheel { delta, now_ms } => wheel(&mut next, delta, now_ms, config, &mut effects),
+        Event::Wheel { delta, now_ms } => {
+            if next.base != Base::Expanded {
+                used(&mut next, &mut effects);
+            }
+            wheel(&mut next, delta, now_ms, config, &mut effects);
+        }
         Event::Activity(kind) => next.activity = kind,
         Event::GhostModifier(down) => next.modifier = down,
         Event::Drag(on) => next.drag = on,
@@ -268,6 +305,15 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
         effects.push(Effect::Show { from, to });
     }
     (next, effects)
+}
+
+/// The compact island is being worked with, so it must not open under the
+/// pointer.
+fn used(state: &mut State, effects: &mut Vec<Effect>) {
+    if state.base == Base::Peek {
+        state.used = true;
+        effects.push(Effect::CancelHoverTimer);
+    }
 }
 
 fn collapse(state: &mut State) {
