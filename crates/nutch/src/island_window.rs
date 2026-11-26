@@ -95,6 +95,12 @@ pub struct IslandWindow {
     index: usize,
     /// The height of the current view, in device-independent pixels.
     expanded_height: f32,
+    /// Watches the top edge while the island is hidden or stashed.
+    edge: Option<Window>,
+    /// The top edge brought the island back; the gap above it counts as it.
+    from_edge: bool,
+    /// The window that hides the island on this monitor.
+    pub fullscreen: Option<isize>,
 }
 
 impl IslandWindow {
@@ -161,6 +167,9 @@ impl IslandWindow {
             controller: controller.hwnd(),
             index,
             expanded_height: tokens::get().size.expanded.min_height,
+            edge: None,
+            from_edge: false,
+            fullscreen: None,
         };
         if let Some(shared) = shared {
             created.refresh(shared, None);
@@ -187,7 +196,53 @@ impl IslandWindow {
     /// Moves the hit region to the island's target shape. Called when a morph
     /// starts, so the region leads the animation.
     pub fn update_hit_shape(&self) -> Result<()> {
-        self.hit.set_shape(self.hit_shape())
+        let mut shape = self.hit_shape();
+        if self.from_edge {
+            // The pointer is at the screen edge, above a floating island.
+            shape.top = 0;
+            shape.round_top = false;
+        }
+        self.hit.set_shape(shape)
+    }
+
+    /// The window handle of the top edge watcher, if it is up.
+    pub fn edge_window(&self) -> Option<HWND> {
+        self.edge.as_ref().map(Window::hwnd)
+    }
+
+    /// The pointer reached the top edge.
+    pub fn reveal(&mut self, config: &Config) -> Vec<Effect> {
+        self.from_edge = true;
+        let mut effects = self.handle(Event::EdgeReveal, config);
+        self.hit.assume_inside();
+        effects.extend(self.handle(Event::PointerEnter, config));
+        effects
+    }
+
+    /// Puts the edge watcher up or takes it down. It is as wide as the island
+    /// that would come back.
+    fn watch_edge(&mut self, config: &Config) -> Result<()> {
+        let wanted = config.behavior.edge_reveal
+            && matches!(self.state.visible(), Visible::Hidden | Visible::Stashed);
+        if !wanted {
+            self.edge = None;
+            return Ok(());
+        }
+        if self.edge.is_some() {
+            return Ok(());
+        }
+        let target = self.target_for(Visible::Peek, config);
+        let width = (target.width * self.scale).round() as i32;
+        let rect = Rect {
+            x: self.monitor.x + (self.monitor.width - width) / 2,
+            y: self.monitor.y,
+            width,
+            height: 1,
+        };
+        let edge = Window::edge(rect)?;
+        edge.show();
+        self.edge = Some(edge);
+        Ok(())
     }
 
     /// Runs the state machine and returns what is left for the application.
@@ -244,6 +299,10 @@ impl IslandWindow {
     /// Morphs to the shape of `to` and cross-fades to its layer.
     fn show(&mut self, from: Visible, to: Visible, config: &Config) -> Result<()> {
         let shown = !matches!(to, Visible::Hidden | Visible::Stashed);
+        if !matches!(to, Visible::Peek | Visible::Expanded(_)) {
+            self.from_edge = false;
+        }
+        self.watch_edge(config)?;
         self.island.set_shown(shown)?;
         if shown {
             self.morph(self.target_for(to, config), spring_for(from, to))?;
