@@ -24,6 +24,10 @@ Values live in `docs/design/tokens.yaml`. This file describes how to use them. T
 
 Floating shape: all four corners rounded, `offset_top_floating` from the top edge. Notch shape (setting): offset 0, and the top corners curve outward into the screen edge with radius `radius.notch_flare`, like a hardware notch.
 
+## Settings app
+
+Laid out like Windows 11 Settings: a page list with icons on the left, then a title and grouped cards. Each row is an icon, a name, a short explanation and its control (switch, segmented choice for up to three values, dropdown, slider or hotkey recorder). Segoe UI and Segoe Fluent Icons; colors from the tokens and the Windows accent; Mica behind. Appearance opens with a drawing of the island.
+
 ## Getting out of the way
 
 - **Ghost:** hold the modifier (default Alt) while the pointer is over the island. It fades to `ghost_opacity` and lets clicks through; it comes back once the modifier is released and the pointer has left.
