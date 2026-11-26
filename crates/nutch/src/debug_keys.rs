@@ -27,10 +27,11 @@ pub fn register(window: HWND) {
     }
 }
 
-pub fn from_id(id: usize) -> Option<Key> {
+/// `activity` is the F2 size, which the config file can change.
+pub fn from_id(id: usize, activity: Target) -> Option<Key> {
     Some(match id {
         0 => Key::Size(Target::COMPACT, motion::COLLAPSE),
-        1 => Key::Size(Target::new(400.0, 44.0), motion::MORPH),
+        1 => Key::Size(activity, motion::MORPH),
         2 => Key::Size(Target::new(640.0, 250.0), motion::EXPAND),
         3 => Key::ToggleShape,
         _ => return None,

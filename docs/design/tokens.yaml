@@ -59,7 +59,7 @@ island:
 size:
   compact:   { height: 36, min_width: 300, max_width: 440 }
   peek_grow: 4               # px added on each side in Peek (range 4..6)
-  activity:  { height_single: 44, height_double: 72, max_width: 440 }
+  activity:  { width: 400, height_single: 44, height_double: 72, max_width: 440 }
   expanded:  { width: 640, min_height: 240, max_height: 440 }
   hit_min: 28
 radius:

@@ -3,6 +3,8 @@
 
 mod app;
 #[cfg(debug_assertions)]
+mod config_file;
+#[cfg(debug_assertions)]
 mod debug_keys;
 #[cfg(debug_assertions)]
 mod debug_pipe;

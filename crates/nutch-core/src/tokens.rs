@@ -44,6 +44,9 @@ pub mod island {
 
 pub mod size {
     pub const COMPACT_HEIGHT: f32 = 36.0;
+    pub const ACTIVITY_WIDTH: f32 = 400.0;
+    pub const ACTIVITY_HEIGHT_SINGLE: f32 = 44.0;
+    pub const ACTIVITY_MAX_WIDTH: f32 = 440.0;
     pub const EXPANDED_WIDTH: f32 = 640.0;
     pub const EXPANDED_MAX_HEIGHT: f32 = 440.0;
 }
@@ -133,6 +136,12 @@ mod tests {
             number("island.offset_top_floating")
         );
         assert_eq!(size::COMPACT_HEIGHT, number("size.compact.height"));
+        assert_eq!(size::ACTIVITY_WIDTH, number("size.activity.width"));
+        assert_eq!(
+            size::ACTIVITY_HEIGHT_SINGLE,
+            number("size.activity.height_single")
+        );
+        assert_eq!(size::ACTIVITY_MAX_WIDTH, number("size.activity.max_width"));
         assert_eq!(size::EXPANDED_WIDTH, number("size.expanded.width"));
         assert_eq!(
             size::EXPANDED_MAX_HEIGHT,

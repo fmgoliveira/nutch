@@ -17,7 +17,6 @@ publish = false
 embed-resource = "3.0.12"
 nutch-core = { path = "crates/nutch-core" }
 nutch-render = { path = "crates/nutch-render" }
-serde = { version = "1", features = ["derive"] }
 serde_yaml_ng = "0.10"
 log = { version = "0.4", features = ["std"] }
 # Pinned. Each crate enables only the features it needs.
