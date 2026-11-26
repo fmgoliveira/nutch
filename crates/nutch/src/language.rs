@@ -1,5 +1,6 @@
 //! The keyboard layout of the window in front. Read when the foreground or the
-//! focus changes and when the shell reports a language switch; never polled.
+//! focus changes, when the shell reports a language switch and after a switch
+//! key is released (see `keys`); never polled.
 
 use nutch_core::store::{Language, Layout};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -9,18 +10,31 @@ use windows::Win32::Globalization::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, GetKeyboardLayoutList, HKL};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowThreadProcessId, PostMessageW, WM_INPUTLANGCHANGEREQUEST,
+    GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, PostMessageW,
+    WM_INPUTLANGCHANGEREQUEST,
 };
 use windows::core::HSTRING;
 
 /// The layout in front and the installed ones.
 pub fn read() -> Option<Language> {
-    // SAFETY: no preconditions; the null thread of no foreground window yields
-    // our own layout.
-    let current = unsafe {
-        let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
-        GetKeyboardLayout(thread)
+    // The window with the focus, which in packaged apps belongs to another
+    // thread than the window in front.
+    let mut gui = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
     };
+    // SAFETY: a sized out structure; the other calls have no preconditions.
+    let current = unsafe {
+        let window = match GetGUIThreadInfo(0, &mut gui) {
+            Ok(()) if !gui.hwndFocus.0.is_null() => gui.hwndFocus,
+            _ => GetForegroundWindow(),
+        };
+        GetKeyboardLayout(GetWindowThreadProcessId(window, None))
+    };
+    // Console windows do not tell; the last known layout stays.
+    if current.0.is_null() {
+        return None;
+    }
     let layouts: Vec<Layout> = installed().into_iter().map(describe).collect();
     if layouts.is_empty() {
         return None;
