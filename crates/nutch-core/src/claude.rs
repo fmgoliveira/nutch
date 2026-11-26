@@ -1,0 +1,197 @@
+//! Claude usage (D14): what the OAuth usage endpoint answers, when a limit was
+//! crossed and how a reset time reads. Pure.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+use crate::config::{ClaudeRing, Config};
+
+/// One limit: how much of it is used and when it starts over.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Limit {
+    /// 0 to 100.
+    pub percent: f32,
+    /// RFC 3339.
+    pub resets_at: Option<String>,
+}
+
+/// A per-model weekly limit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Model {
+    pub name: String,
+    pub limit: Limit,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Record {
+    pub five_hour: Limit,
+    pub seven_day: Limit,
+    pub models: Vec<Model>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Usage {
+    /// `None` until a figure was ever fetched.
+    pub record: Option<Record>,
+    /// Claude Code's token has expired, so the figures cannot be renewed until
+    /// Claude Code renews it.
+    pub stale: bool,
+}
+
+impl Record {
+    pub fn ring(&self, ring: ClaudeRing) -> &Limit {
+        match ring {
+            ClaudeRing::FiveHour => &self.five_hour,
+            ClaudeRing::SevenDay => &self.seven_day,
+        }
+    }
+
+    /// Every limit with its short name.
+    pub fn limits(&self) -> impl Iterator<Item = (&str, &Limit)> {
+        [("5 h", &self.five_hour), ("7 d", &self.seven_day)]
+            .into_iter()
+            .chain(self.models.iter().map(|m| (m.name.as_str(), &m.limit)))
+    }
+}
+
+/// The record of an answer of `api/oauth/usage`.
+pub fn parse(body: &str) -> Option<Record> {
+    let value: serde_json::Value = serde_json::from_str(body).ok()?;
+    let limit = |value: &serde_json::Value, percent: &str| {
+        Some(Limit {
+            percent: value.get(percent)?.as_f64()? as f32,
+            resets_at: value
+                .get("resets_at")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned),
+        })
+    };
+    // A model's weekly limit only appears in `limits`, by its display name.
+    let models = value
+        .get("limits")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry.get("kind").and_then(|v| v.as_str()) == Some("weekly_scoped"))
+        .filter_map(|entry| {
+            Some(Model {
+                name: entry
+                    .pointer("/scope/model/display_name")?
+                    .as_str()?
+                    .to_owned(),
+                limit: limit(entry, "percent")?,
+            })
+        })
+        .collect();
+    Some(Record {
+        five_hour: limit(value.get("five_hour")?, "utilization")?,
+        seven_day: limit(value.get("seven_day")?, "utilization")?,
+        models,
+    })
+}
+
+/// The levels that announce themselves: the activity's own `at` when set, else
+/// the widget's.
+pub fn thresholds(config: &Config) -> &[u8] {
+    config
+        .activities
+        .claude_threshold
+        .at
+        .as_deref()
+        .unwrap_or(&config.widgets.claude.thresholds)
+}
+
+/// The limits that went past a level since `before`, with their use now and
+/// the highest level they passed.
+pub fn crossed<'a>(before: &Record, now: &'a Record, at: &[u8]) -> Vec<(&'a str, f32, u8)> {
+    now.limits()
+        .filter_map(|(name, limit)| {
+            let was = before.limits().find(|(other, _)| *other == name)?.1.percent;
+            let level = at
+                .iter()
+                .copied()
+                .filter(|&level| was < f32::from(level) && limit.percent >= f32::from(level))
+                .max()?;
+            Some((name, limit.percent, level))
+        })
+        .collect()
+}
+
+/// The time left until `resets_at`, in its two largest units: `3 d 4 h`,
+/// `2 h 10 m`, `5 m`.
+pub fn until(resets_at: Option<&str>, now: DateTime<Utc>) -> Option<String> {
+    let at = DateTime::parse_from_rfc3339(resets_at?).ok()?;
+    let seconds = (at.with_timezone(&Utc) - now).num_seconds().max(0);
+    // Rounded up, so that it never says 0 m while there is time left.
+    let minutes = (seconds + 59) / 60;
+    let (days, hours, minutes) = (minutes / 1440, minutes / 60 % 24, minutes % 60);
+    Some(if days > 0 {
+        format!("{days} d {hours} h")
+    } else if hours > 0 {
+        format!("{hours} h {minutes} m")
+    } else {
+        format!("{minutes} m")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BODY: &str = r#"{
+        "five_hour": {"utilization": 42.4, "resets_at": "2026-11-26T22:00:00+00:00"},
+        "seven_day": {"utilization": 80, "resets_at": null},
+        "seven_day_opus": null,
+        "limits": [
+            {"kind": "weekly_scoped", "percent": 12, "resets_at": "2026-11-30T00:00:00Z",
+             "scope": {"model": {"display_name": "Opus"}}},
+            {"kind": "weekly_all", "percent": 80}
+        ]
+    }"#;
+
+    #[test]
+    fn reads_the_answer() {
+        let record = parse(BODY).unwrap();
+        assert_eq!(record.five_hour.percent, 42.4);
+        assert_eq!(record.seven_day.resets_at, None);
+        assert_eq!(record.models.len(), 1);
+        assert_eq!(record.models[0].name, "Opus");
+        assert_eq!(record.models[0].limit.percent, 12.0);
+        assert_eq!(parse("{\"five_hour\": null}"), None);
+    }
+
+    #[test]
+    fn only_upward_crossings_count() {
+        let before = parse(BODY).unwrap();
+        let mut now = before.clone();
+        now.five_hour.percent = 96.0;
+        now.seven_day.percent = 85.0;
+        now.models[0].limit.percent = 80.0;
+        assert_eq!(
+            crossed(&before, &now, &[80, 95]),
+            [("5 h", 96.0, 95), ("Opus", 80.0, 80)]
+        );
+        assert!(crossed(&now, &before, &[80, 95]).is_empty());
+    }
+
+    #[test]
+    fn the_activity_levels_win() {
+        let mut config = Config::default();
+        assert_eq!(thresholds(&config), [80, 95]);
+        config.activities.claude_threshold.at = Some(vec![50]);
+        assert_eq!(thresholds(&config), [50]);
+    }
+
+    #[test]
+    fn says_how_long_until_a_reset() {
+        let now = DateTime::parse_from_rfc3339("2026-11-26T19:50:30Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let at = |text| until(Some(text), now);
+        assert_eq!(at("2026-11-26T22:00:00+00:00").as_deref(), Some("2 h 10 m"));
+        assert_eq!(at("2026-11-30T00:00:00Z").as_deref(), Some("3 d 4 h"));
+        assert_eq!(at("2026-11-26T19:51:00Z").as_deref(), Some("1 m"));
+        assert_eq!(at("2026-11-26T19:00:00Z").as_deref(), Some("0 m"));
+        assert_eq!(until(None, now), None);
+    }
+}

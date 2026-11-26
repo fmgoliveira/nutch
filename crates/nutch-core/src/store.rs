@@ -93,6 +93,8 @@ pub struct Store {
     pub stats: Stats,
     /// `None` until first heard.
     pub weather: Option<crate::weather::Weather>,
+    /// `None` without Claude Code's credentials.
+    pub claude: Option<crate::claude::Usage>,
 }
 
 /// The GlazeWM workspaces of one monitor.

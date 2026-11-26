@@ -43,6 +43,8 @@ pub struct Line {
 pub struct Content {
     pub icon: char,
     pub caption: String,
+    /// The caption is a warning.
+    pub alert: bool,
     /// The large figure and how alarming it is.
     pub value: Option<(String, Level)>,
     pub spark: Option<Spark>,
@@ -132,12 +134,12 @@ impl Tile {
             let room = width - 2.0 * padding - side - gap;
             self.caption
                 .set_max_width(Some(room.max(0.0).round() as u32));
-            ctx.set_label(
-                &mut self.caption,
-                &content.caption,
-                TypeToken::Caption,
-                ctx.secondary(),
-            )?;
+            let ink = if content.alert {
+                (ctx.tokens.color.state.warn, 1.0)
+            } else {
+                ctx.secondary()
+            };
+            ctx.set_label(&mut self.caption, &content.caption, TypeToken::Caption, ink)?;
             let (w, h) = self.caption.size();
             place(
                 self.caption.visual(),
