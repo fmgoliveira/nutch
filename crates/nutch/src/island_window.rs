@@ -265,6 +265,11 @@ impl IslandWindow {
                 }
                 Effect::CancelCollapseTimer => self.timer(COLLAPSE_TIMER, None),
                 Effect::Page(_) => rest.push(effect),
+                Effect::Ghost(on) => {
+                    if let Err(err) = self.set_ghost(on) {
+                        log::error!("ghost failed: {err}");
+                    }
+                }
                 Effect::Show { from, to } => {
                     log::debug!("island {}: {from:?} -> {to:?}", self.index);
                     if let Err(err) = self.show(from, to, config) {
@@ -276,6 +281,25 @@ impl IslandWindow {
             }
         }
         rest
+    }
+
+    /// Fades out and lets the mouse through, or comes back.
+    fn set_ghost(&mut self, on: bool) -> Result<()> {
+        log::debug!("island {}: ghost {on}", self.index);
+        let opacity = if on {
+            tokens::get().color.ghost_opacity
+        } else {
+            1.0
+        };
+        self.island.fade(opacity)?;
+        self.hit.set_click_through(on);
+        if !on {
+            self.hit.forget_hover();
+            if self.state.pointer_over() {
+                self.hit.assume_inside();
+            }
+        }
+        Ok(())
     }
 
     fn timer(&self, base: usize, delay_ms: Option<u64>) {
@@ -304,7 +328,14 @@ impl IslandWindow {
             self.from_edge = false;
         }
         self.watch_edge(config)?;
-        self.island.set_shown(shown)?;
+        // A stashed island slides away; one hidden by a fullscreen app is gone
+        // at once.
+        if to != Visible::Stashed {
+            self.island.set_shown(shown)?;
+        }
+        if to == Visible::Stashed || from == Visible::Stashed {
+            self.island.set_stashed(to == Visible::Stashed)?;
+        }
         if shown {
             self.morph(self.target_for(to, config), spring_for(from, to))?;
         } else {

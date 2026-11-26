@@ -24,6 +24,13 @@ Values live in `docs/design/tokens.yaml`. This file describes how to use them. T
 
 Floating shape: all four corners rounded, `offset_top_floating` from the top edge. Notch shape (setting): offset 0, and the top corners curve outward into the screen edge with radius `radius.notch_flare`, like a hardware notch.
 
+## Getting out of the way
+
+- **Ghost:** hold the modifier (default Alt) while the pointer is over the island. It fades to `ghost_opacity` and lets clicks through; it comes back once the modifier is released and the pointer has left.
+- **Alt caveat (D18):** Nutch only reads the keyboard. Some applications show or focus their menu bar when Alt is pressed and released alone. There is no workaround; use Ctrl or Shift as the modifier if it bothers you.
+- **Drag-through:** while something is dragged from another window across the island, it ghosts, and comes back when the pointer leaves it or the button is released.
+- **Stash:** the stash hotkey slides every island above the screen edge. The hotkey again, or the pointer at the top edge, brings it back.
+
 ## Compact layout
 
 ```
