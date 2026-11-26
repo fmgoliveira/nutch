@@ -23,6 +23,7 @@ mod language;
 mod lock_keys;
 mod logger;
 mod monitors;
+mod open_app;
 mod paint;
 mod providers;
 mod session;

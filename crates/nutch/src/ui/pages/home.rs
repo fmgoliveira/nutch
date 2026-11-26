@@ -38,6 +38,7 @@ const NEXT: char = '\u{E893}';
 const SHUFFLE: char = '\u{E8B1}';
 const REPEAT_ALL: char = '\u{E8EE}';
 const REPEAT_ONE: char = '\u{E8ED}';
+const OPEN_APP: char = '\u{E8A7}';
 
 /// The calendar grown out of the date card, over the whole view.
 struct Grown {
@@ -69,6 +70,9 @@ pub struct Home {
     /// The progress bar as (left, middle, width) on the page, and the length of
     /// what plays, when its position can be set.
     seek: Option<(f32, f32, f32, u64)>,
+    /// The button that brings up the player, as (left, top, side), and the
+    /// player's id.
+    open_app: Option<(f32, f32, f32, String)>,
 }
 
 impl Home {
@@ -100,6 +104,7 @@ impl Home {
             shown: None,
             controls: Vec::new(),
             seek: None,
+            open_app: None,
         })
     }
 
@@ -213,7 +218,16 @@ impl Home {
         let x = 2.0 * padding + side;
         let column = width - x - padding;
         let limit = column / ctx.scale;
-        let title = ctx.label(&media.title, TypeToken::Title, ctx.primary(), Some(limit))?;
+        let icon = ctx.px(t.icon.size_media_controls);
+        // The title stops short of the button beside it.
+        let beside = limit - (icon + ctx.px(t.space[1])) / ctx.scale;
+        let title_limit = if media.app.is_empty() { limit } else { beside };
+        let title = ctx.label(
+            &media.title,
+            TypeToken::Title,
+            ctx.primary(),
+            Some(title_limit),
+        )?;
         let artist = ctx.label(
             &media.artist,
             TypeToken::Caption,
@@ -221,7 +235,6 @@ impl Home {
             Some(limit),
         )?;
         let bar = Bar::new(ctx, column, ctx.px(PROGRESS))?;
-        let icon = ctx.px(t.icon.size_media_controls);
 
         // The column is as tall as the art: title and artist from its top, the
         // controls on its bottom and the progress between the two.
@@ -254,6 +267,16 @@ impl Home {
             } else {
                 bar.set(fraction)?;
             }
+        }
+
+        // At the end of the title's line.
+        self.open_app = None;
+        if !media.app.is_empty() {
+            let at = (x + column - icon, art_top + space + (line - icon) / 2.0);
+            let button = glyph(ctx, OPEN_APP, TypeToken::IconMediaControls, ctx.secondary())?;
+            place(button.visual(), at.0, at.1)?;
+            self.tile.Children()?.InsertAtTop(button.visual())?;
+            self.open_app = Some((left + at.0, top + at.1, icon, media.app.clone()));
         }
 
         self.controls.clear();
@@ -341,6 +364,7 @@ impl Page for Home {
                 self.tile.Children()?.RemoveAll()?;
                 self.controls.clear();
                 self.seek = None;
+                self.open_app = None;
             }
         }
         self.shown = media.cloned();
@@ -408,6 +432,12 @@ impl Page for Home {
         }
         // Targets are at least `size.hit_min` square.
         let hit = ctx.px(ctx.tokens.size.hit_min);
+        if let Some((left, top, side, app)) = &self.open_app
+            && (x - (left + side / 2.0)).abs() <= hit / 2.0
+            && (y - (top + side / 2.0)).abs() <= hit / 2.0
+        {
+            return Some(Action::OpenApp(app.clone()));
+        }
         if let Some((left, middle, width, duration)) = self.seek
             && x >= left
             && x <= left + width
