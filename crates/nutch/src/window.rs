@@ -33,6 +33,10 @@ pub const WM_APP_SETTINGS_CHANGED: u32 = WM_APP + 2;
 /// Posted to the controller; `wparam` is a [`SessionEvent`].
 pub const WM_APP_SESSION: u32 = WM_APP + 3;
 
+/// Posted by the mouse hook: a button went down at screen position
+/// (`wparam`, `lparam`).
+pub const WM_APP_MOUSE_DOWN: u32 = WM_APP + 4;
+
 /// What `WM_APP_SESSION` reports.
 pub mod session_event {
     pub const LOCKED: usize = 0;

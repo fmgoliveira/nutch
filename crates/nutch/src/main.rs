@@ -10,11 +10,12 @@ mod debug_keys;
 mod debug_pipe;
 #[cfg(debug_assertions)]
 mod debug_provider;
-#[cfg(any(debug_assertions, feature = "demo"))]
-mod demo;
+mod hotkeys;
 mod input;
+mod island_window;
 mod logger;
 mod monitors;
+mod paint;
 mod session;
 mod system;
 mod window;

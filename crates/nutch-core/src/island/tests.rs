@@ -1,0 +1,279 @@
+//! One test per row of the state machine table, plus the rules around them.
+
+use super::*;
+use Event::*;
+
+fn run(state: State, events: &[Event]) -> (State, Vec<Effect>) {
+    let config = Config::default();
+    events
+        .iter()
+        .fold((state, Vec::new()), |(state, mut all), &event| {
+            let (state, effects) = step(state, event, &config);
+            all.extend(effects);
+            (state, all)
+        })
+}
+
+fn after(events: &[Event]) -> State {
+    run(State::new(3), events).0
+}
+
+fn expanded() -> State {
+    after(&[PointerEnter, HoverElapsed])
+}
+
+#[test]
+fn compact_pointer_enter_peeks_and_starts_the_hover_delay() {
+    let (state, effects) = run(State::new(3), &[PointerEnter]);
+    assert_eq!(state.visible(), Visible::Peek);
+    assert!(effects.contains(&Effect::StartHoverTimer));
+    assert!(effects.contains(&Effect::Show {
+        from: Visible::Compact,
+        to: Visible::Peek
+    }));
+}
+
+#[test]
+fn peek_timer_expands_to_the_last_view() {
+    assert_eq!(expanded().visible(), Visible::Expanded(0));
+    let state = run(
+        expanded(),
+        &[
+            Wheel {
+                delta: 120,
+                now_ms: 0,
+            },
+            Escape,
+            Click,
+        ],
+    )
+    .0;
+    assert_eq!(state.visible(), Visible::Expanded(1));
+}
+
+#[test]
+fn peek_pointer_leave_returns_to_compact() {
+    let (state, effects) = run(State::new(3), &[PointerEnter, PointerLeave]);
+    assert_eq!(state.visible(), Visible::Compact);
+    assert!(effects.contains(&Effect::CancelHoverTimer));
+}
+
+#[test]
+fn click_and_open_hotkey_expand() {
+    for event in [Click, OpenHotkey] {
+        assert_eq!(after(&[event]).visible(), Visible::Expanded(0));
+        assert_eq!(
+            after(&[PointerEnter, event]).visible(),
+            Visible::Expanded(0)
+        );
+    }
+}
+
+#[test]
+fn leaving_expanded_collapses_only_after_the_delay() {
+    let (state, effects) = run(expanded(), &[PointerLeave]);
+    assert_eq!(state.visible(), Visible::Expanded(0));
+    assert!(effects.contains(&Effect::StartCollapseTimer));
+    assert_eq!(run(state, &[CollapseElapsed]).0.visible(), Visible::Compact);
+}
+
+#[test]
+fn coming_back_before_the_delay_keeps_it_open() {
+    let (state, effects) = run(expanded(), &[PointerLeave, PointerEnter, CollapseElapsed]);
+    assert_eq!(state.visible(), Visible::Expanded(0));
+    assert!(effects.contains(&Effect::CancelCollapseTimer));
+}
+
+#[test]
+fn escape_and_click_outside_collapse() {
+    for event in [Escape, ClickOutside] {
+        assert_eq!(run(expanded(), &[event]).0.visible(), Visible::Compact);
+    }
+}
+
+#[test]
+fn wheel_pages_and_wraps_with_a_throttle() {
+    let (state, effects) = run(
+        expanded(),
+        &[Wheel {
+            delta: -120,
+            now_ms: 0,
+        }],
+    );
+    assert_eq!(state.visible(), Visible::Expanded(2));
+    assert_eq!(effects, [Effect::Page(Direction::Previous)]);
+    // Within 380 ms nothing moves.
+    let (state, effects) = run(
+        state,
+        &[Wheel {
+            delta: 120,
+            now_ms: 379,
+        }],
+    );
+    assert_eq!(state.visible(), Visible::Expanded(2));
+    assert_eq!(effects, []);
+    let state = run(
+        state,
+        &[Wheel {
+            delta: 120,
+            now_ms: 380,
+        }],
+    )
+    .0;
+    assert_eq!(state.visible(), Visible::Expanded(0));
+}
+
+#[test]
+fn compact_wheel_switches_workspaces_once_per_notch() {
+    let wheel = |delta| Wheel { delta, now_ms: 0 };
+    let (state, effects) = run(State::new(3), &[wheel(120)]);
+    assert_eq!(state.visible(), Visible::Compact);
+    assert_eq!(effects, [Effect::Workspace(Direction::Next)]);
+    let effects = run(State::new(3), &[wheel(-40), wheel(-40), wheel(-40)]).1;
+    assert_eq!(effects, [Effect::Workspace(Direction::Previous)]);
+    // Turning around starts a new notch.
+    assert_eq!(run(State::new(3), &[wheel(80), wheel(-80)]).1, []);
+}
+
+#[test]
+fn scroll_settings_can_turn_the_wheel_off() {
+    let config = Config::parse("behavior: { scroll: { compact: none, expanded: none } }").unwrap();
+    let wheel = Wheel {
+        delta: 120,
+        now_ms: 0,
+    };
+    assert_eq!(step(State::new(3), wheel, &config).1, []);
+    assert_eq!(step(expanded(), wheel, &config).1, []);
+}
+
+#[test]
+fn open_on_click_does_not_start_the_hover_delay() {
+    let config = Config::parse("behavior: { open_on: click }").unwrap();
+    let (state, effects) = step(State::new(3), PointerEnter, &config);
+    assert_eq!(state.visible(), Visible::Peek);
+    assert!(!effects.contains(&Effect::StartHoverTimer));
+}
+
+#[test]
+fn an_activity_shows_in_compact_and_ends() {
+    let state = after(&[Activity(Some(Kind::Volume))]);
+    assert_eq!(state.visible(), Visible::Activity(Kind::Volume));
+    // A higher priority one replaces it; the scheduler decides what resumes.
+    let state = run(state, &[Activity(Some(Kind::PowerLow))]).0;
+    assert_eq!(state.visible(), Visible::Activity(Kind::PowerLow));
+    assert_eq!(run(state, &[Activity(None)]).0.visible(), Visible::Compact);
+}
+
+#[test]
+fn an_activity_does_not_disturb_expanded_or_peek() {
+    let state = run(expanded(), &[Activity(Some(Kind::Volume))]).0;
+    assert_eq!(state.visible(), Visible::Expanded(0));
+    // It shows after collapsing if it is still running.
+    assert_eq!(
+        run(state, &[Escape]).0.visible(),
+        Visible::Activity(Kind::Volume)
+    );
+    let state = after(&[PointerEnter, Activity(Some(Kind::Volume))]);
+    assert_eq!(state.visible(), Visible::Peek);
+}
+
+#[test]
+fn modifier_over_the_island_ghosts_until_released_and_gone() {
+    let (state, effects) = run(State::new(3), &[PointerEnter, GhostModifier(true)]);
+    assert!(state.ghost());
+    assert!(effects.contains(&Effect::Ghost(true)));
+    assert!(effects.contains(&Effect::CancelHoverTimer));
+    // Released, but still over it.
+    let state = run(state, &[GhostModifier(false)]).0;
+    assert!(state.ghost());
+    let (state, effects) = run(state, &[PointerLeave]);
+    assert!(!state.ghost());
+    assert!(effects.contains(&Effect::Ghost(false)));
+    assert_eq!(state.visible(), Visible::Compact);
+}
+
+#[test]
+fn pointer_leaving_with_the_modifier_held_stays_ghost() {
+    let state = after(&[PointerEnter, GhostModifier(true), PointerLeave]);
+    assert!(state.ghost());
+    assert!(!run(state, &[GhostModifier(false)]).0.ghost());
+}
+
+#[test]
+fn modifier_alone_does_nothing() {
+    assert!(!after(&[GhostModifier(true)]).ghost());
+}
+
+#[test]
+fn a_drag_ghosts_until_it_ends() {
+    let state = after(&[Drag(true)]);
+    assert!(state.ghost());
+    // Clicks and wheel do nothing meanwhile.
+    assert_eq!(run(state, &[Click]).0.visible(), Visible::Compact);
+    assert!(!run(state, &[Drag(false)]).0.ghost());
+}
+
+#[test]
+fn ghost_returns_to_what_showed_before() {
+    let state = run(expanded(), &[Drag(true), PointerLeave]).0;
+    assert!(state.ghost());
+    let (state, effects) = run(state, &[Drag(false)]);
+    assert_eq!(state.visible(), Visible::Expanded(0));
+    assert!(effects.contains(&Effect::StartCollapseTimer));
+}
+
+#[test]
+fn the_stash_hotkey_toggles() {
+    let state = after(&[StashHotkey]);
+    assert_eq!(state.visible(), Visible::Stashed);
+    assert_eq!(run(state, &[StashHotkey]).0.visible(), Visible::Compact);
+    let state = run(expanded(), &[StashHotkey]).0;
+    assert_eq!(state.visible(), Visible::Stashed);
+}
+
+#[test]
+fn the_top_edge_brings_a_stashed_island_back_as_peek() {
+    let state = after(&[StashHotkey, EdgeReveal]);
+    assert_eq!(state.visible(), Visible::Peek);
+    assert_eq!(run(state, &[PointerLeave]).0.visible(), Visible::Compact);
+}
+
+#[test]
+fn fullscreen_hides_and_the_edge_reveals_until_the_pointer_leaves() {
+    let state = run(expanded(), &[Fullscreen(true)]).0;
+    assert_eq!(state.visible(), Visible::Hidden);
+    let state = run(state, &[PointerLeave, EdgeReveal]).0;
+    assert_eq!(state.visible(), Visible::Peek);
+    let state = run(state, &[PointerEnter]).0;
+    assert_eq!(run(state, &[PointerLeave]).0.visible(), Visible::Hidden);
+    // Expanding from the reveal, then collapsing, hides again.
+    let state = run(state, &[HoverElapsed]).0;
+    assert_eq!(state.visible(), Visible::Expanded(0));
+    assert_eq!(run(state, &[Escape]).0.visible(), Visible::Hidden);
+    assert_eq!(
+        run(state, &[Fullscreen(false)]).0.visible(),
+        Visible::Expanded(0)
+    );
+}
+
+#[test]
+fn edge_reveal_can_be_turned_off() {
+    let config = Config::parse("behavior: { edge_reveal: false }").unwrap();
+    let state = after(&[StashHotkey]);
+    assert_eq!(
+        step(state, EdgeReveal, &config).0.visible(),
+        Visible::Stashed
+    );
+}
+
+#[test]
+fn springs_follow_the_motion_map() {
+    let springs = tokens::get().motion.spring.clone();
+    use Visible::*;
+    assert_eq!(spring_for(Compact, Peek), springs.pop);
+    assert_eq!(spring_for(Peek, Expanded(0)), springs.expand);
+    assert_eq!(spring_for(Expanded(0), Compact), springs.collapse);
+    assert_eq!(spring_for(Compact, Activity(Kind::Volume)), springs.pop);
+    assert_eq!(spring_for(Compact, Activity(Kind::PowerLow)), springs.morph);
+    assert_eq!(spring_for(Compact, Stashed), springs.morph);
+}
