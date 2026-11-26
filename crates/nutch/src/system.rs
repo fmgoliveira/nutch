@@ -4,6 +4,9 @@
 use nutch_core::tokens::Rgb;
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE};
+use windows::Win32::Globalization::{
+    GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_RETURN_NUMBER,
+};
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Device4};
 use windows::Win32::System::Power::{
     HPOWERNOTIFY, RegisterPowerSettingNotification, UnregisterPowerSettingNotification,
@@ -47,6 +50,24 @@ pub fn accent() -> Option<Rgb> {
         .inspect_err(|err| log::warn!("no accent color: {err}"))
         .ok()?;
     Some(Rgb(u32::from_be_bytes([0, color.R, color.G, color.B])))
+}
+
+/// The day the locale starts its week on, 0 for Monday. Monday if unreadable.
+pub fn first_weekday() -> u32 {
+    let mut value = [0u16; 2];
+    // SAFETY: `LOCALE_RETURN_NUMBER` writes a DWORD, which two UTF-16 units
+    // hold; a null name is the user's locale.
+    let written = unsafe {
+        GetLocaleInfoEx(
+            PCWSTR::null(),
+            LOCALE_IFIRSTDAYOFWEEK | LOCALE_RETURN_NUMBER,
+            Some(&mut value),
+        )
+    };
+    if written == 0 {
+        return 0;
+    }
+    u32::from(value[0]) | u32::from(value[1]) << 16
 }
 
 /// Opens an address such as `ms-settings:network` with the shell.

@@ -123,6 +123,13 @@ impl Pager {
             })
     }
 
+    /// Tells the pages that nobody sees them.
+    pub fn rest(&mut self) {
+        for slot in &mut self.slots {
+            slot.page.rest();
+        }
+    }
+
     pub fn update(&mut self, ctx: &Ctx) -> Result<()> {
         for slot in &mut self.slots {
             slot.page.update(ctx)?;
