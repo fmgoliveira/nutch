@@ -17,6 +17,7 @@ mod island_window;
 mod logger;
 mod monitors;
 mod paint;
+mod providers;
 mod session;
 mod system;
 mod ui;
