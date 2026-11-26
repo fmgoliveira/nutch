@@ -12,7 +12,7 @@ use nutch_core::action::Action;
 use nutch_core::activity::{Kind, Payload, Scheduler};
 use nutch_core::bluetooth::{self, Bluetooth};
 use nutch_core::clock::{self, Tick};
-use nutch_core::config::{Config, Shape, file};
+use nutch_core::config::{Config, Shape, View, file};
 use nutch_core::fullscreen;
 use nutch_core::geometry::scale_for_dpi;
 use nutch_core::hit::{Button, PointerEvent};
@@ -20,7 +20,7 @@ use nutch_core::island::{Direction, Effect, Event};
 use nutch_core::media::Media;
 use nutch_core::msg::Msg;
 use nutch_core::power::{self, Battery};
-use nutch_core::provider::Host;
+use nutch_core::provider::{Demand, Host};
 #[cfg(debug_assertions)]
 use nutch_core::shape::Target;
 use nutch_core::shape::Variant;
@@ -489,8 +489,27 @@ impl App {
         }
     }
 
+    /// Tells the polled providers whether anything on screen needs them.
+    fn update_demand(&mut self) {
+        let wanted = |wanted: bool| {
+            if wanted {
+                Demand::Visible
+            } else {
+                Demand::None
+            }
+        };
+        let system = self.islands.iter().any(|w| w.showing(View::System));
+        let ring = self
+            .islands
+            .iter()
+            .any(|w| w.shows_widget(&self.config, "cpu") || w.shows_widget(&self.config, "ram"));
+        self.providers.set_demand("stats", wanted(system || ring));
+    }
+
     /// Esc and outside clicks are watched only while an island is expanded.
+    /// What the islands show also decides what is polled.
     fn watch_expanded(&mut self) {
+        self.update_demand();
         let wanted = self.islands.iter().any(IslandWindow::expanded);
         if wanted && self.expanded_input.is_none() {
             self.expanded_input = Some(ExpandedInput::new(self.controller.hwnd()));
@@ -641,6 +660,17 @@ impl App {
                     );
                 }
             }
+            Msg::Cpu(percent) => {
+                let length = self.config.widgets.stats.history as usize;
+                self.store.stats.cpu.push(percent, length);
+                self.refresh();
+            }
+            Msg::Memory(memory) => {
+                let length = self.config.widgets.stats.history as usize;
+                self.store.stats.memory = Some(memory);
+                self.store.stats.ram.push(memory.percent(), length);
+                self.refresh();
+            }
             Msg::Debug(text) => log::debug!("{text}"),
         }
     }
@@ -763,6 +793,7 @@ impl App {
         if let Some(tx) = &self.bus {
             let scale = max_scale();
             self.commands = providers::restart(&mut self.providers, tx, &self.config, scale);
+            self.update_demand();
         }
         self.look = Look {
             variant: variant(self.config.appearance.shape),
@@ -1176,6 +1207,7 @@ pub fn run(config: Config) -> Result<()> {
     let _watcher = watch_config(&app.config, tx.clone());
     app.commands = providers::restart(&mut app.providers, &tx, &app.config, max_scale());
     app.bus = Some(tx);
+    app.update_demand();
     APP.with_borrow_mut(|slot| *slot = Some(app));
 
     // Reports the current battery saver state right away, then every change.

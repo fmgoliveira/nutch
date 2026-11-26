@@ -7,6 +7,7 @@ use crate::config::{Config, ConfigError};
 use crate::media::Media;
 use crate::network::Network;
 use crate::power::Battery;
+use crate::stats::Memory;
 use crate::store::{Audio, WorkspaceMonitor};
 
 #[derive(Clone, Debug)]
@@ -27,6 +28,9 @@ pub enum Msg {
     Battery(Option<Battery>),
     Network(Network),
     Bluetooth(Bluetooth),
+    /// CPU use in percent.
+    Cpu(f32),
+    Memory(Memory),
     /// From the fake provider of debug builds.
     Debug(String),
 }

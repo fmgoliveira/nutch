@@ -13,6 +13,8 @@
 
 Each monitor takes the profile named for its device (`\.\DISPLAY2`), else `primary` if it is the primary monitor, else `*`. Names that no widget or view answers to are ignored. Saving the file re-lays every island.
 
+Compact widget names: `workspaces`, `media`, `active_window`, `clock`, `wifi`, `bluetooth`, `language`, `battery`, and the optional stat rings `cpu` and `ram` (the widget's icon and a ring). CPU and memory are sampled only while the System view is open or a ring is on screen, every `widgets.stats.cpu_interval` and `ram_interval`; sparklines keep the last `widgets.stats.history` samples.
+
 ## App rules
 
 While a listed executable is in front: `hide` hides the island on that monitor; `normal` keeps it even when the app is fullscreen; `strip` behaves like `normal` until the strip look exists (T42).

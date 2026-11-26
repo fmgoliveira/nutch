@@ -17,6 +17,7 @@ pub mod network;
 pub mod power;
 pub mod provider;
 pub mod shape;
+pub mod stats;
 pub mod store;
 pub mod surface;
 pub mod text;

@@ -6,7 +6,7 @@ use nutch_core::config::{Config, View};
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Host, Provider, ProviderConfig};
 use nutch_core::tokens;
-use nutch_providers::{audio, bluetooth, brightness, glazewm, media, network, power};
+use nutch_providers::{audio, bluetooth, brightness, glazewm, media, network, power, stats};
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
 const ART_EXPANDED: f32 = 84.0;
@@ -21,6 +21,13 @@ pub fn used(config: &Config, widget: &str) -> bool {
     })
 }
 
+fn has_view(config: &Config, view: View) -> bool {
+    config
+        .profiles
+        .values()
+        .any(|profile| profile.views.contains(&view))
+}
+
 /// How to ask providers to do things. `None` while one is not running.
 #[derive(Default)]
 pub struct Commands {
@@ -31,6 +38,19 @@ pub struct Commands {
     pub audio: Option<audio::Commands>,
     #[allow(dead_code)]
     pub brightness: Option<brightness::Commands>,
+}
+
+/// Starts a polled provider, which waits until the screen asks for it.
+fn start_idle(
+    host: &mut Host,
+    provider: Box<dyn Provider>,
+    tx: &Sender<Msg>,
+    cfg: &ProviderConfig,
+) {
+    let id = provider.id();
+    if let Err(err) = host.start(provider, tx.clone(), cfg) {
+        log::warn!("provider {id}: {err}");
+    }
 }
 
 fn start(host: &mut Host, provider: Box<dyn Provider>, tx: &Sender<Msg>, cfg: &ProviderConfig) {
@@ -54,10 +74,7 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         commands.glazewm = Some(handle);
     }
     // The Home view shows what plays even when no slot has the chip.
-    let home = config
-        .profiles
-        .values()
-        .any(|profile| profile.views.contains(&View::Home));
+    let home = has_view(config, View::Home);
     if used(config, "media") || home {
         let tokens = tokens::get();
         let side = |dip: f32| (dip * scale).round() as u32;
@@ -65,6 +82,10 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         let (provider, handle) = media::MediaProvider::new((side(small), side(large)));
         start(host, Box::new(provider), tx, config);
         commands.media = Some(handle);
+    }
+    if has_view(config, View::System) || used(config, "cpu") || used(config, "ram") {
+        let provider = stats::StatsProvider::default();
+        start_idle(host, Box::new(provider), tx, config);
     }
     let activities = &config.activities;
     if activities.audio_volume.enabled.unwrap_or(true)
