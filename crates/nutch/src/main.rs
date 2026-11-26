@@ -11,6 +11,7 @@ mod debug_pipe;
 #[cfg(debug_assertions)]
 mod debug_provider;
 mod foreground;
+mod gestures;
 mod hotkeys;
 mod icon;
 mod input;
