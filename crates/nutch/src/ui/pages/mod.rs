@@ -1,6 +1,8 @@
 //! The expanded views. Each is one page of the pager.
 
 mod home;
+mod system;
+mod tile;
 
 use nutch_core::action::Action;
 use nutch_core::config::View;
@@ -91,6 +93,7 @@ impl Page for Placeholder {
 pub fn create(ctx: &Ctx, view: View) -> Result<Box<dyn Page>> {
     Ok(match view {
         View::Home => Box::new(home::Home::new(ctx)?),
+        View::System => Box::new(system::System::new(ctx)?),
         _ => Box::new(Placeholder::new(ctx, view)?),
     })
 }
