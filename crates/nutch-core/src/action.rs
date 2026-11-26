@@ -9,6 +9,7 @@ pub enum Action {
     /// A GlazeWM command.
     Workspace(String),
     Media(Command),
+    ToggleBluetooth,
     /// Open a `ms-settings:` or other shell address.
     Open(String),
 }

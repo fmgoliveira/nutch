@@ -2,6 +2,7 @@
 //! [`nutch_core::msg::Msg`] values.
 
 pub mod audio;
+pub mod bluetooth;
 pub mod brightness;
 pub mod glazewm;
 mod image;
