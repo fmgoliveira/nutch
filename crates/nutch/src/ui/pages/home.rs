@@ -6,14 +6,14 @@ use std::sync::Arc;
 use nutch_core::action::Action;
 use nutch_core::config::View;
 use nutch_core::hit::Button;
-use nutch_core::media::{Command, Media};
+use nutch_core::media::{Command, Media, Repeat};
 use nutch_core::text::TypeToken;
 use nutch_render::draw::Panel;
 use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::{Interface, Result};
 
 use super::{Page, Placeholder};
-use crate::ui::parts::{Bar, art, glyph};
+use crate::ui::parts::{Bar, art, glyph, media_color};
 use crate::ui::{Ctx, container, place};
 
 /// `docs/DESIGN.md#expanded-views`: the columns are 1.4fr and 1fr.
@@ -28,6 +28,9 @@ const PREVIOUS: char = '\u{E892}';
 const PLAY: char = '\u{E768}';
 const PAUSE: char = '\u{E769}';
 const NEXT: char = '\u{E893}';
+const SHUFFLE: char = '\u{E8B1}';
+const REPEAT_ALL: char = '\u{E8EE}';
+const REPEAT_ONE: char = '\u{E8ED}';
 
 pub struct Home {
     root: ContainerVisual,
@@ -36,6 +39,9 @@ pub struct Home {
     shown: Option<Arc<Media>>,
     /// Where each control is, as (left, top, side) on the page.
     controls: Vec<(f32, f32, f32, Command)>,
+    /// The progress bar as (left, middle, width) on the page, and the length of
+    /// what plays, when its position can be set.
+    seek: Option<(f32, f32, f32, u64)>,
 }
 
 impl Home {
@@ -52,6 +58,7 @@ impl Home {
             empty,
             shown: None,
             controls: Vec::new(),
+            seek: None,
         })
     }
 
@@ -118,6 +125,10 @@ impl Home {
         place(artist.visual(), x, y)?;
         y += small + space;
         place(&bar.root, x, y)?;
+        self.seek = (media.can_seek && media.duration_ms > 0).then(|| {
+            let middle = top + y + ctx.px(PROGRESS) / 2.0;
+            (left + x, middle, column, media.duration_ms)
+        });
         y += ctx.px(PROGRESS) + space;
         self.tile.Children()?.InsertAtTop(title.visual())?;
         self.tile.Children()?.InsertAtTop(artist.visual())?;
@@ -136,14 +147,34 @@ impl Home {
 
         self.controls.clear();
         let middle = if media.playing { PAUSE } else { PLAY };
-        let buttons = [
-            (PREVIOUS, Command::Previous),
-            (middle, Command::PlayPause),
-            (NEXT, Command::Next),
-        ];
-        for (index, (picture, command)) in buttons.into_iter().enumerate() {
+        // Shuffle and repeat take the accent while on, and are left out where
+        // the player has neither.
+        let state = |on: bool| {
+            if on {
+                (media_color(ctx, media), 1.0)
+            } else {
+                ctx.secondary()
+            }
+        };
+        let mut buttons = Vec::with_capacity(5);
+        if let Some(on) = media.shuffle {
+            buttons.push((SHUFFLE, Command::Shuffle(!on), state(on)));
+        }
+        buttons.push((PREVIOUS, Command::Previous, ctx.primary()));
+        buttons.push((middle, Command::PlayPause, ctx.primary()));
+        buttons.push((NEXT, Command::Next, ctx.primary()));
+        if let Some(repeat) = media.repeat {
+            let picture = if repeat == Repeat::Track {
+                REPEAT_ONE
+            } else {
+                REPEAT_ALL
+            };
+            let color = state(repeat != Repeat::Off);
+            buttons.push((picture, Command::Repeat(repeat.next()), color));
+        }
+        for (index, (picture, command, color)) in buttons.into_iter().enumerate() {
             let bx = x + index as f32 * (icon + ctx.px(CONTROL_GAP));
-            let visual = glyph(ctx, picture, TypeToken::IconMediaControls, ctx.primary())?;
+            let visual = glyph(ctx, picture, TypeToken::IconMediaControls, color)?;
             place(visual.visual(), bx, y)?;
             self.tile.Children()?.InsertAtTop(visual.visual())?;
             self.controls.push((left + bx, top + y, icon, command));
@@ -171,6 +202,7 @@ impl Page for Home {
             None => {
                 self.tile.Children()?.RemoveAll()?;
                 self.controls.clear();
+                self.seek = None;
             }
         }
         self.empty.root.SetIsVisible(media.is_none())?;
@@ -191,6 +223,14 @@ impl Page for Home {
         }
         // Targets are at least `size.hit_min` square.
         let hit = ctx.px(ctx.tokens.size.hit_min);
+        if let Some((left, middle, width, duration)) = self.seek
+            && x >= left
+            && x <= left + width
+            && (y - middle).abs() <= hit / 3.0
+        {
+            let position = (f64::from((x - left) / width) * duration as f64) as u64;
+            return Some(Action::Media(Command::Seek(position)));
+        }
         self.controls
             .iter()
             .find(|&&(left, top, side, _)| {
