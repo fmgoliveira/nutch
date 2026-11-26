@@ -66,6 +66,24 @@ pub fn ease<T: Interface>(
     object.StartAnimation(&HSTRING::from(property), &animation)
 }
 
+/// Animates a scalar property from `from` to `to` along a cubic bezier.
+pub fn curve<T: Interface>(
+    object: &T,
+    property: &str,
+    from: f32,
+    to: f32,
+    easing: [f32; 4],
+    duration_ms: u64,
+) -> Result<()> {
+    let object: CompositionObject = object.cast()?;
+    let compositor = object.Compositor()?;
+    let animation = compositor.CreateScalarKeyFrameAnimation()?;
+    animation.InsertKeyFrame(0.0, from)?;
+    animation.InsertKeyFrameWithEasingFunction(1.0, to, &bezier(&compositor, easing)?)?;
+    animation.SetDuration(span(duration_ms.max(1)))?;
+    object.StartAnimation(&HSTRING::from(property), &animation)
+}
+
 /// Springs a scalar property to `to`.
 pub fn spring<T: Interface>(object: &T, property: &str, to: f32, spec: Spring) -> Result<()> {
     let object: CompositionObject = object.cast()?;
