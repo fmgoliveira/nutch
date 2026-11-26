@@ -37,6 +37,8 @@ pub enum Msg {
     Traffic(u64, u64),
     Disks(Vec<crate::stats::Volume>),
     Weather(crate::weather::Weather),
+    /// `None` without Claude Code's credentials.
+    Claude(Option<crate::claude::Usage>),
     /// From the fake provider of debug builds.
     Debug(String),
 }

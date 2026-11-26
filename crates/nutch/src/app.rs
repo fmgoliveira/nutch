@@ -59,6 +59,8 @@ use crate::ui::Shared;
 use crate::window::{self, REBUILD_TIMER, Window, session_event};
 use crate::winevents::{self, WinEvents};
 
+/// The icon of Claude: the font has no logo, so its robot stands in.
+const CLAUDE: char = '\u{E99A}';
 /// The icon of a layout switch.
 const KEYBOARD: char = '\u{E765}';
 /// `WM_MOUSELEAVE`, which lives in a feature module of its own.
@@ -249,6 +251,11 @@ impl App {
                 }
             }
             Action::Open(address) => system::open(&address),
+            Action::RefreshClaude => {
+                if let Some(claude) = &self.commands.claude {
+                    claude.refresh();
+                }
+            }
             Action::Settings(page) => open_settings(Some(page)),
         }
     }
@@ -694,8 +701,48 @@ impl App {
                 self.store.weather = Some(weather);
                 self.refresh();
             }
+            Msg::Claude(usage) => self.on_claude(usage),
             Msg::Debug(text) => log::debug!("{text}"),
         }
+    }
+
+    /// Announces the limits that went past a level since the last figures.
+    fn on_claude(&mut self, usage: Option<nutch_core::claude::Usage>) {
+        let before = std::mem::replace(&mut self.store.claude, usage.clone());
+        if before == usage {
+            return;
+        }
+        self.refresh();
+        let (Some(before), Some(now)) = (
+            before.and_then(|usage| usage.record),
+            usage.and_then(|usage| usage.record),
+        ) else {
+            return;
+        };
+        let at = nutch_core::claude::thresholds(&self.config);
+        let crossed = nutch_core::claude::crossed(&before, &now, at);
+        let Some(highest) = crossed.iter().map(|&(.., level)| level).max() else {
+            return;
+        };
+        let state = &tokens::get().color.state;
+        let color = if Some(&highest) == at.iter().max() {
+            state.crit
+        } else {
+            state.warn
+        };
+        let text = crossed
+            .iter()
+            .map(|(name, percent, _)| format!("{name} {percent:.0}%"))
+            .collect::<Vec<_>>()
+            .join(" \u{b7} ");
+        self.activity(
+            Kind::ClaudeThreshold,
+            Payload::Status {
+                icon: CLAUDE,
+                text,
+                color: Some(color),
+            },
+        );
     }
 
     /// A new track, play or pause announces itself, once something was

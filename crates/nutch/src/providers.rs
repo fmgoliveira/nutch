@@ -7,8 +7,8 @@ use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Host, Provider, ProviderConfig};
 use nutch_core::tokens;
 use nutch_providers::{
-    audio, bluetooth, brightness, disk, glazewm, gpu, media, network, power, stats, traffic,
-    weather,
+    audio, bluetooth, brightness, claude, disk, glazewm, gpu, media, network, power, stats,
+    traffic, weather,
 };
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
@@ -37,6 +37,7 @@ pub struct Commands {
     pub glazewm: Option<glazewm::Commands>,
     pub media: Option<media::Commands>,
     pub bluetooth: Option<bluetooth::Commands>,
+    pub claude: Option<claude::Commands>,
     #[allow(dead_code)] // The Controls view uses these.
     pub audio: Option<audio::Commands>,
     #[allow(dead_code)]
@@ -90,6 +91,12 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
     if home {
         let provider = weather::WeatherProvider::default();
         start(host, Box::new(provider), tx, config);
+    }
+    // The ring, the System view's tile and the threshold popup.
+    if used(config, "claude") || has_view(config, View::System) {
+        let (provider, handle) = claude::ClaudeProvider::new();
+        start(host, Box::new(provider), tx, config);
+        commands.claude = Some(handle);
     }
     if has_view(config, View::System) || used(config, "cpu") || used(config, "ram") {
         let provider = stats::StatsProvider::default();
