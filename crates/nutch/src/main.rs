@@ -2,6 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+#[cfg(debug_assertions)]
+mod debug_keys;
 mod logger;
 mod monitors;
 mod window;

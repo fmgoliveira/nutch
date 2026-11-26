@@ -1,0 +1,38 @@
+//! Debug builds only: global hotkeys that morph the islands.
+//! F1 compact, F2 activity, F3 expanded, F4 notch/pill.
+
+use nutch_core::shape::Target;
+use nutch_core::tokens::motion::{self, Spring};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    MOD_NOREPEAT, RegisterHotKey, VIRTUAL_KEY, VK_F1, VK_F2, VK_F3, VK_F4,
+};
+
+pub enum Key {
+    Size(Target, Spring),
+    ToggleShape,
+}
+
+const KEYS: [VIRTUAL_KEY; 4] = [VK_F1, VK_F2, VK_F3, VK_F4];
+
+/// Registers the hotkeys on `window`; the hotkey id is the key's position.
+pub fn register(window: HWND) {
+    for (id, key) in KEYS.iter().enumerate() {
+        // SAFETY: registers a hotkey for our own window.
+        let result =
+            unsafe { RegisterHotKey(Some(window), id as i32, MOD_NOREPEAT, u32::from(key.0)) };
+        if let Err(err) = result {
+            log::warn!("debug hotkey F{} unavailable: {err}", id + 1);
+        }
+    }
+}
+
+pub fn from_id(id: usize) -> Option<Key> {
+    Some(match id {
+        0 => Key::Size(Target::COMPACT, motion::COLLAPSE),
+        1 => Key::Size(Target::new(400.0, 44.0), motion::MORPH),
+        2 => Key::Size(Target::new(640.0, 250.0), motion::EXPAND),
+        3 => Key::ToggleShape,
+        _ => return None,
+    })
+}
