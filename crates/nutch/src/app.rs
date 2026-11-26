@@ -244,6 +244,7 @@ impl App {
     #[cfg(debug_assertions)]
     fn apply_debug_key(&mut self, key: crate::debug_keys::Key) {
         use crate::debug_keys::Key;
+        log::debug!("debug morph");
         let spring = match key {
             Key::Size(target, spring) => {
                 self.look.target = target;
@@ -295,6 +296,8 @@ pub fn run() -> Result<()> {
 
     #[cfg(debug_assertions)]
     crate::debug_keys::register(app.controller.hwnd());
+    #[cfg(debug_assertions)]
+    crate::debug_pipe::serve(app.controller.hwnd());
 
     #[cfg(any(debug_assertions, feature = "demo"))]
     crate::demo::schedule_tick(app.controller.hwnd());
