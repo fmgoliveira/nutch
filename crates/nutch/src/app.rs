@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::Instant;
@@ -11,7 +12,7 @@ use nutch_core::action::Action;
 use nutch_core::activity::{Kind, Payload, Scheduler};
 use nutch_core::bluetooth::{self, Bluetooth};
 use nutch_core::clock::{self, Tick};
-use nutch_core::config::{Config, Shape};
+use nutch_core::config::{Config, Shape, file};
 use nutch_core::fullscreen;
 use nutch_core::geometry::scale_for_dpi;
 use nutch_core::hit::{Button, PointerEvent};
@@ -31,8 +32,8 @@ use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetCursorPos, GetMessageW, KillTimer, MSG, SetTimer, TranslateMessage,
-    WM_HOTKEY, WM_MOUSEMOVE, WM_TIMER,
+    DispatchMessageW, GetCursorPos, GetMessageW, KillTimer, MSG, PostQuitMessage, SetTimer,
+    TranslateMessage, WM_HOTKEY, WM_MOUSEMOVE, WM_TIMER,
 };
 use windows::core::Result;
 
@@ -42,10 +43,12 @@ use crate::hotkeys::{self, ExpandedInput};
 use crate::hud;
 use crate::island_window::{COLLAPSE_TIMER, HOVER_TIMER, IslandWindow, Look, TIMER_SPAN};
 use crate::language;
+use crate::logger;
 use crate::monitors;
 use crate::paint::Paint;
 use crate::providers::{self, Commands};
 use crate::system;
+use crate::tray::{self, Menu};
 use crate::ui::Shared;
 use crate::window::{self, REBUILD_TIMER, Window, session_event};
 use crate::winevents::{self, WinEvents};
@@ -82,6 +85,11 @@ struct App {
     started: Instant,
     store: Store,
     accent: Rgb,
+    /// Hidden by the tray menu's Pause.
+    hidden: bool,
+    tray: Option<tray::Icon>,
+    /// A menu to show once the application is no longer borrowed.
+    menu: Option<Menu>,
     /// The window the layout was last read from.
     language_window: HWND,
     /// One icon per executable path, for the active window.
@@ -122,6 +130,10 @@ impl App {
         }
         self.islands.clear();
         self.paint = None;
+        if self.hidden {
+            self.watch_expanded();
+            return;
+        }
         self.paint = Paint::new(&self.compositor, &self.controller)
             .inspect_err(|err| log::warn!("no drawing device, using solid: {err}"))
             .ok();
@@ -471,6 +483,39 @@ impl App {
         }
     }
 
+    fn command(&mut self, command: tray::Command) {
+        use tray::Command;
+        match command {
+            Command::Settings => open_settings(),
+            Command::TogglePause => {
+                self.hidden = !self.hidden;
+                self.rebuild();
+            }
+            Command::Reload => self.reload(),
+            Command::OpenConfigFolder => {
+                if let Some(folder) = file::path().and_then(|p| p.parent().map(PathBuf::from)) {
+                    system::open(&folder.to_string_lossy());
+                }
+            }
+            Command::OpenLogs => {
+                if let Some(folder) = logger::folder() {
+                    system::open(&folder.to_string_lossy());
+                }
+            }
+            // SAFETY: ends this thread's message loop.
+            Command::Quit => unsafe { PostQuitMessage(0) },
+        }
+    }
+
+    /// Reads the file again, also when it has not changed.
+    fn reload(&mut self) {
+        let Some(path) = file::path() else { return };
+        match file::load(&path) {
+            Ok(config) => self.apply_config(Arc::new(config)),
+            Err(err) => self.on_msg(Msg::ConfigError(err)),
+        }
+    }
+
     fn register_hotkeys(&self) {
         let window = self.controller.hwnd();
         hotkeys::register(window, hotkeys::OPEN, &self.config.behavior.open_hotkey);
@@ -814,6 +859,10 @@ impl App {
                 match action {
                     Some(action) => return self.act(action),
                     None if button == Button::Left => Event::Click,
+                    None if button == Button::Right => {
+                        self.menu = Some(Menu::Island);
+                        return;
+                    }
                     None => return,
                 }
             }
@@ -874,6 +923,22 @@ impl App {
                 }
                 window::WM_APP_MOUSE_DOWN => {
                     self.mouse_down(message.wParam.0 as i32, message.lParam.0 as i32);
+                    return true;
+                }
+                window::WM_APP_TRAY_MENU => {
+                    self.menu = Some(Menu::Tray {
+                        paused: self.hidden,
+                    });
+                    return true;
+                }
+                window::WM_APP_SECOND_LAUNCH => {
+                    open_settings();
+                    return true;
+                }
+                window::WM_APP_TASKBAR => {
+                    if let Some(tray) = &self.tray {
+                        tray.add();
+                    }
                     return true;
                 }
                 window::WM_APP_LANGUAGE => {
@@ -998,6 +1063,9 @@ pub fn run(config: Config) -> Result<()> {
         views: HashMap::new(),
         icons: HashMap::new(),
         language_window: HWND::default(),
+        hidden: false,
+        tray: None,
+        menu: None,
         scheduler: Scheduler::default(),
         expanded_input: None,
         win_events: None,
@@ -1014,6 +1082,7 @@ pub fn run(config: Config) -> Result<()> {
     app.register_hotkeys();
     app.win_events = Some(WinEvents::new(controller_hwnd));
     app.watch_drags();
+    app.tray = Some(tray::Icon::new(controller_hwnd));
     window::watch_shell(controller_hwnd);
 
     let tx = crate::bus::start(deliver)?;
@@ -1050,7 +1119,15 @@ fn message_loop() -> Result<()> {
             -1 => return Err(windows::core::Error::from_thread()),
             _ => {}
         }
-        if with_app(|app| app.window_message(&message)) != Some(true) {
+        let consumed = with_app(|app| app.window_message(&message)) == Some(true);
+        // Shown here: a menu runs a message loop of its own.
+        let menu = with_app(|app| app.menu.take().map(|menu| (app.controller.hwnd(), menu)));
+        if let Some((window, menu)) = menu.flatten()
+            && let Some(command) = tray::show(window, menu)
+        {
+            with_app(|app| app.command(command));
+        }
+        if !consumed {
             // The application is not borrowed here: dispatching may run queued
             // dispatcher work, which borrows it.
             // SAFETY: dispatches the message just retrieved.
@@ -1063,11 +1140,24 @@ fn message_loop() -> Result<()> {
     }
 }
 
+/// Starts the settings app next to this executable, on the same config.
+fn open_settings() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let mut command = std::process::Command::new(exe.with_file_name("nutch-settings.exe"));
+    if let Some(path) = file::path() {
+        command.arg("--config").arg(path);
+    }
+    if let Err(err) = command.spawn() {
+        log::warn!("cannot start the settings app: {err}");
+    }
+}
+
 fn watch_config(
     config: &Arc<Config>,
     tx: Sender<Msg>,
 ) -> Option<nutch_core::config::file::Watcher> {
-    use nutch_core::config::file;
     let path = file::path()?;
     file::Watcher::new(path, (**config).clone(), move |report| {
         let msg = match report {
