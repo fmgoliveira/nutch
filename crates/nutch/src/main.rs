@@ -17,6 +17,7 @@ mod hud;
 mod icon;
 mod input;
 mod island_window;
+mod language;
 mod logger;
 mod monitors;
 mod paint;
