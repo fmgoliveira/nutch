@@ -56,7 +56,7 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
         "bluetooth" => Some(boxed(glyph::Glyph::new(ctx, glyph::Kind::Bluetooth))),
         "wifi" => Some(boxed(glyph::Glyph::new(ctx, glyph::Kind::Wifi))),
         "battery" => Some(boxed(battery::BatteryItem::new(ctx))),
-        "media" => Some(boxed(media::Chip::new(ctx))),
+        "media" => Some(boxed(media::Bars::new(ctx))),
         "active_window" => Some(boxed(active_window::Window::new(ctx))),
         "clock" => Some(boxed(clock::Clock::new(ctx))),
         "workspaces" => Some(boxed(workspaces::Workspaces::new(ctx))),

@@ -44,7 +44,8 @@ Laid out like Windows 11 Settings: a page list with icons on the left, then a ti
 
 - Slots are configured per monitor profile (`docs/CONFIG.md`). Empty slots take 0 width; island width = padding + slots + gaps, clamped to min/max, animated with `spring.morph`.
 - Center slot is centered on the island, not between neighbors.
-- While media is playing and `media.compact` is `left` (default), the media chip (art 24 px r7 + equalizer bars) replaces the left slot; workspace dots return when playback stops.
+- While media is playing, equalizer bars join the left slot after the workspace dots, which always stay.
+- While media is playing and `appearance.media_tint` is on, the glass takes the album color at `color.media_tint_opacity`, as do the bars.
 
 ## Expanded views
 
@@ -73,7 +74,7 @@ View order, visibility and contents are config (`views:`).
 | Sparkline | 60 samples, 1.5 px stroke `ink.primary`, optional 12% area fill, last point dot 3 px. Redrawn only on new sample. |
 | Slider | Track 6 px `track`, fill `ink.primary`, thumb 14 px appears on hover. Wheel over slider adjusts by 2. |
 | Toggle tile | 18 px icon centered. On: background accent at `accent_tile_opacity`, icon `ink.primary`. Off: `tile`, icon `ink.secondary`. |
-| Media chip (compact) | Art 24 px r7, title (max 20 chars, marquee when longer), 4 equalizer bars 3 px wide animating only while playing (Composition keyframes, not timers). |
+| Media bars (compact) | 4 equalizer bars 3 px wide animating only while playing (Composition keyframes, not timers). No art or title. |
 | Activity layouts | Lock key: a closed or open lock with CAPS, NUM or INS followed by on or off, bright when on and dim when off. Media also shows on play and pause. HUD: icon + bar + value. Media: art + title + eq. Notification: app icon 34 px r10 + title + one-line body. BT: device icon + name + battery ring. |
 | Carousel indicator | Dots `indicator.dot`, gap `indicator.gap`, active `dot_active_width`; width animates with `spring.page`; old dot shrinks while new one grows. Only in Expanded. |
 

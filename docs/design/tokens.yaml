@@ -22,6 +22,7 @@ color:
     secondary: { color: "#F4F6FA", opacity: 0.62 }
   accent: system             # Windows accent (UISettings.GetColorValue(Accent)); a hex overrides
   accent_tile_opacity: 0.30  # toggle "on" background
+  media_tint_opacity: 0.22   # album color over the glass while something plays
   state:
     good: "#7FC8A0"          # below thresholds.medium
     warn: "#E6C07B"          # thresholds.medium .. thresholds.high
