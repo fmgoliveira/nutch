@@ -34,6 +34,8 @@ pub fn to_pause<'a>(before: &'a [String], now: &[String]) -> &'a [String] {
 /// The session Windows considers current.
 #[derive(Clone, Debug)]
 pub struct Media {
+    /// The application user model id of the player; may be empty.
+    pub app: String,
     pub title: String,
     pub artist: String,
     pub playing: bool,
@@ -85,6 +87,7 @@ impl PartialEq for Media {
             && self.shuffle == other.shuffle
             && self.repeat == other.repeat
             && self.can_seek == other.can_seek
+            && self.app == other.app
             && self.art_small == other.art_small
     }
 }
@@ -214,6 +217,7 @@ mod tests {
     #[test]
     fn the_position_does_not_move_while_paused() {
         let media = Media {
+            app: String::new(),
             title: "a".into(),
             artist: "b".into(),
             playing: false,

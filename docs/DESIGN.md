@@ -61,7 +61,7 @@ One view visible at a time, horizontal pages, mouse wheel to move, **no tabs**. 
 | Tray | Grid of tray icons 20 px in 36 px cells. |
 | Inbox | Notifications grouped by app (newest first), then updates summary. |
 
-The media tile adds shuffle and repeat where the player has them (accent while on), and a click on the progress bar seeks.
+The media tile adds shuffle and repeat where the player has them (accent while on), and a click on the progress bar seeks. A button at the end of the title's line brings up the app that is playing: its window if it has one, else the shell starts it.
 
 The calendar is a date panel (weekday, day, month and how far it is from today; in the Calendar view also the week and day of the year) beside the six weeks around the month, weekends and the other months quieter, today on the accent. Its arrows slide the months by with `spring.page`, a click on a day shows it in the panel, and one on the month name goes back to today. It also returns to today once the island has closed; the wheel over it still changes view. The week starts on the day the system locale says. Home shows the player while one has something loaded, playing or paused, and the month otherwise. Beside the player the right column is split: the weather on top and a date card (day, weekday, month) below. The date card springs into the large calendar over the whole view, and the calendar's date panel puts it back. A click on the weather springs it down over the date card with the next hours, and another click back. Pages only come and go while the island is closed.
 
