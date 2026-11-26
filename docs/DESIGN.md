@@ -63,7 +63,7 @@ One view visible at a time, horizontal pages, mouse wheel to move, **no tabs**. 
 
 The media tile adds shuffle and repeat where the player has them (accent while on), and a click on the progress bar seeks.
 
-The calendar tile shows the month with today on the accent. Its arrows change the month, and it returns to the current one once the island has closed; the wheel over it still changes view. The week starts on the day the system locale says. Home shows the player while one has something loaded, playing or paused, and the month otherwise. Pages only come and go while the island is closed.
+The calendar is a date panel (weekday, day, month and how far it is from today; in the Calendar view also the week and day of the year) beside the six weeks around the month, weekends and the other months quieter, today on the accent. Its arrows slide the months by with `spring.page`, a click on a day shows it in the panel, and one on the month name goes back to today. It also returns to today once the island has closed; the wheel over it still changes view. The week starts on the day the system locale says. Home shows the player while one has something loaded, playing or paused, and the month otherwise. Pages only come and go while the island is closed.
 
 The weather tile shows the condition, the temperature and "City · high / low". A click cross-fades (the content transition of the motion map) to the next six hours (time, condition, temperature line) without changing the island's height, and it goes back once the island has closed. Clear and cloudy use the icon font; fog, drizzle, rain, snow and thunder are drawn in its line style, as it has no glyphs for them.
 

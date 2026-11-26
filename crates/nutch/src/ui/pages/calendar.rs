@@ -1,79 +1,155 @@
-//! The month: a tile of the Home view while there is no media, and the
-//! Calendar view. Its arrows change the month; the wheel stays page
+//! The month: a tile of the Home view while there is no player, and the
+//! Calendar view. A date panel on the left, the six weeks around the month on
+//! the right. Arrows slide the months by; a click on a day shows it in the
+//! panel, and one on the month's name goes back to today. The wheel stays page
 //! navigation.
 
 use chrono::{Datelike, Local, NaiveDate};
 use nutch_core::action::Action;
-use nutch_core::calendar::{Weekday, grid, headings, month};
+use nutch_core::calendar::{Weekday, cells, distance, headings, month, months_from};
 use nutch_core::hit::Button;
 use nutch_core::text::TypeToken;
+use nutch_core::tokens::Rgb;
+use nutch_render::anim;
 use nutch_render::draw::{Panel, v2};
 use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::{Interface, Result};
 
 use super::Page;
-
 use crate::system::first_weekday;
 use crate::ui::parts::glyph;
 use crate::ui::{Ctx, container, place};
 
 const PREVIOUS: char = '\u{E76B}';
 const NEXT: char = '\u{E76C}';
-/// `docs/DESIGN.md#components`: tile padding.
-const PADDING: f32 = 14.0;
-/// The month and the weekday headings, then six weeks.
+/// The month's name and the weekday headings, then six weeks.
 const ROWS: f32 = 8.0;
 /// The island height of the Calendar view.
 const VIEW_HEIGHT: f32 = 320.0;
+/// The padding of the tile and the width of the date panel, in the Home tile
+/// and in the Calendar view.
+const SMALL: (f32, f32) = (10.0, 100.0);
+const LARGE: (f32, f32) = (14.0, 176.0);
+/// Days of the months around, against the month's own.
+const FAINT: f32 = 0.28;
 
-/// What the tile was last drawn from.
+/// What the parts that never slide were drawn from.
 #[derive(Clone, Copy, PartialEq)]
-struct Shown {
+struct Frame {
     today: NaiveDate,
-    offset: i32,
     first: Weekday,
+    rect: (f32, f32, f32, f32),
+}
+
+/// Where the pieces are, inside the tile.
+#[derive(Clone, Copy, Default)]
+struct Layout {
+    padding: f32,
+    panel: f32,
+    /// The left edge of the grid, and its cells.
+    grid: f32,
+    column: f32,
+    row: f32,
 }
 
 pub struct Calendar {
     pub root: ContainerVisual,
-    /// The day numbers in the larger body style.
+    /// The larger type of the Calendar view.
     large: bool,
     offset: i32,
-    shown: Option<Shown>,
-    /// The arrows' middles on the page.
-    arrows: [(f32, f32); 2],
+    selected: Option<NaiveDate>,
+    frame: Option<Frame>,
+    /// The offset and selection on screen.
+    shown: Option<(i32, Option<NaiveDate>)>,
+    layout: Layout,
+    /// The date panel and the month's name, redrawn on every change.
+    side: ContainerVisual,
+    title: ContainerVisual,
+    /// Clips the sliding months.
+    window: ContainerVisual,
+    days: Option<ContainerVisual>,
+    leaving: Option<ContainerVisual>,
 }
 
 impl Calendar {
     pub fn new(ctx: &Ctx) -> Result<Self> {
+        let empty = || container(ctx.compositor, 0.0, 0.0);
         Ok(Self {
-            root: container(ctx.compositor, 0.0, 0.0)?,
+            root: empty()?,
             large: false,
             offset: 0,
+            selected: None,
+            frame: None,
             shown: None,
-            arrows: [(0.0, 0.0); 2],
+            layout: Layout::default(),
+            side: empty()?,
+            title: empty()?,
+            window: empty()?,
+            days: None,
+            leaving: None,
         })
     }
 
-    /// Back to this month, for the next time the tile is seen.
+    /// Back to today, for the next time the tile is seen.
     pub fn reset(&mut self) {
         self.offset = 0;
+        self.selected = None;
     }
 
-    /// Draws the tile at `(left, top)` on the page if anything changed.
+    /// Draws the tile at `rect`, as (left, top, width, height) on the page, if
+    /// anything changed. Another month slides in.
     pub fn update(&mut self, ctx: &Ctx, rect: (f32, f32, f32, f32)) -> Result<()> {
-        let wanted = Shown {
+        let frame = Frame {
             today: Local::now().date_naive(),
-            offset: self.offset,
             first: first_weekday(),
+            rect,
         };
+        let redrawn = self.frame != Some(frame);
+        if redrawn {
+            self.draw_frame(ctx, frame)?;
+            self.frame = Some(frame);
+            self.shown = None;
+        }
+        let wanted = (self.offset, self.selected);
         if self.shown == Some(wanted) {
             return Ok(());
         }
+        let from = self.shown.map(|(offset, _)| offset);
+        self.draw_panel(ctx, frame)?;
+        self.draw_title(ctx, frame)?;
+        self.draw_days(ctx, frame, from)?;
+        self.shown = Some(wanted);
+        Ok(())
+    }
+
+    fn style(&self) -> TypeToken {
+        if self.large {
+            TypeToken::Body
+        } else {
+            TypeToken::Caption
+        }
+    }
+
+    /// The tile, the arrows and the weekday headings.
+    fn draw_frame(&mut self, ctx: &Ctx, frame: Frame) -> Result<()> {
         let t = &ctx.tokens;
-        let (left, top, width, height) = rect;
+        let (left, top, width, height) = frame.rect;
+        let (padding, panel) = if self.large { LARGE } else { SMALL };
+        let (padding, panel) = (ctx.px(padding), ctx.px(panel));
+        let gap = ctx.px(t.space[1]);
+        let grid = padding + panel + gap;
+        let layout = Layout {
+            padding,
+            panel,
+            grid,
+            column: ((width - grid - padding) / 7.0).floor(),
+            row: ((height - 2.0 * padding) / ROWS).floor(),
+        };
+        self.layout = layout;
         let children = self.root.Children()?;
         children.RemoveAll()?;
+        self.days = None;
+        self.leaving = None;
         self.root.SetSize(v2(width, height))?;
         place(&self.root, left, top)?;
         let radius = ctx.px(t.radius.island_max - t.island.padding);
@@ -86,94 +162,232 @@ impl Calendar {
             t.color.tile.opacity,
         )?;
         children.InsertAtTop(&back.visual)?;
+        let dates = Panel::new(
+            ctx.compositor,
+            panel,
+            height - 2.0 * padding,
+            ctx.px(t.radius.control),
+            t.color.tile.color,
+            t.color.tile.opacity,
+        )?;
+        place(&dates.visual, padding, padding)?;
+        children.InsertAtTop(&dates.visual)?;
 
-        let padding = ctx.px(PADDING);
-        let row = ((height - 2.0 * padding) / ROWS).floor();
-        let column = ((width - 2.0 * padding) / 7.0).floor();
-        // The grid is centered in the tile.
-        let start = ((width - 7.0 * column) / 2.0).floor();
-        let (style, heading) = if self.large {
-            (TypeToken::Body, TypeToken::Title)
-        } else {
-            (TypeToken::Caption, TypeToken::Compact)
-        };
-        // Centers `text` in the cell at `(column, row)`.
-        let cell = |text: &str, color, x: f32, y: f32| -> Result<()> {
-            let label = ctx.label(text, style, color, None)?;
-            let (w, h) = label.size();
-            place(label.visual(), x + (column - w) / 2.0, y + (row - h) / 2.0)?;
-            children.InsertAtTop(label.visual())
-        };
-
-        let shown = month(wanted.today, wanted.offset);
-        let name = shown.format("%B %Y").to_string();
-        let title = ctx.label(&name, heading, ctx.primary(), None)?;
-        let (w, h) = title.size();
-        place(title.visual(), (width - w) / 2.0, padding + (row - h) / 2.0)?;
-        children.InsertAtTop(title.visual())?;
         let side = ctx.px(t.icon.size);
-        for (index, (picture, x)) in [
-            (PREVIOUS, start + (column - side) / 2.0),
-            (NEXT, start + 6.0 * column + (column - side) / 2.0),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let y = padding + (row - side) / 2.0;
+        let y = padding + (layout.row - side) / 2.0;
+        for (picture, column) in [(PREVIOUS, 5.0), (NEXT, 6.0)] {
             let arrow = glyph(ctx, picture, TypeToken::Icon, ctx.secondary())?;
+            let x = grid + column * layout.column + (layout.column - side) / 2.0;
             place(arrow.visual(), x, y)?;
             children.InsertAtTop(arrow.visual())?;
-            self.arrows[index] = (left + x + side / 2.0, top + y + side / 2.0);
+        }
+        for (index, heading) in headings(frame.first).into_iter().enumerate() {
+            let label = ctx.label(heading, self.style(), ctx.secondary(), None)?;
+            self.center(&label, grid, index, padding + layout.row)?;
+            children.InsertAtTop(label.visual())?;
         }
 
-        for (index, heading) in headings(wanted.first).into_iter().enumerate() {
-            let x = start + index as f32 * column;
-            cell(heading, ctx.secondary(), x, padding + row)?;
-        }
+        self.side = container(ctx.compositor, width, height)?;
+        self.title = container(ctx.compositor, width, height)?;
+        let days = 6.0 * layout.row;
+        self.window = container(ctx.compositor, 7.0 * layout.column, days)?;
+        self.window.SetClip(&ctx.compositor.CreateInsetClip()?)?;
+        place(&self.window, grid, padding + 2.0 * layout.row)?;
+        children.InsertAtTop(&self.side)?;
+        children.InsertAtTop(&self.title)?;
+        children.InsertAtTop(&self.window)
+    }
 
-        let (blanks, days) = grid(shown, wanted.first);
-        let this_month = wanted.offset == 0;
-        for day in 1..=days {
-            let at = blanks + day - 1;
-            let x = start + (at % 7) as f32 * column;
-            let y = padding + (2 + at / 7) as f32 * row;
-            if this_month && day == wanted.today.day() {
-                let mark = row.min(column);
-                let today = Panel::new(
-                    ctx.compositor,
-                    mark,
-                    mark,
-                    mark / 2.0,
-                    ctx.accent,
-                    t.color.accent_tile_opacity,
-                )?;
-                place(
-                    &today.visual,
-                    x + (column - mark) / 2.0,
-                    y + (row - mark) / 2.0,
-                )?;
-                // The solid accent, so that today stands out on the glass.
-                today.set_color(ctx.accent, 1.0)?;
-                children.InsertAtTop(&today.visual)?;
-            }
-            cell(&day.to_string(), ctx.primary(), x, y)?;
+    /// Centers `label` in the cell of `column` whose top is `y`, in a grid that
+    /// starts at `left`.
+    fn center(
+        &self,
+        label: &nutch_render::text::TextVisual,
+        left: f32,
+        column: usize,
+        y: f32,
+    ) -> Result<()> {
+        let (w, h) = label.size();
+        place(
+            label.visual(),
+            left + column as f32 * self.layout.column + (self.layout.column - w) / 2.0,
+            y + (self.layout.row - h) / 2.0,
+        )
+    }
+
+    /// The date picked, or today: its weekday, number, month and how far it is.
+    fn draw_panel(&self, ctx: &Ctx, frame: Frame) -> Result<()> {
+        let children = self.side.Children()?;
+        children.RemoveAll()?;
+        let layout = self.layout;
+        let date = self.selected.unwrap_or(frame.today);
+        let inside = layout.padding + ctx.px(ctx.tokens.space[1]);
+        let limit = Some((layout.panel - 2.0 * ctx.px(ctx.tokens.space[1])) / ctx.scale);
+        let accent = (ctx.accent, 1.0);
+        let weekday = date.format("%A").to_string();
+        let number = date.day().to_string();
+        let name = if self.large {
+            date.format("%B %Y").to_string()
+        } else {
+            date.format("%B").to_string()
+        };
+        let mut lines = vec![
+            (weekday, TypeToken::Body, accent),
+            (number, TypeToken::DisplayLg, ctx.primary()),
+            (name, self.style(), ctx.secondary()),
+        ];
+        let far = distance(frame.today, date);
+        let mut below = vec![(far, TypeToken::Caption, ctx.primary())];
+        if self.large {
+            let year = NaiveDate::from_ymd_opt(date.year(), 12, 31).map_or(365, |d| d.ordinal());
+            below.push((
+                format!("Week {}", date.iso_week().week()),
+                TypeToken::Caption,
+                ctx.secondary(),
+            ));
+            below.push((
+                format!("Day {} of {year}", date.ordinal()),
+                TypeToken::Caption,
+                ctx.secondary(),
+            ));
         }
-        self.shown = Some(wanted);
+        let mut y = layout.padding + ctx.px(ctx.tokens.space[1]);
+        for (text, style, color) in lines.drain(..) {
+            let label = ctx.label(&text, style, color, limit)?;
+            place(label.visual(), inside, y)?;
+            y += label.size().1;
+            children.InsertAtTop(label.visual())?;
+        }
+        // The rest sits at the bottom of the panel.
+        let (_, _, _, height) = frame.rect;
+        let mut bottom = height - layout.padding - ctx.px(ctx.tokens.space[1]);
+        for (text, style, color) in below.into_iter().rev() {
+            let label = ctx.label(&text, style, color, limit)?;
+            bottom -= label.size().1;
+            place(label.visual(), inside, bottom)?;
+            children.InsertAtTop(label.visual())?;
+        }
         Ok(())
     }
 
-    /// A left click at `(x, y)` on the page. Returns whether the month changed.
-    pub fn click(&mut self, ctx: &Ctx, x: f32, y: f32) -> bool {
-        let half = ctx.px(ctx.tokens.size.hit_min) / 2.0;
-        let hit = self
-            .arrows
-            .iter()
-            .position(|&(cx, cy)| (x - cx).abs() <= half && (y - cy).abs() <= half);
-        match hit {
-            Some(0) => self.offset -= 1,
-            Some(_) => self.offset += 1,
-            None => return false,
+    fn draw_title(&self, ctx: &Ctx, frame: Frame) -> Result<()> {
+        let children = self.title.Children()?;
+        children.RemoveAll()?;
+        let shown = month(frame.today, self.offset);
+        let style = if self.large {
+            TypeToken::Title
+        } else {
+            TypeToken::Compact
+        };
+        let text = shown.format("%B %Y").to_string();
+        let label = ctx.label(&text, style, ctx.primary(), None)?;
+        let layout = self.layout;
+        place(
+            label.visual(),
+            layout.grid + ctx.px(ctx.tokens.space[1]),
+            layout.padding + (layout.row - label.size().1) / 2.0,
+        )?;
+        children.InsertAtTop(label.visual())
+    }
+
+    /// The six weeks. `from` is the offset on screen, which another month
+    /// slides in past.
+    fn draw_days(&mut self, ctx: &Ctx, frame: Frame, from: Option<i32>) -> Result<()> {
+        let t = &ctx.tokens;
+        let layout = self.layout;
+        let (width, height) = (7.0 * layout.column, 6.0 * layout.row);
+        let days = container(ctx.compositor, width, height)?;
+        let children = days.Children()?;
+        let shown = month(frame.today, self.offset);
+        let mark = layout.row.min(layout.column);
+        let (secondary, primary) = (ctx.secondary(), ctx.primary());
+        for (index, date) in cells(shown, frame.first).into_iter().enumerate() {
+            let (column, week) = (index % 7, index / 7);
+            let y = week as f32 * layout.row;
+            let today = date == frame.today;
+            let picked = self.selected == Some(date);
+            if today || picked {
+                let fill: (Rgb, f32) = if today {
+                    (ctx.accent, 1.0)
+                } else {
+                    (t.color.track.color, t.color.track.opacity)
+                };
+                let circle = Panel::new(ctx.compositor, mark, mark, mark / 2.0, fill.0, fill.1)?;
+                let x = column as f32 * layout.column + (layout.column - mark) / 2.0;
+                place(&circle.visual, x, y + (layout.row - mark) / 2.0)?;
+                children.InsertAtTop(&circle.visual)?;
+            }
+            let weekend = date.weekday().num_days_from_monday() >= 5;
+            let color = if date.month() != shown.month() {
+                (secondary.0, FAINT)
+            } else if weekend && !today && !picked {
+                secondary
+            } else {
+                primary
+            };
+            let label = ctx.label(&date.day().to_string(), self.style(), color, None)?;
+            self.center(&label, 0.0, column, y)?;
+            children.InsertAtTop(label.visual())?;
         }
+
+        let window = self.window.Children()?;
+        if let Some(gone) = self.leaving.take() {
+            window.Remove(&gone)?;
+        }
+        let old = self.days.take();
+        window.InsertAtTop(&days)?;
+        match (old, from) {
+            // A later month comes from the right.
+            (Some(old), Some(from)) if from != self.offset => {
+                let way = if self.offset > from { 1.0 } else { -1.0 };
+                let spring = t.motion.spring.page;
+                let fade = t.motion.duration.base;
+                days.SetOffset(anim::center_point(way * width, 0.0))?;
+                anim::spring(&days, "Offset.X", 0.0, spring)?;
+                anim::ease(&days, "Opacity", Some(0.0), 1.0, 0, fade)?;
+                anim::spring(&old, "Offset.X", -way * width, spring)?;
+                anim::ease(&old, "Opacity", None, 0.0, 0, fade)?;
+                anim::ease(&self.title, "Opacity", Some(0.0), 1.0, 0, fade)?;
+                self.leaving = Some(old);
+            }
+            (Some(old), _) => window.Remove(&old)?,
+            (None, _) => {}
+        }
+        self.days = Some(days);
+        Ok(())
+    }
+
+    /// A left click at `(x, y)` on the page. Returns whether anything changed.
+    pub fn click(&mut self, ctx: &Ctx, x: f32, y: f32) -> bool {
+        let Some(frame) = self.frame else {
+            return false;
+        };
+        let layout = self.layout;
+        let (left, top, ..) = frame.rect;
+        let (x, y) = (x - left - layout.grid, y - top - layout.padding);
+        if x < 0.0 || y < 0.0 || x >= 7.0 * layout.column {
+            return false;
+        }
+        let column = (x / layout.column) as usize;
+        let row = (y / layout.row) as usize;
+        // The arrows and the name take at least `size.hit_min` of height.
+        if y < layout.row.max(ctx.px(ctx.tokens.size.hit_min)) && row == 0 {
+            match column {
+                5 => self.offset -= 1,
+                6 => self.offset += 1,
+                0..=3 => self.reset(),
+                _ => return false,
+            }
+            return true;
+        }
+        let Some(index) = row.checked_sub(2).map(|week| week * 7 + column) else {
+            return false;
+        };
+        let Some(&date) = cells(month(frame.today, self.offset), frame.first).get(index) else {
+            return false;
+        };
+        self.selected = (date != frame.today).then_some(date);
+        self.offset = months_from(frame.today, date);
         true
     }
 }
