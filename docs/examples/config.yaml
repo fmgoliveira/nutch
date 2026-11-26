@@ -65,6 +65,7 @@ activities:            # per activity kind: enabled, duration, priority
   language.changed:    { enabled: true, duration: 1.2s, priority: 1 }
   keyboard.lock_keys:  { enabled: true, duration: 2.0s, priority: 3 }
   workspace.changed:   { enabled: false }
+  script:              { enabled: true, duration: 2.5s, priority: 2 }   # script widgets and hooks
 
 widgets:               # per-widget options; each widget issue defines its block
   media: { pause_others: true }   # pause the other players when one starts
@@ -84,5 +85,5 @@ widgets:               # per-widget options; each widget issue defines its block
     sliders: [volume, brightness]
     power: [lock, sleep, restart, shutdown]
 
-scripts: []            # script widgets, see the Script widgets issue
+scripts: []            # script widgets, see docs/SCRIPTS.md
 hooks: { enabled: false, port: 18923 }   # local hook endpoint, loopback only

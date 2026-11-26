@@ -23,6 +23,10 @@ The Home view's right tile. With `widgets.weather.location: auto` Windows is ask
 
 The `claude` widget is a ring of the 5-hour or 7-day usage (`widgets.claude.ring`); right-click switches, middle-click fetches now, and a dot marks figures that are stale because Claude Code's token has expired. Nutch reads the token from `%CLAUDE_CONFIG_DIR%` or `~/.claude/.credentials.json`, never renews or logs it, and sends it only to `api.anthropic.com`. It asks every `interval`, unless the cached answer is younger than `cache_ttl`. Without a credentials file the widget and its System view tile are absent. The `claude.threshold` popup fires when the 5-hour, 7-day or a per-model limit goes up past a level of `activities.claude.threshold.at`, or of `widgets.claude.thresholds` when `at` is not set.
 
+## Script widgets and hooks
+
+`scripts:` is a list of `{ id, command, mode, interval, render, slot, view }`; only `id` is required (`mode` defaults to `interval`, `interval` to 30s, `render` to `text`). `hooks: { enabled, port }` opens the local endpoint. The protocol is in [`SCRIPTS.md`](SCRIPTS.md).
+
 ## App rules
 
 While a listed executable is in front: `hide` hides the island on that monitor; `normal` keeps it even when the app is fullscreen; `strip` behaves like `normal` until the strip look exists (T42).
@@ -95,6 +99,7 @@ activities:            # per activity kind: enabled, duration, priority
   language.changed:    { enabled: true, duration: 1.2s, priority: 1 }
   keyboard.lock_keys:  { enabled: true, duration: 2.0s, priority: 3 }
   workspace.changed:   { enabled: false }
+  script:              { enabled: true, duration: 2.5s, priority: 2 }   # script widgets and hooks
 
 widgets:               # per-widget options; each widget issue defines its block
   media: { pause_others: true }   # pause the other players when one starts
@@ -114,7 +119,7 @@ widgets:               # per-widget options; each widget issue defines its block
     sliders: [volume, brightness]
     power: [lock, sleep, restart, shutdown]
 
-scripts: []            # script widgets, see the Script widgets issue
+scripts: []            # script widgets, see docs/SCRIPTS.md
 hooks: { enabled: false, port: 18923 }   # local hook endpoint, loopback only
 ```
 

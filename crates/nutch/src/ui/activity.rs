@@ -48,12 +48,24 @@ impl ActivityView {
         })
     }
 
+    /// The island height `activity` needs, in device-independent pixels.
+    pub fn height(ctx: &Ctx, activity: &Activity) -> f32 {
+        let size = &ctx.tokens.size.activity;
+        match activity.payload {
+            Payload::Note { body: Some(_), .. } => size.height_double,
+            _ => size.height_single,
+        }
+    }
+
     /// Shows `activity`, rebuilding only when it changed.
     pub fn update(&mut self, ctx: &Ctx, activity: &Activity) -> Result<()> {
         let wanted = (activity.kind, activity.payload.clone());
         if self.shown.as_ref() == Some(&wanted) {
             return Ok(());
         }
+        let height = ctx.px(Self::height(ctx, activity));
+        self.root
+            .SetSize(nutch_render::draw::v2(self.root.Size()?.X, height))?;
         let size = self.root.Size()?;
         // A bar that is already up moves to the new value without flicker.
         if let (Payload::Level { icon, percent }, Some(view)) = (&activity.payload, &mut self.level)
@@ -248,6 +260,24 @@ impl ActivityView {
                 children.InsertAtTop(&cover)?;
                 children.InsertAtTop(title.visual())?;
                 children.InsertAtTop(&equalizer.root)?;
+            }
+            Payload::Note { title, body } => {
+                let limit = ctx.tokens.size.activity.width - 2.0 * ctx.tokens.island.padding;
+                let title = ctx.label(title, TypeToken::Body, ctx.primary(), Some(limit))?;
+                let body = body
+                    .as_ref()
+                    .map(|body| ctx.label(body, TypeToken::Caption, ctx.secondary(), Some(limit)))
+                    .transpose()?;
+                let tight = ctx.px(ctx.tokens.space[0]);
+                let below = body.as_ref().map_or(0.0, |body| tight + body.size().1);
+                let y = ((size.Y - title.size().1 - below) / 2.0).round();
+                place(title.visual(), (size.X - title.size().0) / 2.0, y)?;
+                self.root.Children()?.InsertAtTop(title.visual())?;
+                if let Some(body) = body {
+                    let x = (size.X - body.size().0) / 2.0;
+                    place(body.visual(), x, y + title.size().1 + tight)?;
+                    self.root.Children()?.InsertAtTop(body.visual())?;
+                }
             }
             Payload::Text(text) => {
                 let max = ctx.tokens.size.activity.width - 2.0 * ctx.tokens.island.padding;

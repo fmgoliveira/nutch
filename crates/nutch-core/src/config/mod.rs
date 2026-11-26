@@ -26,8 +26,7 @@ pub struct Config {
     pub activities: Activities,
     pub widgets: Widgets,
     /// Script widgets.
-    #[schemars(with = "Vec<serde_json::Value>")]
-    pub scripts: Vec<serde_json::Value>,
+    pub scripts: Vec<Script>,
     pub hooks: Hooks,
 }
 
@@ -341,6 +340,8 @@ pub struct Activities {
     pub keyboard_lock_keys: ActivityOverride,
     #[serde(rename = "workspace.changed")]
     pub workspace_changed: ActivityOverride,
+    /// What script widgets and the hook endpoint announce.
+    pub script: ActivityOverride,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -629,6 +630,78 @@ pub struct Widgets {
     pub controls: Controls,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ScriptMode {
+    /// Run every `interval` while on screen.
+    #[default]
+    Interval,
+    /// Left running; each line is an update.
+    Stream,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Render {
+    #[default]
+    Text,
+    Ring,
+    Icon,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Slot {
+    Left,
+    Center,
+    Right,
+}
+
+/// One script widget (`docs/SCRIPTS.md`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Script {
+    /// Letters, digits, `-` and `_`. Profiles list the widget by it.
+    pub id: String,
+    /// A program and its arguments, started without a shell. Without one, only
+    /// the hook endpoint feeds the widget.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub mode: ScriptMode,
+    #[serde(default = "script_interval")]
+    pub interval: Dur,
+    #[serde(default)]
+    pub render: Render,
+    /// Puts the widget in this slot of every profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<Slot>,
+    /// `system` makes it a tile of the System view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<View>,
+}
+
+fn script_interval() -> Dur {
+    Dur::secs(30)
+}
+
+/// The widget names that are Nutch's own, which a script cannot take.
+pub const WIDGET_NAMES: [&str; 13] = [
+    "workspaces",
+    "media",
+    "active_window",
+    "clock",
+    "wifi",
+    "bluetooth",
+    "language",
+    "battery",
+    "claude",
+    "cpu",
+    "ram",
+    "notifications_badge",
+    "updates_badge",
+];
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Hooks {
@@ -751,6 +824,29 @@ impl Config {
                 )));
             }
         }
+        for (index, script) in self.scripts.iter().enumerate() {
+            let id = &script.id;
+            let plain = !id.is_empty()
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+            let problem = if !plain {
+                Some("an id is letters, digits, - and _")
+            } else if WIDGET_NAMES.contains(&id.as_str()) {
+                Some("that id is one of Nutch's widgets")
+            } else if self.scripts[..index].iter().any(|other| other.id == *id) {
+                Some("the id is used twice")
+            } else if script.command.as_ref().is_some_and(|c| c.trim().is_empty()) {
+                Some("the command is empty")
+            } else if script.view.is_some_and(|view| view != View::System) {
+                Some("only the system view takes script tiles")
+            } else {
+                None
+            };
+            if let Some(problem) = problem {
+                return Err(ConfigError::new(format!("scripts: {id:?}: {problem}")));
+            }
+        }
         for (monitor, profile) in &self.monitors {
             if !self.profiles.contains_key(profile) {
                 return Err(ConfigError::new(format!(
@@ -812,9 +908,27 @@ impl Config {
             .find(|(key, _)| key.eq_ignore_ascii_case(device))
             .map(|(_, profile)| profile)
             .or_else(|| self.monitors.get(if primary { "primary" } else { "*" }));
-        name.and_then(|name| self.profiles.get(name))
+        let mut profile = name
+            .and_then(|name| self.profiles.get(name))
             .cloned()
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // A script with a `slot` joins it unless the profile already lists it.
+        for script in &self.scripts {
+            let Some(slot) = script.slot else { continue };
+            let slots = &mut profile.compact;
+            let listed = [&slots.left, &slots.center, &slots.right]
+                .into_iter()
+                .any(|names| names.contains(&script.id));
+            if !listed {
+                match slot {
+                    Slot::Left => &mut slots.left,
+                    Slot::Center => &mut slots.center,
+                    Slot::Right => &mut slots.right,
+                }
+                .push(script.id.clone());
+            }
+        }
+        profile
     }
 
     /// The JSON Schema of the file.
