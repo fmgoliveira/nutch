@@ -223,14 +223,7 @@ impl Island {
 
         if pressing {
             // Back from the stash position: the bulge is drawn at the edge.
-            crate::anim::stop(&self.root, "Offset.Y")?;
-            crate::anim::stop(&self.root, "Scale.X")?;
-            self.root.SetOffset(Vector3::default())?;
-            self.root.SetScale(Vector3 {
-                X: 1.0,
-                Y: 1.0,
-                Z: 1.0,
-            })?;
+            crate::anim::curve(&self.root, "Offset.Y", 0.0, 0.0, RESIST, duration_ms)?;
             for (object, property, from, to) in [
                 (&body, "Size.X", narrow, wide),
                 (&body, "Size.Y", 0.0, height),
