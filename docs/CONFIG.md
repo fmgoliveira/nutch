@@ -5,20 +5,9 @@
 - Format: YAML, parsed with `serde_yaml_ng` into the types in `nutch-core::config`. Unknown keys are an error with line/column, shown as an activity ("Config error: line 12 …") and logged; the last valid config stays active.
 - Schema: `nutch --print-schema > config.schema.json` (schemars). The example file starts with `# yaml-language-server: $schema=./config.schema.json`; the island writes the schema next to the config on start.
 - Hot reload: `notify` watcher on the file's directory, 200 ms debounce, reload only when the parsed value changed. The settings app writes atomically (temp file + rename).
-- Every key has a default. A config containing only `{}` is valid.
+- Every key has a default. A config containing only `{}` is valid. The built-in `full` and `lite` profiles stay available beside the ones in the file.
+- `appearance.tokens` takes dotted keys of `docs/design/tokens.yaml`; an unknown key is an error.
 - Durations accept `250ms`, `2.5s`, `10m`, `4h`.
-
-## Read so far
-
-Until the config loader exists, only these two overrides are read, once at start-up, and they only show on the debug F2 shape:
-
-- `appearance.tokens` → `size.activity.width` (default 400, 360 to 440): how wide the island grows for a one-line activity.
-- `appearance.tokens` → `size.activity.height_single` (default 44, 36 to 440): how tall.
-
-```yaml
-appearance:
-  tokens: { size.activity.width: 430, size.activity.height_single: 56 }
-```
 
 ## Top-level keys
 

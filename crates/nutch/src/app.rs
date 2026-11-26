@@ -1,11 +1,12 @@
 //! The UI thread: dispatcher queue, compositor, island windows, message loop.
 
+use nutch_core::config::{Config, Surface};
 use nutch_core::geometry::{scale_for_dpi, window_rect};
 use nutch_core::hit::{PointerEvent, hit_shape};
 use nutch_core::shape::{Target, Variant};
-use nutch_core::surface::{SurfaceSetting, wants_acrylic};
+use nutch_core::surface::wants_acrylic;
 #[cfg(debug_assertions)]
-use nutch_core::tokens::motion;
+use nutch_core::tokens;
 use nutch_render::glass;
 use nutch_render::graphics::Graphics;
 use nutch_render::island::Island;
@@ -156,7 +157,7 @@ impl Paint {
 
 struct App {
     look: Look,
-    setting: SurfaceSetting,
+    setting: Surface,
     battery_saver: bool,
     islands: Vec<IslandWindow>,
     paint: Option<Paint>,
@@ -254,7 +255,7 @@ impl App {
             }
             Key::ToggleShape => {
                 self.look.variant = self.look.variant.toggled();
-                motion::MORPH
+                tokens::get().motion.spring.morph
             }
         };
         for window in &self.islands {
@@ -271,19 +272,18 @@ impl App {
 }
 
 /// Runs the UI thread until the message loop ends.
-pub fn run() -> Result<()> {
+pub fn run(config: Config) -> Result<()> {
     // Must exist before the compositor and live as long as the loop does.
     let _queue = dispatcher_queue()?;
     window::register_classes()?;
 
     let mut app = App {
         look: Look {
-            target: Target::COMPACT,
+            target: Target::new(360.0, 36.0),
             variant: Variant::Pill,
-            acrylic: wants_acrylic(SurfaceSetting::Auto, false, system::transparency()),
+            acrylic: wants_acrylic(config.appearance.surface, false, system::transparency()),
         },
-        // `appearance.surface` is wired up with the config loader.
-        setting: SurfaceSetting::Auto,
+        setting: config.appearance.surface,
         battery_saver: false,
         islands: Vec::new(),
         paint: None,
@@ -297,7 +297,10 @@ pub fn run() -> Result<()> {
         .ok();
 
     #[cfg(debug_assertions)]
-    let activity = crate::config_file::activity_size();
+    let activity = {
+        let size = &tokens::get().size.activity;
+        Target::new(size.width, size.height_single)
+    };
     #[cfg(debug_assertions)]
     crate::debug_keys::register(app.controller.hwnd());
     #[cfg(debug_assertions)]

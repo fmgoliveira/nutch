@@ -1,30 +1,22 @@
 //! Choosing between the acrylic and the solid surface, and the glass math.
 
-use crate::tokens::color;
-
-/// `appearance.surface`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SurfaceSetting {
-    #[default]
-    Auto,
-    Acrylic,
-    Solid,
-}
+use crate::config::Surface;
+use crate::tokens;
 
 /// Whether to show acrylic. A failure to build the effect is handled by the
 /// renderer, which then only has the solid surface.
-pub fn wants_acrylic(setting: SurfaceSetting, battery_saver: bool, transparency: bool) -> bool {
+pub fn wants_acrylic(setting: Surface, battery_saver: bool, transparency: bool) -> bool {
     match setting {
-        SurfaceSetting::Auto => !battery_saver && transparency,
-        SurfaceSetting::Acrylic => true,
-        SurfaceSetting::Solid => false,
+        Surface::Auto => !battery_saver && transparency,
+        Surface::Acrylic => true,
+        Surface::Solid => false,
     }
 }
 
 /// The 5x4 color matrix of CSS `saturate(token)`, row-major in the layout
 /// Direct2D expects (one row per input channel, then the constant row).
 pub fn saturation_matrix() -> [f32; 20] {
-    let s = color::SATURATION;
+    let s = tokens::get().color.glass.saturation;
     // Rec. 709 luminance weights.
     let (r, g, b) = (0.213, 0.715, 0.072);
     let (kr, kg, kb) = (r * (1.0 - s), g * (1.0 - s), b * (1.0 - s));
@@ -73,7 +65,7 @@ mod tests {
 
     #[test]
     fn auto_follows_battery_saver_and_transparency() {
-        use SurfaceSetting::*;
+        use Surface::*;
         assert!(wants_acrylic(Auto, false, true));
         assert!(!wants_acrylic(Auto, true, true));
         assert!(!wants_acrylic(Auto, false, false));

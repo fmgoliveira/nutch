@@ -2,7 +2,7 @@
 //! and a tiled noise texture.
 
 use nutch_core::surface::{noise_tile, saturation_matrix};
-use nutch_core::tokens::color;
+use nutch_core::tokens;
 use windows::Graphics::Effects::IGraphicsEffect;
 use windows::UI::Composition::{
     CompositionBrush, CompositionDrawingSurface, CompositionEffectFactoryLoadStatus,
@@ -80,16 +80,17 @@ pub fn acrylic(
 ) -> Result<CompositionBrush> {
     let source = |name| -> Result<_> { CompositionEffectSourceParameter::Create(name)?.cast() };
 
-    let blurred = effect::gaussian_blur(source(h!("backdrop"))?, color::BLUR_RADIUS * scale)?;
+    let glass = tokens::get().color.glass.clone();
+    let blurred = effect::gaussian_blur(source(h!("backdrop"))?, glass.blur_radius * scale)?;
     let saturated = effect::color_matrix(blurred, saturation_matrix())?;
-    let (r, g, b) = color::GLASS_TINT.channels();
+    let (r, g, b) = glass.tint.channels();
     let tint = effect::flood([
         f32::from(r) / 255.0,
         f32::from(g) / 255.0,
         f32::from(b) / 255.0,
-        color::GLASS_TINT_OPACITY,
+        glass.tint_opacity,
     ])?;
-    let grain = effect::opacity(effect::tile(source(h!("noise"))?)?, color::NOISE_OPACITY)?;
+    let grain = effect::opacity(effect::tile(source(h!("noise"))?)?, glass.noise_opacity)?;
     let graph: IGraphicsEffect = effect::composite(vec![saturated, tint, grain])?.cast()?;
 
     let factory = compositor.CreateEffectFactory(&graph)?;
