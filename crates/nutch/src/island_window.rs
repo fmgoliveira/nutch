@@ -633,14 +633,6 @@ impl IslandWindow {
     }
 }
 
-fn playing(shared: &Shared) -> bool {
-    shared
-        .store
-        .media
-        .as_ref()
-        .is_some_and(|media| media.playing)
-}
-
 pub fn compact_target(_config: &Config) -> Target {
     let size = &tokens::get().size.compact;
     Target::new(size.min_width, size.height)

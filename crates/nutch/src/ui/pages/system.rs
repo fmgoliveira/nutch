@@ -15,7 +15,7 @@ use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::Result;
 
 use super::Page;
-use super::detail::{Chart, Detail, Grown};
+use super::detail::{Chart, Detail, Gauge, Grown};
 use super::tile::{Content, Line, Spark, Tile};
 use crate::ui::{Ctx, container, place};
 
@@ -199,20 +199,21 @@ fn detail(ctx: &Ctx, id: &Id) -> Option<Detail> {
         Id::Disk => Some(Detail {
             icon: DISK,
             title: "Disks".to_owned(),
-            lines: stats
+            gauges: stats
                 .volumes
                 .iter()
                 .map(|volume| {
                     let fraction = (volume.used as f64 / volume.total.max(1) as f64) as f32;
-                    let free = bytes(volume.total.saturating_sub(volume.used));
-                    Line {
+                    Gauge {
                         label: format!("{}:", volume.letter),
-                        value: format!(
-                            "{} \u{b7} {free} free",
-                            gigabytes(volume.used, Some(volume.total))
+                        figure: format!("{:.0}%", fraction * 100.0),
+                        caption: format!(
+                            "{} free of {}",
+                            bytes(volume.total.saturating_sub(volume.used)),
+                            bytes(volume.total)
                         ),
                         level: level(fraction * 100.0, &ctx.tokens.color.thresholds),
-                        meter: Some(fraction),
+                        fraction,
                     }
                 })
                 .collect(),
@@ -222,20 +223,20 @@ fn detail(ctx: &Ctx, id: &Id) -> Option<Detail> {
             let usage = ctx.store.claude.as_ref()?;
             let record = usage.record.as_ref()?;
             let now = Utc::now();
-            let lines = record
+            let gauges = record
                 .limits()
-                .map(|(name, limit)| {
-                    let used = format!("{:.0}%", limit.percent);
-                    let value = match until(limit.resets_at.as_deref(), now) {
-                        Some(left) => format!("{used} \u{b7} resets in {left}"),
-                        None => used,
-                    };
-                    Line {
-                        label: name.to_owned(),
-                        value,
-                        level: level(limit.percent, &ctx.tokens.color.thresholds),
-                        meter: Some(limit.percent / 100.0),
-                    }
+                .map(|(name, limit)| Gauge {
+                    label: match name {
+                        "5 h" => "5-hour limit".to_owned(),
+                        "7 d" => "Weekly limit".to_owned(),
+                        model => format!("{model}, weekly"),
+                    },
+                    figure: format!("{:.0}%", limit.percent),
+                    caption: until(limit.resets_at.as_deref(), now)
+                        .map(|left| format!("Resets in {left}"))
+                        .unwrap_or_default(),
+                    level: level(limit.percent, &ctx.tokens.color.thresholds),
+                    fraction: limit.percent / 100.0,
                 })
                 .collect();
             Some(Detail {
@@ -245,7 +246,7 @@ fn detail(ctx: &Ctx, id: &Id) -> Option<Detail> {
                 } else {
                     "Claude usage".to_owned()
                 },
-                lines,
+                gauges,
                 ..Detail::default()
             })
         }
@@ -328,6 +329,7 @@ fn content(ctx: &Ctx, id: &Id) -> Content {
                     let fraction = (volume.used as f64 / volume.total.max(1) as f64) as f32;
                     Line {
                         label: volume.letter.clone(),
+                        note: String::new(),
                         value: gigabytes(volume.used, Some(volume.total)),
                         level: level(fraction * 100.0, &ctx.tokens.color.thresholds),
                         meter: Some(fraction),
@@ -400,29 +402,19 @@ fn claude(ctx: &Ctx) -> Content {
         .map(|record| {
             record
                 .limits()
-                .map(|(name, limit)| {
-                    let percent = format!("{:.0}%", limit.percent);
-                    let value = match until(limit.resets_at.as_deref(), now) {
-                        Some(left) => format!("{percent} \u{b7} {left}"),
-                        None => percent,
-                    };
-                    Line {
-                        label: name.to_owned(),
-                        value,
-                        level: level(limit.percent, &ctx.tokens.color.thresholds),
-                        meter: None,
-                    }
+                .map(|(name, limit)| Line {
+                    label: name.to_owned(),
+                    note: until(limit.resets_at.as_deref(), now).unwrap_or_default(),
+                    value: format!("{:.0}%", limit.percent),
+                    level: level(limit.percent, &ctx.tokens.color.thresholds),
+                    meter: Some(limit.percent / 100.0),
                 })
                 .collect()
         })
         .unwrap_or_default();
     Content {
         icon: CLAUDE,
-        caption: if stale {
-            "stale".to_owned()
-        } else {
-            String::new()
-        },
+        caption: if stale { "stale" } else { "Claude" }.to_owned(),
         alert: stale,
         lines,
         ..Content::default()
