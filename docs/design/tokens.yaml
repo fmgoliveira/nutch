@@ -54,7 +54,8 @@ icon:
 space: [4, 8, 12, 16, 20, 24, 32, 40]
 island:
   padding: 16                # content inset inside the island
-  gap: 12                    # between tiles and between compact slot items
+  gap: 12                    # between tiles
+  compact_gap: 12            # between compact items (setting), range 0..32
   offset_top_floating: 5     # range 0..32 (setting)
   offset_top_notch: 0
 size:

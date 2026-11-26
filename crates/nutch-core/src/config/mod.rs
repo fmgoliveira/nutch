@@ -81,6 +81,8 @@ pub struct Appearance {
     pub shape: Shape,
     /// 0 to 32 pixels below the top edge; the notch ignores it.
     pub offset_top: f32,
+    /// Space between the items of the closed island, 0 to 32.
+    pub spacing: f32,
     pub surface: Surface,
     /// `system` or `#RRGGBB`.
     pub accent: String,
@@ -100,6 +102,7 @@ impl Default for Appearance {
         Appearance {
             shape: Shape::Pill,
             offset_top: 5.0,
+            spacing: 12.0,
             surface: Surface::Auto,
             accent: "system".to_owned(),
             media_tint: true,
@@ -721,6 +724,9 @@ impl Config {
         if !(0.0..=32.0).contains(&appearance.offset_top) {
             return Err(ConfigError::new("appearance.offset_top must be 0 to 32"));
         }
+        if !(0.0..=32.0).contains(&appearance.spacing) {
+            return Err(ConfigError::new("appearance.spacing must be 0 to 32"));
+        }
         if !(0.0..=0.6).contains(&appearance.tint_amount) {
             return Err(ConfigError::new("appearance.tint_amount must be 0 to 0.6"));
         }
@@ -762,6 +768,9 @@ impl Config {
         let mut tokens = tokens::build(&appearance.tokens).map_err(ConfigError::new)?;
         if !appearance.tokens.contains_key("island.offset_top_floating") {
             tokens.island.offset_top_floating = appearance.offset_top;
+        }
+        if !appearance.tokens.contains_key("island.compact_gap") {
+            tokens.island.compact_gap = appearance.spacing;
         }
         if !appearance.tokens.contains_key("color.media_tint_opacity") {
             tokens.color.media_tint_opacity = appearance.tint_amount;

@@ -23,6 +23,7 @@ While a listed executable is in front: `hide` hides the island on that monitor; 
 appearance:
   shape: pill            # pill | notch                      (D17)
   offset_top: 5          # 0..32 for pill; ignored for notch (D6)
+  spacing: 12            # 0..32, space between the items of the closed island
   surface: auto          # auto | acrylic | solid   (auto = acrylic unless battery saver or transparency is off)
   accent: system         # system | "#RRGGBB"
   media_tint: true       # tint accent from album art while playing
