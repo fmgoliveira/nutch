@@ -4,8 +4,9 @@
 use nutch_core::store::Pixels;
 use nutch_core::tokens::Rgb;
 use windows::UI::Composition::{
-    CompositionColorBrush, CompositionDrawingSurface, CompositionRoundedRectangleGeometry,
-    CompositionStretch, Compositor, ShapeVisual, SpriteVisual,
+    CompositionColorBrush, CompositionDrawingSurface, CompositionEllipseGeometry,
+    CompositionPathGeometry, CompositionRoundedRectangleGeometry, CompositionStretch, Compositor,
+    ShapeVisual, SpriteVisual,
 };
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT,
@@ -129,6 +130,74 @@ impl Ring {
     pub fn set(&self, fraction: f32, color: Rgb) -> Result<()> {
         self.value.SetTrimEnd(fraction.clamp(0.0, 1.0))?;
         self.brush.SetColor(crate::opaque(color))
+    }
+}
+
+/// A line through samples with a dot on the newest.
+pub struct Sparkline {
+    pub visual: ShapeVisual,
+    line: CompositionPathGeometry,
+    dot: CompositionEllipseGeometry,
+    /// Room around the line, so that its stroke and dot are not cut off.
+    inset: f32,
+}
+
+impl Sparkline {
+    /// `size` is the box of the samples; the visual is [`Sparkline::inset`]
+    /// larger on every side.
+    pub fn new(
+        compositor: &Compositor,
+        size: (f32, f32),
+        stroke: f32,
+        dot: f32,
+        color: Rgb,
+    ) -> Result<Self> {
+        let inset = (dot / 2.0).max(stroke).ceil();
+        let visual = compositor.CreateShapeVisual()?;
+        visual.SetSize(v2(size.0 + 2.0 * inset, size.1 + 2.0 * inset))?;
+        let brush = compositor.CreateColorBrushWithColor(crate::opaque(color))?;
+        let line = compositor.CreatePathGeometry()?;
+        let stroked = compositor.CreateSpriteShapeWithGeometry(&line)?;
+        stroked.SetStrokeBrush(&brush)?;
+        stroked.SetStrokeThickness(stroke)?;
+        visual.Shapes()?.Append(&stroked)?;
+        let point = compositor.CreateEllipseGeometry()?;
+        point.SetRadius(v2(0.0, 0.0))?;
+        let filled = compositor.CreateSpriteShapeWithGeometry(&point)?;
+        filled.SetFillBrush(&brush)?;
+        visual.Shapes()?.Append(&filled)?;
+        Ok(Self {
+            visual,
+            line,
+            dot: point,
+            inset,
+        })
+    }
+
+    /// Shows `points`, relative to the box of the samples; the last gets a dot
+    /// of `dot` pixels across.
+    pub fn set(&self, points: &[(f32, f32)], dot: f32) -> Result<()> {
+        let points: Vec<Vector2> = points
+            .iter()
+            .map(|&(x, y)| v2(x + self.inset, y + self.inset))
+            .collect();
+        let radius = match points.last() {
+            Some(&last) => {
+                self.dot.SetCenter(last)?;
+                dot / 2.0
+            }
+            None => 0.0,
+        };
+        self.dot.SetRadius(v2(radius, radius))?;
+        if points.len() > 1 {
+            self.line.SetPath(&crate::flare::polyline(&points)?)?;
+        }
+        // One point is only its dot.
+        self.visual.SetIsVisible(!points.is_empty())
+    }
+
+    pub fn inset(&self) -> f32 {
+        self.inset
     }
 }
 

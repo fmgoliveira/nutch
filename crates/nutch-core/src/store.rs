@@ -6,6 +6,7 @@ use crate::bluetooth::Bluetooth;
 use crate::media::Media;
 use crate::network::Network;
 use crate::power::Battery;
+use crate::stats::Stats;
 
 /// Premultiplied BGRA pixels, row by row from the top.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,6 +89,8 @@ pub struct Store {
     pub media: Option<Arc<Media>>,
     /// `None` over the desktop.
     pub window: Option<ActiveWindow>,
+    /// What the System view and the stat rings show.
+    pub stats: Stats,
 }
 
 /// The GlazeWM workspaces of one monitor.
