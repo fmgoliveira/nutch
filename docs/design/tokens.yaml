@@ -54,7 +54,7 @@ space: [4, 8, 12, 16, 20, 24, 32, 40]
 island:
   padding: 16                # content inset inside the island
   gap: 12                    # between tiles and between compact slot items
-  offset_top_floating: 5     # range 4..6 (setting)
+  offset_top_floating: 5     # range 0..32 (setting)
   offset_top_notch: 0
 size:
   compact:   { height: 36, min_width: 300, max_width: 440 }

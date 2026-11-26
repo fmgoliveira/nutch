@@ -79,7 +79,7 @@ pub enum ReducedMotion {
 #[serde(default, deny_unknown_fields)]
 pub struct Appearance {
     pub shape: Shape,
-    /// 4 to 6 pixels below the top edge; the notch ignores it.
+    /// 0 to 32 pixels below the top edge; the notch ignores it.
     pub offset_top: f32,
     pub surface: Surface,
     /// `system` or `#RRGGBB`.
@@ -655,8 +655,8 @@ impl Config {
 
     fn validate(&self) -> Result<(), ConfigError> {
         let appearance = &self.appearance;
-        if !(4.0..=6.0).contains(&appearance.offset_top) {
-            return Err(ConfigError::new("appearance.offset_top must be 4 to 6"));
+        if !(0.0..=32.0).contains(&appearance.offset_top) {
+            return Err(ConfigError::new("appearance.offset_top must be 0 to 32"));
         }
         if !(0.5..=2.0).contains(&appearance.motion_scale) {
             return Err(ConfigError::new(
