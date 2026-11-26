@@ -239,6 +239,15 @@ pub fn behavior(
             "Brings a hidden island back",
             &mut b.edge_reveal,
         );
+        divider(ui);
+        duration(
+            ui,
+            '\u{E916}',
+            "Push time",
+            "How long to push the edge to pull out a stashed island",
+            &mut b.reveal_delay,
+            1500,
+        );
     });
     section(ui, "Popups and media", |ui| {
         let lock = &mut config.activities.keyboard_lock_keys.enabled;

@@ -31,6 +31,7 @@ use crate::window::Window;
 /// Controller timer ids; the island's index is added.
 pub const HOVER_TIMER: usize = 100;
 pub const COLLAPSE_TIMER: usize = 200;
+pub const REVEAL_TIMER: usize = 300;
 pub const TIMER_SPAN: usize = 100;
 
 /// What every island is built with; applied again after a rebuild.
@@ -211,8 +212,16 @@ impl IslandWindow {
         self.edge.as_ref().map(Window::hwnd)
     }
 
-    /// The pointer reached the top edge.
+    /// The pointer moved on the edge watcher.
     pub fn reveal(&mut self, config: &Config) -> Vec<Effect> {
+        // A stashed island waits for the push to last, and for the leave that
+        // ends it.
+        if self.state.stashed() {
+            if let Some(edge) = &self.edge {
+                edge.track_leave();
+            }
+            return self.handle(Event::EdgeReveal, config);
+        }
         self.from_edge = true;
         let mut effects = self.handle(Event::EdgeReveal, config);
         self.hit.assume_inside();
@@ -265,6 +274,16 @@ impl IslandWindow {
                 }
                 Effect::CancelCollapseTimer => self.timer(COLLAPSE_TIMER, None),
                 Effect::Page(_) => rest.push(effect),
+                Effect::StartRevealTimer => {
+                    self.timer(REVEAL_TIMER, Some(config.behavior.reveal_delay.as_millis()));
+                }
+                Effect::CancelRevealTimer => self.timer(REVEAL_TIMER, None),
+                Effect::Press(on) => {
+                    let duration = config.behavior.reveal_delay.as_millis();
+                    if let Err(err) = self.island.press(on, duration.max(1)) {
+                        log::error!("press failed: {err}");
+                    }
+                }
                 Effect::Ghost(on) => {
                     if let Err(err) = self.set_ghost(on) {
                         log::error!("ghost failed: {err}");
@@ -272,8 +291,17 @@ impl IslandWindow {
                 }
                 Effect::Show { from, to } => {
                     log::debug!("island {}: {from:?} -> {to:?}", self.index);
+                    // Pulled out of the stash by the top edge: the pointer is
+                    // taken to be on it, up to the screen edge.
+                    let pulled = from == Visible::Stashed
+                        && to == Visible::Peek
+                        && event == Event::RevealElapsed;
+                    self.from_edge |= pulled;
                     if let Err(err) = self.show(from, to, config) {
                         log::error!("transition failed: {err}");
+                    }
+                    if pulled {
+                        self.hit.assume_inside();
                     }
                     rest.push(effect);
                 }

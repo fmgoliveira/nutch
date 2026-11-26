@@ -49,8 +49,11 @@ pub struct State {
     used: bool,
     stashed: bool,
     fullscreen: bool,
-    /// Shown by the top edge although a fullscreen app hides it.
+    /// Shown by the top edge although it is stashed or a fullscreen app hides
+    /// it.
     revealed: bool,
+    /// The pointer is pushing against the top edge of a stashed island.
+    pressing: bool,
     modifier: bool,
     drag: bool,
     ghost: Option<Cause>,
@@ -72,6 +75,7 @@ impl State {
             stashed: false,
             fullscreen: false,
             revealed: false,
+            pressing: false,
             modifier: false,
             drag: false,
             ghost: None,
@@ -83,7 +87,7 @@ impl State {
     pub fn visible(&self) -> Visible {
         if self.fullscreen && !self.revealed {
             Visible::Hidden
-        } else if self.stashed {
+        } else if self.stashed && !self.revealed {
             Visible::Stashed
         } else {
             match (self.base, self.activity) {
@@ -97,6 +101,10 @@ impl State {
 
     pub fn ghost(&self) -> bool {
         self.ghost.is_some()
+    }
+
+    pub fn stashed(&self) -> bool {
+        self.stashed
     }
 
     pub fn pointer_over(&self) -> bool {
@@ -146,6 +154,10 @@ pub enum Event {
     StashHotkey,
     /// The pointer reached the top edge of this monitor.
     EdgeReveal,
+    /// It left the edge again.
+    EdgeRelease,
+    /// It pushed against the edge for long enough.
+    RevealElapsed,
     /// A fullscreen app on this monitor wants the island hidden, or stopped.
     Fullscreen(bool),
 }
@@ -167,6 +179,10 @@ pub enum Effect {
     CancelHoverTimer,
     StartCollapseTimer,
     CancelCollapseTimer,
+    StartRevealTimer,
+    CancelRevealTimer,
+    /// Show, or take back, the island giving way to the push.
+    Press(bool),
     /// Switch the GlazeWM workspace.
     Workspace(Direction),
     /// Slide to the neighboring view.
@@ -192,6 +208,9 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
                     }
                 }
                 Base::Expanded => effects.push(Effect::CancelCollapseTimer),
+                Base::Peek if out_of_stash(&next) => {
+                    effects.push(Effect::CancelCollapseTimer);
+                }
                 Base::Peek => {}
             }
         }
@@ -201,6 +220,12 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
             next.used = false;
             next.wheel = 0;
             match next.base {
+                // Pulled out of the stash: it goes back after the close delay,
+                // not the moment the pointer slips off.
+                Base::Peek if out_of_stash(&next) => {
+                    effects.push(Effect::CancelHoverTimer);
+                    effects.push(Effect::StartCollapseTimer);
+                }
                 Base::Peek => {
                     next.base = Base::Compact;
                     next.revealed = false;
@@ -235,7 +260,8 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
             }
         }
         Event::CollapseElapsed => {
-            if next.base == Base::Expanded && !next.pointer_over {
+            let open = next.base == Base::Expanded || out_of_stash(&next);
+            if open && !next.pointer_over {
                 collapse(&mut next);
             }
         }
@@ -269,20 +295,48 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
         Event::Drag(on) => next.drag = on,
         Event::StashHotkey => {
             next.stashed = !next.stashed;
+            if next.pressing {
+                next.pressing = false;
+                effects.push(Effect::CancelRevealTimer);
+            }
             effects.push(Effect::CancelHoverTimer);
             effects.push(Effect::CancelCollapseTimer);
             collapse(&mut next);
         }
         Event::EdgeReveal => {
-            if config.behavior.edge_reveal
-                && matches!(next.visible(), Visible::Hidden | Visible::Stashed)
-            {
-                next.stashed = false;
+            let away = matches!(next.visible(), Visible::Hidden | Visible::Stashed);
+            if !config.behavior.edge_reveal || !away {
+                // Nothing to bring back.
+            } else if next.stashed {
+                // A stashed island gives way only to a push that lasts.
+                if !next.pressing {
+                    next.pressing = true;
+                    effects.push(Effect::StartRevealTimer);
+                    effects.push(Effect::Press(true));
+                }
+            } else {
                 next.revealed = next.fullscreen;
                 next.base = Base::Peek;
                 if config.behavior.open_on == OpenOn::Hover {
                     effects.push(Effect::StartHoverTimer);
                 }
+            }
+        }
+        Event::EdgeRelease => {
+            if next.pressing {
+                next.pressing = false;
+                effects.push(Effect::CancelRevealTimer);
+                effects.push(Effect::Press(false));
+            }
+        }
+        Event::RevealElapsed => {
+            if next.pressing {
+                next.pressing = false;
+                next.revealed = true;
+                next.base = Base::Peek;
+                next.pointer_over = true;
+                // It is there to be used: only a click opens it this time.
+                next.used = true;
             }
         }
         Event::Fullscreen(on) => {
@@ -305,6 +359,11 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
         effects.push(Effect::Show { from, to });
     }
     (next, effects)
+}
+
+/// Whether the island was pulled out of the stash and rests there.
+fn out_of_stash(state: &State) -> bool {
+    state.base == Base::Peek && state.stashed && state.revealed
 }
 
 /// The compact island is being worked with, so it must not open under the

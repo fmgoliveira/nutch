@@ -42,6 +42,7 @@ behavior:
   stash_hotkey: "Win+Alt+N"
   hide_in_fullscreen: true
   edge_reveal: true      # pointer at top edge reveals a stashed/hidden island as Peek
+  reveal_delay: 250ms    # push against the top edge this long to pull out a stashed island
   app_rules:             # per-app behavior while that exe is foreground
     - exe: "eldenring.exe"
       mode: strip        # strip | hide | normal

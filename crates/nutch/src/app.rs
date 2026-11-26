@@ -43,7 +43,9 @@ use crate::foreground;
 use crate::gestures::{self, DragWatch};
 use crate::hotkeys::{self, ExpandedInput};
 use crate::hud;
-use crate::island_window::{COLLAPSE_TIMER, HOVER_TIMER, IslandWindow, Look, TIMER_SPAN};
+use crate::island_window::{
+    COLLAPSE_TIMER, HOVER_TIMER, IslandWindow, Look, REVEAL_TIMER, TIMER_SPAN,
+};
 use crate::keys;
 use crate::language;
 use crate::lock_keys::{self, Locks};
@@ -59,6 +61,8 @@ use crate::winevents::{self, WinEvents};
 
 /// The icon of a layout switch.
 const KEYBOARD: char = '\u{E765}';
+/// `WM_MOUSELEAVE`, which lives in a feature module of its own.
+const WM_MOUSELEAVE: u32 = 0x02A3;
 /// Controller timer for the next activity change.
 const ACTIVITY_TIMER: usize = 3;
 /// Controller timer for the next change of a clock.
@@ -380,6 +384,8 @@ impl App {
                 self.effect(index, effect);
             }
             self.watch_expanded();
+        } else if message.message == WM_MOUSELEAVE {
+            self.event(index, Event::EdgeRelease);
         }
         true
     }
@@ -1057,13 +1063,15 @@ impl App {
                 self.scheduler.tick(now);
                 self.activity_changed();
             }
-            id if (HOVER_TIMER..COLLAPSE_TIMER + TIMER_SPAN).contains(&id) => {
+            id if (HOVER_TIMER..REVEAL_TIMER + TIMER_SPAN).contains(&id) => {
                 // SAFETY: each of these countdowns fires once.
                 let _ = unsafe { KillTimer(controller, id) };
                 if id < COLLAPSE_TIMER {
                     self.event(id - HOVER_TIMER, Event::HoverElapsed);
-                } else {
+                } else if id < REVEAL_TIMER {
                     self.event(id - COLLAPSE_TIMER, Event::CollapseElapsed);
+                } else {
+                    self.event(id - REVEAL_TIMER, Event::RevealElapsed);
                 }
             }
             _ => {}
