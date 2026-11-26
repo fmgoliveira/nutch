@@ -1,5 +1,6 @@
 //! Config types, state store, messages and pure logic. No Windows UI code.
 
+pub mod action;
 pub mod activity;
 pub mod config;
 pub mod duration;
@@ -10,6 +11,7 @@ pub mod island;
 pub mod msg;
 pub mod provider;
 pub mod shape;
+pub mod store;
 pub mod surface;
 pub mod text;
 pub mod tokens;

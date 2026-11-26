@@ -1,0 +1,158 @@
+//! What the island shows: the compact, activity and expanded layers of one
+//! monitor, and the widgets in them.
+
+pub mod activity;
+pub mod compact;
+pub mod widgets;
+
+use std::sync::Arc;
+
+use nutch_core::config::Config;
+use nutch_core::island::Visible;
+use nutch_core::store::Store;
+use nutch_core::tokens::{Rgb, Tokens};
+use nutch_render::anim;
+use nutch_render::graphics::Graphics;
+use nutch_render::text::{TextEngine, TextVisual};
+use windows::UI::Composition::{CompositionObject, Compositor, ContainerVisual};
+use windows::core::{Interface, Result};
+
+use crate::paint::Paint;
+
+/// Everything drawing needs. Lengths in `tokens` are device-independent; use
+/// [`Ctx::px`].
+#[allow(dead_code)] // Used by the widgets that follow.
+pub struct Ctx<'a> {
+    pub compositor: &'a Compositor,
+    pub graphics: &'a Graphics,
+    pub text: &'a TextEngine,
+    pub config: &'a Config,
+    pub store: &'a Store,
+    pub tokens: Arc<Tokens>,
+    pub scale: f32,
+    pub dpi: u32,
+    /// The device name of this island's monitor, such as `\\.\DISPLAY1`.
+    pub device: &'a str,
+    /// The Windows accent color, or the configured one.
+    pub accent: Rgb,
+}
+
+#[allow(dead_code)]
+impl<'a> Ctx<'a> {
+    pub fn new(shared: &Shared<'a>, scale: f32, dpi: u32, device: &'a str) -> Self {
+        Ctx {
+            compositor: shared.compositor,
+            graphics: &shared.paint.graphics,
+            text: &shared.paint.text,
+            config: shared.config,
+            store: shared.store,
+            tokens: nutch_core::tokens::get(),
+            scale,
+            dpi,
+            device,
+            accent: shared.accent,
+        }
+    }
+
+    /// Device-independent pixels to whole physical pixels.
+    pub fn px(&self, dip: f32) -> f32 {
+        (dip * self.scale).round()
+    }
+
+    /// A visual of a string in the given style and color.
+    pub fn label(
+        &self,
+        text: &str,
+        token: nutch_core::text::TypeToken,
+        color: (Rgb, f32),
+        max_width: Option<f32>,
+    ) -> Result<TextVisual> {
+        let mut visual = TextVisual::new(self.compositor)?;
+        visual.set_max_width(max_width.map(|width| self.px(width) as u32));
+        self.set_label(&mut visual, text, token, color)?;
+        Ok(visual)
+    }
+
+    /// Redraws `visual` if the string or its style changed.
+    pub fn set_label(
+        &self,
+        visual: &mut TextVisual,
+        text: &str,
+        token: nutch_core::text::TypeToken,
+        color: (Rgb, f32),
+    ) -> Result<bool> {
+        visual.set(
+            self.graphics,
+            self.text,
+            text,
+            token,
+            color.0,
+            color.1,
+            self.dpi,
+        )
+    }
+
+    pub fn primary(&self) -> (Rgb, f32) {
+        (self.tokens.color.ink.primary, 1.0)
+    }
+
+    pub fn secondary(&self) -> (Rgb, f32) {
+        let ink = self.tokens.color.ink.secondary;
+        (ink.color, ink.opacity)
+    }
+}
+
+/// The parts of a [`Ctx`] that are the same on every monitor.
+pub struct Shared<'a> {
+    pub compositor: &'a Compositor,
+    pub paint: &'a Paint,
+    pub config: &'a Config,
+    pub store: &'a Store,
+    pub accent: Rgb,
+}
+
+/// A container of the given size in pixels.
+pub fn container(compositor: &Compositor, width: f32, height: f32) -> Result<ContainerVisual> {
+    let visual = compositor.CreateContainerVisual()?;
+    visual.SetSize(nutch_render::draw::v2(width, height))?;
+    Ok(visual)
+}
+
+pub fn place<T: Interface>(visual: &T, x: f32, y: f32) -> Result<()> {
+    visual
+        .cast::<windows::UI::Composition::Visual>()?
+        .SetOffset(anim::center_point(x.round(), y.round()))
+}
+
+/// Keeps `visual` horizontally centered on the island, at `y` below the top of
+/// its visible part.
+pub fn center_on<T: Interface>(visual: &T, body: &CompositionObject, y: f32) -> Result<()> {
+    let own: CompositionObject = visual.cast()?;
+    anim::bind(
+        visual,
+        "Offset",
+        &format!(
+            "Vector3(Floor((body.Size.X - own.Size.X) / 2 + 0.5), \
+             Floor(Max(0, -body.Offset.Y) + {y}), 0)"
+        ),
+        &[("body", body), ("own", &own)],
+    )
+}
+
+/// Which layer a state shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayerKind {
+    Compact,
+    Activity,
+    Expanded,
+    None,
+}
+
+pub fn layer_for(visible: Visible) -> LayerKind {
+    match visible {
+        Visible::Compact | Visible::Peek => LayerKind::Compact,
+        Visible::Activity(_) => LayerKind::Activity,
+        Visible::Expanded(_) => LayerKind::Expanded,
+        Visible::Hidden | Visible::Stashed => LayerKind::None,
+    }
+}

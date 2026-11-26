@@ -11,7 +11,6 @@ use windows::core::Result;
 use crate::system::DeviceWatch;
 use crate::window::{self, Window};
 
-#[allow(dead_code)] // Content layers come next.
 pub struct Paint {
     pub noise: CompositionDrawingSurface,
     _device_watch: Option<DeviceWatch>,

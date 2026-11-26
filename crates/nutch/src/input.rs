@@ -28,6 +28,7 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 pub struct HitWindow {
     window: Window,
     hover: Hover,
+    pointer: (i32, i32),
 }
 
 impl HitWindow {
@@ -39,7 +40,13 @@ impl HitWindow {
         Ok(Self {
             window,
             hover: Hover::default(),
+            pointer: (0, 0),
         })
+    }
+
+    /// Where the pointer was last, in window pixels.
+    pub fn pointer(&self) -> (i32, i32) {
+        self.pointer
     }
 
     pub fn window(&self) -> &Window {
@@ -85,6 +92,19 @@ impl HitWindow {
 
     /// The pointer events a queued message for this window stands for.
     pub fn translate(&mut self, message: &MSG) -> [Option<PointerEvent>; 2] {
+        if matches!(
+            message.message,
+            WM_MOUSEMOVE
+                | WM_LBUTTONDOWN
+                | WM_LBUTTONUP
+                | WM_RBUTTONDOWN
+                | WM_RBUTTONUP
+                | WM_MBUTTONDOWN
+                | WM_MBUTTONUP
+        ) {
+            let POINT { x, y } = point(message);
+            self.pointer = (x, y);
+        }
         let one = |event| [Some(event), None];
         match message.message {
             WM_MOUSEMOVE => {

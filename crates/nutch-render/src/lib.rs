@@ -1,11 +1,14 @@
 //! Composition helpers: island visual, springs, surfaces, drawing, acrylic.
 
+pub mod anim;
+pub mod draw;
 mod effect;
 mod flare;
 pub mod glass;
 pub mod graphics;
 pub mod icons;
 pub mod island;
+pub mod layer;
 pub mod text;
 
 use nutch_core::tokens::Rgb;
