@@ -161,8 +161,8 @@ impl IslandWindow {
         target.SetRoot(island.visual())?;
 
         let profile = config.profile_for(&monitor.device, monitor.primary);
-        let playing = shared.is_some_and(|shared| playing(shared));
-        let views = shown_views(&profile.views, playing);
+        let media = shared.is_some_and(|shared| shared.store.media.is_some());
+        let views = shown_views(&profile.views, media);
         let content = shared.and_then(|shared| {
             let ctx = Ctx::new(shared, scale, monitor.dpi, &monitor.device);
             Content::new(&ctx, &island, &profile, &views, view)
@@ -504,7 +504,7 @@ impl IslandWindow {
     /// Rebuilds the pages if the music changed which views there are, keeping
     /// the view that was open last.
     fn offer_views(&mut self, shared: &Shared) -> Result<()> {
-        let wanted = shown_views(&self.profile.views, playing(shared));
+        let wanted = shown_views(&self.profile.views, shared.store.media.is_some());
         if wanted == self.views {
             return Ok(());
         }
