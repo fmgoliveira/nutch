@@ -6,6 +6,7 @@ mod claude;
 mod clock;
 mod glyph;
 mod media;
+mod script;
 mod stat;
 mod workspaces;
 
@@ -65,6 +66,11 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
         "active_window" => Some(boxed(active_window::Window::new(ctx))),
         "clock" => Some(boxed(clock::Clock::new(ctx))),
         "workspaces" => Some(boxed(workspaces::Workspaces::new(ctx))),
-        _ => None,
+        _ => ctx
+            .config
+            .scripts
+            .iter()
+            .find(|script| script.id == name)
+            .map(|found| boxed(script::ScriptItem::new(ctx, found))),
     }
 }

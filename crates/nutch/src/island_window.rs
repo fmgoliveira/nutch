@@ -101,6 +101,8 @@ pub struct IslandWindow {
     tint: Option<Rgb>,
     /// The height of the current view, in device-independent pixels.
     expanded_height: f32,
+    /// The height the current activity needs.
+    activity_height: f32,
     /// Watches the top edge while the island is hidden or stashed.
     edge: Option<Window>,
     /// The top edge brought the island back; the gap above it counts as it.
@@ -175,6 +177,7 @@ impl IslandWindow {
             index,
             tint: None,
             expanded_height: tokens::get().size.expanded.min_height,
+            activity_height: tokens::get().size.activity.height_single,
             edge: None,
             from_edge: false,
             fullscreen: None,
@@ -419,9 +422,7 @@ impl IslandWindow {
                 compact.width + 2.0 * t.size.peek_grow,
                 compact.height + t.size.peek_grow,
             ),
-            Visible::Activity(_) => {
-                Target::new(t.size.activity.width, t.size.activity.height_single)
-            }
+            Visible::Activity(_) => Target::new(t.size.activity.width, self.activity_height),
             Visible::Expanded(_) => Target::new(t.size.expanded.width, self.expanded_height),
         }
     }
@@ -447,10 +448,14 @@ impl IslandWindow {
         let Some(content) = &mut self.content else {
             return;
         };
-        if let Some(activity) = activity
-            && let Err(err) = content.activity.update(&ctx, activity)
-        {
-            log::warn!("activity: {err}");
+        let mut grown = false;
+        if let Some(activity) = activity {
+            if let Err(err) = content.activity.update(&ctx, activity) {
+                log::warn!("activity: {err}");
+            }
+            let height = ActivityView::height(&ctx, activity);
+            grown = height != self.activity_height;
+            self.activity_height = height;
         }
         let mut resize = content
             .compact
@@ -468,7 +473,10 @@ impl IslandWindow {
         self.expanded_height = height;
         let visible = self.state.visible();
         resize &= matches!(visible, Visible::Compact | Visible::Peek);
-        if resize || taller && matches!(visible, Visible::Expanded(_)) {
+        if resize
+            || taller && matches!(visible, Visible::Expanded(_))
+            || grown && matches!(visible, Visible::Activity(_))
+        {
             let target = self.target_for(visible, shared.config);
             if let Err(err) = self.morph(target, ctx.tokens.motion.spring.morph) {
                 log::error!("resize failed: {err}");

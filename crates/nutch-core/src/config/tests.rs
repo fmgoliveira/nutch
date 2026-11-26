@@ -108,3 +108,30 @@ fn the_schema_accepts_the_example_file() {
     assert!(errors.is_empty(), "{errors:#?}");
     assert!(!validator.is_valid(&serde_json::json!({ "appearence": {} })));
 }
+
+#[test]
+fn scripts_join_their_slot_once() {
+    let config = Config::parse(
+        "scripts:\n  - { id: build, slot: right }\n  - { id: seen, slot: left, command: x }\n\
+         profiles: { full: { compact: { center: [seen] } } }",
+    )
+    .unwrap();
+    let profile = config.profile_for("x", true);
+    assert_eq!(profile.compact.center, ["seen"]);
+    assert_eq!(profile.compact.right, ["build"]);
+    assert!(profile.compact.left.is_empty());
+}
+
+#[test]
+fn bad_scripts_are_refused() {
+    for yaml in [
+        "scripts: [ { id: 'a b' } ]",
+        "scripts: [ { id: clock } ]",
+        "scripts: [ { id: a }, { id: a } ]",
+        "scripts: [ { id: a, command: ' ' } ]",
+        "scripts: [ { id: a, view: home } ]",
+        "scripts: [ { id: a, colour: red } ]",
+    ] {
+        assert!(Config::parse(yaml).is_err(), "{yaml}");
+    }
+}
