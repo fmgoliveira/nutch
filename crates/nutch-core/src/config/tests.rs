@@ -33,6 +33,7 @@ fn rejects_values_out_of_range() {
         "appearance: { offset_top: -1 }",
         "widgets: { clock: { format: '%Q' } }",
         "appearance: { motion_scale: 3 }",
+        "appearance: { tint_amount: 0.7 }",
         "appearance: { accent: blue }",
         "behavior: { open_hotkey: A }",
         "behavior: { hover_delay: 3 }",

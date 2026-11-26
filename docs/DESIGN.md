@@ -45,7 +45,7 @@ Laid out like Windows 11 Settings: a page list with icons on the left, then a ti
 - Slots are configured per monitor profile (`docs/CONFIG.md`). Empty slots take 0 width; island width = padding + slots + gaps, clamped to min/max, animated with `spring.morph`.
 - Center slot is centered on the island, not between neighbors.
 - While media is playing, equalizer bars join the left slot after the workspace dots, which always stay.
-- While media is playing and `appearance.media_tint` is on, the glass takes the album color at `color.media_tint_opacity`, as do the bars.
+- While media is playing and `appearance.media_tint` is on, the glass takes the album color at `appearance.tint_amount` (`color.media_tint_opacity`), as do the bars.
 
 ## Expanded views
 
