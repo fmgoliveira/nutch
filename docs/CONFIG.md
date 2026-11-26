@@ -78,13 +78,13 @@ profiles:
       left: [workspaces, media]
       center: [clock]
       right: [claude, wifi, bluetooth, language, battery, notifications_badge, updates_badge]
-    views: [home, calendar, system, controls, tray, inbox]
+    views: [home, system, controls, tray, inbox]
   lite:
     compact:
       left: [workspaces, media]
       center: [clock]
       right: [claude, wifi, bluetooth, language, battery]
-    views: [home, calendar, controls, tray]
+    views: [home, controls, tray]
 
 activities:            # per activity kind: enabled, duration, priority
   media.track_changed: { enabled: true, duration: 2.5s, priority: 2 }

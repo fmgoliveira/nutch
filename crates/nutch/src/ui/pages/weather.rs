@@ -3,6 +3,7 @@
 
 use nutch_core::text::TypeToken;
 use nutch_core::weather::{Condition, Hour, Report, Weather, condition, degrees};
+use nutch_render::anim;
 use nutch_render::draw::{Panel, Sparkline, v2};
 use nutch_render::layer::Layer;
 use nutch_render::sky;
@@ -25,6 +26,8 @@ const GRAPH: f32 = 22.0;
 struct Shown {
     weather: Option<Weather>,
     expanded: bool,
+    /// Sharing the column with the date card.
+    half: bool,
 }
 
 pub struct WeatherTile {
@@ -33,6 +36,8 @@ pub struct WeatherTile {
     shown: Option<Shown>,
     /// Now and the hours, cross-faded by a click.
     faces: Option<[Layer; 2]>,
+    /// The surface, which grows to the whole column for the hours.
+    back: Option<Panel>,
     /// The tile on the page, as (left, top, width, height).
     rect: (f32, f32, f32, f32),
 }
@@ -70,6 +75,7 @@ impl WeatherTile {
             expanded: false,
             shown: None,
             faces: None,
+            back: None,
             rect: (0.0, 0.0, 0.0, 0.0),
         })
     }
@@ -79,67 +85,138 @@ impl WeatherTile {
         self.expanded = false;
     }
 
-    /// Draws the tile at `rect` on the page if anything changed.
-    pub fn update(&mut self, ctx: &Ctx, rect: (f32, f32, f32, f32)) -> Result<()> {
+    /// The height of the top half of a column `height` tall.
+    pub fn half_height(ctx: &Ctx, height: f32) -> f32 {
+        ((height - ctx.px(ctx.tokens.island.gap)) / 2.0).floor()
+    }
+
+    /// Whether it has grown over the date card's half.
+    pub fn covers(&self) -> bool {
+        self.shown
+            .as_ref()
+            .is_some_and(|shown| shown.half && shown.expanded)
+    }
+
+    /// Draws the tile if anything changed. `rect` is the whole column on the
+    /// page; with `half` it takes the top of it until it is clicked.
+    pub fn update(&mut self, ctx: &Ctx, rect: (f32, f32, f32, f32), half: bool) -> Result<()> {
         let wanted = Shown {
             weather: ctx.store.weather.clone(),
             expanded: self.expanded,
+            half,
         };
         if self.shown.as_ref() == Some(&wanted) {
             return Ok(());
         }
-        let (left, top, width, height) = rect;
-        self.rect = rect;
+        let (left, top, width, column) = rect;
+        let small = Self::half_height(ctx, column);
+        // The tile as it is now, which is also what can be clicked.
+        let height = if half && !wanted.expanded {
+            small
+        } else {
+            column
+        };
+        self.rect = (left, top, width, height);
         let face = usize::from(wanted.expanded);
-        // A click only swaps which face shows; new data redraws both.
+        // A click only swaps which face shows; anything else redraws both.
         let redraw = self.faces.is_none()
             || self
                 .shown
                 .as_ref()
-                .is_none_or(|shown| shown.weather != wanted.weather);
+                .is_none_or(|shown| shown.weather != wanted.weather || shown.half != wanted.half);
         if redraw {
             let t = &ctx.tokens;
             let children = self.root.Children()?;
             children.RemoveAll()?;
-            self.root.SetSize(v2(width, height))?;
+            self.root.SetSize(v2(width, column))?;
             place(&self.root, left, top)?;
             let radius = ctx.px(t.radius.island_max - t.island.padding);
+            // Room below the column, so that a spring's overshoot shows.
             let back = Panel::new(
                 ctx.compositor,
                 width,
-                height,
+                column + ctx.px(t.island.padding),
                 radius,
                 t.color.tile.color,
                 t.color.tile.opacity,
             )?;
+            back.geometry.SetSize(v2(width, height))?;
             children.InsertAtTop(&back.visual)?;
+            self.back = Some(back);
             let mut faces = [
                 Layer::new(ctx.compositor, &self.root)?,
                 Layer::new(ctx.compositor, &self.root)?,
             ];
             let [now, hours] = [faces[0].content(), faces[1].content()];
+            // What the first face has to fill.
+            let first = if half { small } else { column };
             match &wanted.weather {
                 Some(Weather::Ready(report)) => {
-                    Self::now(ctx, now, report, width, height)?;
-                    Self::hourly(ctx, hours, report, width, height)?;
+                    if half {
+                        Self::brief(ctx, now, report, width, first)?;
+                    } else {
+                        Self::now(ctx, now, report, width, first)?;
+                    }
+                    Self::hourly(ctx, hours, report, width, column)?;
                 }
-                Some(Weather::Unlocated) => Self::unlocated(ctx, now, width, height)?,
+                Some(Weather::Unlocated) => Self::unlocated(ctx, now, width, first)?,
                 // Not heard from yet.
                 None => {
                     let icon = glyph(ctx, CLOUD, TypeToken::IconToggle, ctx.secondary())?;
                     let (w, h) = icon.size();
-                    place(icon.visual(), (width - w) / 2.0, (height - h) / 2.0)?;
+                    place(icon.visual(), (width - w) / 2.0, (first - h) / 2.0)?;
                     now.Children()?.InsertAtTop(icon.visual())?;
                 }
             }
             faces[face].show_now()?;
             self.faces = Some(faces);
-        } else if let Some(faces) = &mut self.faces {
-            faces[1 - face].hide()?;
-            faces[face].show((width, height), (width / 2.0, height / 2.0), ctx.scale)?;
+        } else {
+            if half && let Some(back) = &self.back {
+                let spring = ctx.tokens.motion.spring.morph;
+                anim::spring(&back.geometry, "Size.Y", height, spring)?;
+            }
+            if let Some(faces) = &mut self.faces {
+                faces[1 - face].hide()?;
+                faces[face].show((width, column), (width / 2.0, column / 2.0), ctx.scale)?;
+            }
         }
         self.shown = Some(wanted);
         Ok(())
+    }
+
+    /// Now in half the column: the icon and temperature over the caption.
+    fn brief(
+        ctx: &Ctx,
+        into: &ContainerVisual,
+        report: &Report,
+        width: f32,
+        height: f32,
+    ) -> Result<()> {
+        let padding = ctx.px(PADDING);
+        let space = ctx.px(ctx.tokens.space[1]);
+        let icon = picture(
+            ctx,
+            report.code,
+            report.day,
+            TypeToken::IconToggle,
+            ctx.secondary(),
+        )?;
+        let temperature = ctx.label(
+            &degrees(report.temperature),
+            TypeToken::DisplayMd,
+            ctx.primary(),
+            None,
+        )?;
+        let caption = Self::caption(ctx, report, width - 2.0 * padding)?;
+        let head = temperature.size().1;
+        let y = ((height - head - caption.size().1) / 2.0).round();
+        place(&icon, padding, y + (head - icon.Size()?.Y) / 2.0)?;
+        place(temperature.visual(), padding + icon.Size()?.X + space, y)?;
+        place(caption.visual(), padding, y + head)?;
+        let children = into.Children()?;
+        children.InsertAtTop(&icon)?;
+        children.InsertAtTop(temperature.visual())?;
+        children.InsertAtTop(caption.visual())
     }
 
     fn unlocated(ctx: &Ctx, into: &ContainerVisual, width: f32, height: f32) -> Result<()> {
