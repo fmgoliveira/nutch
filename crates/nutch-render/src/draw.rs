@@ -1,6 +1,7 @@
 //! Small building blocks of content: filled rounded rectangles, rings and
 //! bitmaps. Sizes and positions are physical pixels.
 
+use nutch_core::store::Pixels;
 use nutch_core::tokens::Rgb;
 use windows::UI::Composition::{
     CompositionColorBrush, CompositionDrawingSurface, CompositionRoundedRectangleGeometry,
@@ -13,7 +14,7 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_BITMAP_PROPERTIES1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-use windows::core::{Interface, Result};
+use windows::core::Result;
 use windows_numerics::Vector2;
 
 use crate::graphics::{self, Graphics};
@@ -117,14 +118,6 @@ impl Ring {
     }
 }
 
-/// A premultiplied BGRA bitmap.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Pixels {
-    pub width: u32,
-    pub height: u32,
-    pub data: Vec<u8>,
-}
-
 /// A sprite showing a bitmap scaled to a rounded square or rectangle.
 pub struct Bitmap {
     pub visual: SpriteVisual,
@@ -151,7 +144,6 @@ impl Bitmap {
             geometry.SetCornerRadius(v2(radius, radius))?;
             visual.SetClip(&compositor.CreateGeometricClipWithGeometry(&geometry)?)?;
         }
-        visual.cast::<windows::UI::Composition::Visual>()?;
         Ok(Self { visual })
     }
 }

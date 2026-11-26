@@ -59,6 +59,17 @@ impl TypeToken {
     }
 }
 
+/// At most `max` characters, the last one an ellipsis if text was cut.
+pub fn shorten(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let mut short: String = text.chars().take(max.saturating_sub(1)).collect();
+    short.truncate(short.trim_end().len());
+    short.push('\u{2026}');
+    short
+}
+
 /// A map that forgets its oldest entry once full.
 pub struct BoundedCache<K, V> {
     entries: HashMap<K, V>,
@@ -107,6 +118,13 @@ impl<K: Clone + Eq + Hash, V: Clone> BoundedCache<K, V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortens_by_characters() {
+        assert_eq!(shorten("short", 5), "short");
+        assert_eq!(shorten("longer text", 8), "longer\u{2026}");
+        assert_eq!(shorten("ábcdé", 4), "ábc\u{2026}");
+    }
 
     #[test]
     fn builds_each_key_once() {
