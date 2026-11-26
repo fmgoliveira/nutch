@@ -6,11 +6,11 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32};
 use nutch_core::config::file::Watcher;
-use nutch_core::tokens::{self, Rgb};
 
 use crate::document::Document;
 use crate::pages;
 use crate::system::{self, Monitor, Sampler, Usage};
+use crate::theme;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -20,12 +20,37 @@ enum Page {
     About,
 }
 
-const PAGES: [(Page, &str); 4] = [
-    (Page::Appearance, "Appearance"),
-    (Page::Behavior, "Behavior"),
-    (Page::Monitors, "Monitors"),
-    (Page::About, "About"),
+/// Page, name, icon and the line under the title.
+const PAGES: [(Page, &str, char, &str); 4] = [
+    (
+        Page::Appearance,
+        "Appearance",
+        '\u{E790}',
+        "How the island looks and moves",
+    ),
+    (
+        Page::Behavior,
+        "Behavior",
+        '\u{E713}',
+        "How it opens and gets out of the way",
+    ),
+    (
+        Page::Monitors,
+        "Monitors",
+        '\u{E7F4}',
+        "Which profile each screen uses",
+    ),
+    (
+        Page::About,
+        "About",
+        '\u{E946}',
+        "What Nutch is costing you",
+    ),
 ];
+
+/// Width of the page list, and the widest the page content gets.
+const SIDEBAR: f32 = 196.0;
+const CONTENT: f32 = 760.0;
 
 /// How often the About page reads the island process.
 const SAMPLE_EVERY: Duration = Duration::from_secs(1);
@@ -46,29 +71,62 @@ pub struct Settings {
     warned: bool,
 }
 
-fn color(rgb: Rgb, opacity: f32) -> Color32 {
-    let (r, g, b) = rgb.channels();
-    Color32::from_rgba_unmultiplied(r, g, b, (opacity * 255.0).round() as u8)
+/// One entry of the page list: a pill with an accent mark when selected.
+fn entry(ui: &mut egui::Ui, selected: bool, icon: char, name: &str) -> egui::Response {
+    let p = theme::palette();
+    let size = egui::vec2(ui.available_width(), 38.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let painter = ui.painter();
+    if selected || response.hovered() {
+        let fill = if selected { p.control } else { p.card };
+        painter.rect_filled(rect, theme::CONTROL_RADIUS, fill);
+    }
+    if selected {
+        let mark = egui::Rect::from_center_size(
+            egui::pos2(rect.left() + 2.0, rect.center().y),
+            egui::vec2(3.0, 16.0),
+        );
+        painter.rect_filled(mark, 2.0, p.accent);
+    }
+    painter.text(
+        egui::pos2(rect.left() + 22.0, rect.center().y),
+        egui::Align2::CENTER_CENTER,
+        icon,
+        theme::icon(15.0),
+        if selected { p.ink } else { p.dim },
+    );
+    painter.text(
+        egui::pos2(rect.left() + 42.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        name,
+        egui::FontId::proportional(14.0),
+        p.ink,
+    );
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Dark, with the colors of the island.
-fn visuals() -> egui::Visuals {
-    let t = tokens::get();
-    let mut visuals = egui::Visuals::dark();
-    visuals.override_text_color = Some(color(t.color.ink.primary, 1.0));
-    // Mostly the tint, so that the system backdrop still shows.
-    visuals.panel_fill = color(t.color.glass.tint, t.color.glass.tint_opacity);
-    visuals.window_fill = color(t.color.glass.fallback, 1.0);
-    visuals.extreme_bg_color = color(t.color.glass.fallback, 1.0);
-    if let Some(accent) = system::accent() {
-        visuals.selection.bg_fill = color(accent, t.color.accent_tile_opacity);
-    }
-    visuals
+/// A strip across the page for something that needs attention.
+fn banner(ui: &mut egui::Ui, color: Color32, text: &str, action: &str) -> bool {
+    let mut clicked = false;
+    egui::Frame::new()
+        .fill(color.gamma_multiply(0.14))
+        .stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.5)))
+        .corner_radius(theme::CARD_RADIUS)
+        .inner_margin(egui::Margin::symmetric(16, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(text);
+                clicked = ui.button(action).clicked();
+            });
+        });
+    ui.add_space(6.0);
+    clicked
 }
 
 impl Settings {
     pub fn new(context: &eframe::CreationContext, path: PathBuf) -> Self {
-        context.egui_ctx.set_visuals(visuals());
+        theme::apply(&context.egui_ctx);
         system::apply_backdrop(context);
         if let Err(err) = nutch_core::config::file::prepare(&path) {
             log::warn!("cannot prepare {}: {err}", path.display());
@@ -82,9 +140,17 @@ impl Settings {
             repaint.request_repaint();
         })
         .ok();
+        // Debug builds can start on a given page, to look at it.
+        let wanted = cfg!(debug_assertions)
+            .then(|| std::env::var("NUTCH_SETTINGS_PAGE").ok())
+            .flatten();
+        let page = PAGES
+            .into_iter()
+            .find(|(_, name, ..)| Some(*name) == wanted.as_deref())
+            .map_or(Page::Appearance, |(page, ..)| page);
         Self {
             document,
-            page: Page::Appearance,
+            page,
             capturing: None,
             autostart: system::autostart(),
             monitors: system::monitors(),
@@ -110,6 +176,55 @@ impl Settings {
     }
 }
 
+impl Settings {
+    fn page_contents(&mut self, ui: &mut egui::Ui) {
+        // Clear of the scroll bar.
+        ui.set_max_width(CONTENT.min(ui.available_width() - 16.0));
+        let p = theme::palette();
+        let (_, name, _, about) = PAGES
+            .into_iter()
+            .find(|(page, ..)| *page == self.page)
+            .unwrap_or(PAGES[0]);
+        ui.add_space(20.0);
+        ui.heading(name);
+        ui.label(egui::RichText::new(about).color(p.dim));
+        ui.add_space(14.0);
+
+        let warn = ui.visuals().warn_fg_color;
+        let error = ui.visuals().error_fg_color;
+        if let Some(text) = self.document.error.clone()
+            && banner(ui, error, &text, "Reload the file")
+        {
+            self.document.reload();
+        }
+        // Nothing can be changed until the warning is read.
+        let locked = self.document.has_comments && !self.warned;
+        if locked
+            && banner(
+                ui,
+                warn,
+                "Your config has comments. Saving from here drops them.",
+                "Understood",
+            )
+        {
+            self.warned = true;
+        }
+        if locked && self.page != Page::About {
+            ui.disable();
+        }
+        let config = &mut self.document.config;
+        match self.page {
+            Page::Appearance => pages::appearance(ui, config),
+            Page::Behavior => {
+                pages::behavior(ui, config, &mut self.capturing, &mut self.autostart);
+            }
+            Page::Monitors => pages::monitors(ui, config, &self.monitors),
+            Page::About => pages::about(ui, self.usage),
+        }
+        ui.add_space(24.0);
+    }
+}
+
 impl eframe::App for Settings {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.0; 4]
@@ -124,51 +239,38 @@ impl eframe::App for Settings {
         }
         self.sample(&ctx);
 
-        egui::Panel::left("pages").resizable(false).show(ui, |ui| {
-            ui.add_space(8.0);
-            for (page, name) in PAGES {
-                ui.selectable_value(&mut self.page, page, name);
-            }
-        });
-        egui::CentralPanel::default_margins().show(ui, |ui| {
-            if let Some(error) = &self.document.error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
-                if ui.button("Reload the file").clicked() {
-                    self.document.reload();
+        let p = theme::palette();
+        egui::Panel::left("pages")
+            .resizable(false)
+            .exact_size(SIDEBAR)
+            .frame(
+                egui::Frame::new()
+                    .fill(p.sidebar)
+                    .inner_margin(egui::Margin::symmetric(10, 16)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(12.0);
+                    ui.label(egui::RichText::new("Nutch").font(theme::semibold(18.0)));
+                });
+                ui.add_space(12.0);
+                ui.spacing_mut().item_spacing.y = 4.0;
+                for (page, name, icon, _) in PAGES {
+                    if entry(ui, self.page == page, icon, name).clicked() {
+                        self.page = page;
+                    }
                 }
-                ui.separator();
-            }
-            if self.document.has_comments && !self.warned {
-                ui.horizontal_wrapped(|ui| {
-                    ui.colored_label(
-                        ui.visuals().warn_fg_color,
-                        "Your config has comments. Saving from here drops them.",
-                    );
-                    if ui.button("Understood").clicked() {
-                        self.warned = true;
-                    }
-                });
-                ui.separator();
-            }
-            // Nothing can be changed until the warning is read.
-            let locked = self.document.has_comments && !self.warned;
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    if locked && self.page != Page::About {
-                        ui.disable();
-                    }
-                    let config = &mut self.document.config;
-                    match self.page {
-                        Page::Appearance => pages::appearance(ui, config),
-                        Page::Behavior => {
-                            pages::behavior(ui, config, &mut self.capturing, &mut self.autostart);
-                        }
-                        Page::Monitors => pages::monitors(ui, config, &self.monitors),
-                        Page::About => pages::about(ui, self.usage),
-                    }
-                });
-        });
+            });
+        let frame = egui::Frame::new()
+            .fill(p.page)
+            .inner_margin(egui::Margin::symmetric(28, 0));
+        egui::CentralPanel::default_margins()
+            .frame(frame)
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| self.page_contents(ui));
+            });
 
         // A rule without a program is still being typed.
         let incomplete = self
