@@ -9,8 +9,7 @@
 use nutch_core::hit::{Button, HitShape, Hover, PointerEvent};
 use windows::Win32::Foundation::{COLORREF, POINT};
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateEllipticRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, HRGN, RGN_DIFF,
-    RGN_OR, SetWindowRgn,
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, HRGN, RGN_OR, SetWindowRgn,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -180,7 +179,6 @@ fn region(shape: HitShape) -> Result<HRGN> {
         bottom,
         radius,
         round_top,
-        flare,
     } = shape;
     // SAFETY: plain GDI region calls; every temporary region is deleted.
     unsafe {
@@ -193,23 +191,6 @@ fn region(shape: HitShape) -> Result<HRGN> {
             let square_top = CreateRectRgn(left, top, right, (bottom - radius).max(top));
             CombineRgn(Some(rounded), Some(rounded), Some(square_top), RGN_OR);
             let _ = DeleteObject(square_top.into());
-        }
-        if flare > 0 {
-            // A square beside each top corner, minus the quarter circle that
-            // makes the flare concave.
-            for (square_left, circle_left) in [(left - flare, left - 2 * flare), (right, right)] {
-                let corner = CreateRectRgn(square_left, top, square_left + flare, top + flare);
-                let circle = CreateEllipticRgn(
-                    circle_left,
-                    top,
-                    circle_left + 2 * flare + 1,
-                    top + 2 * flare + 1,
-                );
-                CombineRgn(Some(corner), Some(corner), Some(circle), RGN_DIFF);
-                CombineRgn(Some(rounded), Some(rounded), Some(corner), RGN_OR);
-                let _ = DeleteObject(circle.into());
-                let _ = DeleteObject(corner.into());
-            }
         }
         Ok(rounded)
     }

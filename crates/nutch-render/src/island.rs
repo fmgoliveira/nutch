@@ -39,6 +39,8 @@ pub struct Island {
     content: ContainerVisual,
     /// Counts pushes and stashes, so a finished snap-back knows if it is stale.
     pushes: Arc<AtomicU32>,
+    /// The curves that hold the push bulge to the screen edge.
+    flares: Vec<ContainerVisual>,
     clip_geometry: CompositionRoundedRectangleGeometry,
     /// Cross-faded over the solid fill: the body's sprite and the flares'.
     /// Empty when the effect could not be built.
@@ -124,6 +126,7 @@ impl Island {
             .chain(acrylic_brush)
             .chain(std::iter::once(&tint_brush))
             .collect();
+        let mut flares = Vec::new();
         for side in [flare::Side::Left, flare::Side::Right] {
             let mut flare = flare::add(compositor, &root, &body, &brushes, side, scale)?;
             // The acrylic is the second fill, between the solid and the tint.
@@ -132,6 +135,7 @@ impl Island {
                 sprite.SetOpacity(0.0)?;
                 acrylic.push(sprite);
             }
+            flares.push(flare.holder);
         }
 
         let spring = |property: &HSTRING| -> Result<SpringScalarNaturalMotionAnimation> {
@@ -152,6 +156,7 @@ impl Island {
             body,
             content,
             pushes: Arc::default(),
+            flares,
             clip_geometry,
             acrylic,
             tint,
@@ -199,7 +204,12 @@ impl Island {
     pub fn set_stashed(&self, stashed: bool) -> Result<()> {
         // A push that is still snapping back must not move it afterwards.
         self.pushes.fetch_add(1, Ordering::Relaxed);
-        let (layout, _) = self.target_layout();
+        let (layout, variant) = self.target_layout();
+        // Coming out as a pill, the curves shrink away with the springs; a
+        // notch is straight, so they go at once.
+        if variant == Variant::Notch {
+            self.show_flares(false)?;
+        }
         let away = if stashed {
             self.stash_offset(layout)
         } else {
@@ -233,6 +243,7 @@ impl Island {
         let clip: CompositionObject = self.clip_geometry.cast()?;
 
         if pressing {
+            self.show_flares(true)?;
             // Back from the stash position: the bulge is drawn at the edge.
             crate::anim::curve(&self.root, "Offset.Y", 0.0, 0.0, RESIST, duration_ms)?;
             for (object, property, from, to) in [
@@ -272,6 +283,12 @@ impl Island {
             Ok(())
         }))?;
         Ok(())
+    }
+
+    fn show_flares(&self, shown: bool) -> Result<()> {
+        self.flares
+            .iter()
+            .try_for_each(|flare| flare.SetIsVisible(shown))
     }
 
     /// How far up the whole island goes to be out of sight.

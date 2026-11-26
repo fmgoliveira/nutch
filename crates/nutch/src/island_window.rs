@@ -195,7 +195,7 @@ impl IslandWindow {
 
     fn hit_shape(&self) -> HitShape {
         let (layout, variant) = self.island.target_layout();
-        hit_shape(layout, variant, self.canvas.0, self.scale)
+        hit_shape(layout, variant, self.canvas.0)
     }
 
     /// Moves the hit region to the island's target shape. Called when a morph
