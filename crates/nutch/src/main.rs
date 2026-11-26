@@ -4,6 +4,8 @@
 mod app;
 #[cfg(debug_assertions)]
 mod debug_keys;
+#[cfg(debug_assertions)]
+mod debug_pipe;
 #[cfg(any(debug_assertions, feature = "demo"))]
 mod demo;
 mod input;
