@@ -57,6 +57,7 @@ impl Placeholder {
         let root = container(ctx.compositor, width, height)?;
         let glyph = match view {
             View::Home => '\u{E80F}',
+            View::Calendar => '\u{E787}',
             View::System => '\u{E9D9}',
             View::Controls => '\u{E9E9}',
             View::Tray => '\u{E8A9}',
@@ -99,6 +100,7 @@ impl Page for Placeholder {
 pub fn create(ctx: &Ctx, view: View) -> Result<Box<dyn Page>> {
     Ok(match view {
         View::Home => Box::new(home::Home::new(ctx)?),
+        View::Calendar => Box::new(calendar::Month::new(ctx)?),
         View::System => Box::new(system::System::new(ctx)?),
         _ => Box::new(Placeholder::new(ctx, view)?),
     })

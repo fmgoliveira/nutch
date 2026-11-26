@@ -8,8 +8,9 @@ use crate::controls::{divider, row, section, switch};
 use crate::fields::note;
 use crate::theme::{self, PILL, palette};
 
-const VIEWS: [(View, &str, char); 5] = [
+const VIEWS: [(View, &str, char); 6] = [
     (View::Home, "Home", '\u{E80F}'),
+    (View::Calendar, "Calendar", '\u{E787}'),
     (View::System, "System", '\u{E9D9}'),
     (View::Controls, "Controls", '\u{E9E9}'),
     (View::Tray, "Tray", '\u{E8A9}'),
