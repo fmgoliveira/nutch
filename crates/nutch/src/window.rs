@@ -3,21 +3,29 @@
 
 use nutch_core::geometry::Rect;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmSetWindowAttribute};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Power::POWERBROADCAST_SETTING;
+use windows::Win32::System::SystemServices::GUID_POWER_SAVING_STATUS;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, IDC_ARROW,
-    LoadCursorW, MA_NOACTIVATE, PostMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SetTimer,
-    SetWindowLongPtrW, ShowWindow, WINDOW_EX_STYLE, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_MOUSEACTIVATE, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    LoadCursorW, MA_NOACTIVATE, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW,
+    SW_SHOWNOACTIVATE, SetTimer, SetWindowLongPtrW, ShowWindow, WINDOW_EX_STYLE, WM_APP,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_MOUSEACTIVATE, WM_POWERBROADCAST, WM_SETTINGCHANGE,
+    WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
-use windows::core::{PCWSTR, Result, w};
+use windows::core::{BOOL, PCWSTR, Result, w};
 
 const ISLAND_CLASS: PCWSTR = w!("NutchIsland");
 const CONTROLLER_CLASS: PCWSTR = w!("NutchController");
 
 /// Posted to the controller by an island window whose DPI changed.
 const WM_APP_DISPLAYS_CHANGED: u32 = WM_APP;
+/// Posted to the controller; `wparam` is 1 while battery saver is on.
+pub const WM_APP_BATTERY_SAVER: u32 = WM_APP + 1;
+/// Posted to the controller when a system setting may have changed.
+pub const WM_APP_SETTINGS_CHANGED: u32 = WM_APP + 2;
 /// Controller timer that collapses a burst of display messages into one rebuild.
 pub const REBUILD_TIMER: usize = 1;
 const REBUILD_DELAY_MS: u32 = 250;
@@ -90,6 +98,20 @@ impl Window {
         self.0
     }
 
+    /// Lets `Compositor::CreateHostBackdropBrush` see what is behind us.
+    pub fn enable_host_backdrop(&self) -> Result<()> {
+        let enabled = BOOL::from(true);
+        // SAFETY: the attribute takes a BOOL, passed with its size.
+        unsafe {
+            DwmSetWindowAttribute(
+                self.0,
+                DWMWA_USE_HOSTBACKDROPBRUSH,
+                (&raw const enabled).cast(),
+                size_of::<BOOL>() as u32,
+            )
+        }
+    }
+
     pub fn show(&self) {
         // SAFETY: the handle is a live window owned by this value. The result
         // is the previous visibility, not an error.
@@ -145,8 +167,37 @@ unsafe extern "system" fn controller_proc(
         schedule_rebuild(hwnd);
         return LRESULT(0);
     }
+    if message == WM_SETTINGCHANGE {
+        post(hwnd, WM_APP_SETTINGS_CHANGED, 0);
+    }
+    if message == WM_POWERBROADCAST && wparam.0 == PBT_POWERSETTINGCHANGE as usize {
+        // SAFETY: for this event the system passes a POWERBROADCAST_SETTING
+        // that is valid while the message is being handled.
+        let setting = unsafe { &*(lparam.0 as *const POWERBROADCAST_SETTING) };
+        if setting.PowerSetting == GUID_POWER_SAVING_STATUS && setting.DataLength >= 1 {
+            post(
+                hwnd,
+                WM_APP_BATTERY_SAVER,
+                usize::from(setting.Data[0] != 0),
+            );
+        }
+        return LRESULT(1);
+    }
     // SAFETY: forwards the message exactly as received.
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+}
+
+/// Queues a message for the loop, which owns the application state.
+fn post(window: HWND, message: u32, wparam: usize) {
+    // SAFETY: neither parameter is a pointer.
+    if let Err(err) = unsafe { PostMessageW(Some(window), message, WPARAM(wparam), LPARAM(0)) } {
+        log::warn!("PostMessageW failed: {err}");
+    }
+}
+
+/// Asks the loop to rebuild the islands, from any thread.
+pub fn request_rebuild(controller: isize) {
+    post(HWND(controller as *mut _), WM_APP_DISPLAYS_CHANGED, 0);
 }
 
 unsafe extern "system" fn island_proc(
@@ -160,20 +211,10 @@ unsafe extern "system" fn island_proc(
         WM_DPICHANGED => {
             // The windows are rebuilt at the new scale, so the suggested
             // rectangle in `lparam` is not used.
-            // SAFETY: reads back the controller handle stored at creation and
-            // posts a message without pointers to it.
-            unsafe {
-                let controller = HWND(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut _);
-                if !controller.is_invalid()
-                    && let Err(err) = PostMessageW(
-                        Some(controller),
-                        WM_APP_DISPLAYS_CHANGED,
-                        WPARAM(0),
-                        LPARAM(0),
-                    )
-                {
-                    log::warn!("PostMessageW failed: {err}");
-                }
+            // SAFETY: reads back the controller handle stored at creation.
+            let controller = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
+            if controller != 0 {
+                request_rebuild(controller);
             }
             LRESULT(0)
         }

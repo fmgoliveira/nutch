@@ -6,5 +6,20 @@ publish.workspace = true
 
 [dependencies]
 nutch-core.workspace = true
-windows = { workspace = true, features = ["Foundation", "UI_Composition"] }
+windows = { workspace = true, features = [
+    "Foundation",
+    "Graphics_DirectX",
+    "Graphics_Effects",
+    "UI_Composition",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_System_WinRT_Composition",
+    "Win32_System_WinRT_Graphics_Direct2D",
+] }
+# Needed by the `implement` macro.
+windows-core.workspace = true
 windows-numerics.workspace = true

@@ -2,4 +2,5 @@
 
 pub mod geometry;
 pub mod shape;
+pub mod surface;
 pub mod tokens;
