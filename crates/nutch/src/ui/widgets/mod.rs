@@ -1,6 +1,7 @@
 //! The widgets of the compact slots.
 
 mod clock;
+mod workspaces;
 
 use nutch_core::action::Action;
 use nutch_core::clock::Tick;
@@ -42,6 +43,7 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
     }
     match name {
         "clock" => Some(boxed(clock::Clock::new(ctx))),
+        "workspaces" => Some(boxed(workspaces::Workspaces::new(ctx))),
         _ => None,
     }
 }
