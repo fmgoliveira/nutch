@@ -97,7 +97,7 @@ DesktopWindowTarget.Root (ContainerVisual)
 - **Drawing device:** Direct3D 11 on the WARP rasterizer (the surfaces are tiny and static, and this keeps the GPU driver out of the process). Device removal and `RenderingDeviceReplaced` rebuild the island windows.
 - **Springs:** `Compositor.CreateSpringVector2Animation()` / `CreateSpringScalarAnimation()`, with `DampingRatio` and `Period` from `tokens.yaml` (Composition's natural frequency is `1/Period` rad/s, measured in Phase 0). Starting a new animation on the same property retargets from the current value and velocity.
 - **Concentric radii:** inner tiles use an `ExpressionAnimation` `outer.CornerRadius - padding`.
-- **Text and icons:** `CompositionGraphicsDevice` from a D3D11/D2D device (`ICompositorInterop::CreateGraphicsDevice`), draw with `ICompositionDrawingSurfaceInterop::BeginDraw` using DirectWrite. Cache text layouts. Redraw only on content change. Handle device lost (`RenderingDeviceReplaced`).
+- **Text and icons:** `CompositionGraphicsDevice` from a D3D11/D2D device (`ICompositorInterop::CreateGraphicsDevice`), draw with `ICompositionDrawingSurfaceInterop::BeginDraw` using DirectWrite. Cache text layouts. Redraw only on content change. Grayscale antialiasing (ClearType needs an opaque surface). `display_lg`, `display_md` and `title` use the Display cut, the smaller styles the Text cut, as in the blueprint. Debug builds and `--features demo` show a placeholder clock and icon. Handle device lost (`RenderingDeviceReplaced`).
 
 ## Island state machine (`nutch-core`, pure)
 

@@ -24,6 +24,8 @@ pub mod color {
     pub const BLUR_RADIUS: f32 = 30.0;
     pub const SATURATION: f32 = 1.7;
     pub const NOISE_OPACITY: f32 = 0.02;
+    pub const INK_PRIMARY: Rgb = Rgb(0xF4F6FA);
+    pub const INK_SECONDARY_OPACITY: f32 = 0.62;
     pub const STROKE: Rgb = Rgb(0xFFFFFF);
     pub const STROKE_OPACITY: f32 = 0.10;
     pub const HIGHLIGHT: Rgb = Rgb(0xFFFFFF);
@@ -35,6 +37,7 @@ pub mod color {
 }
 
 pub mod island {
+    pub const PADDING: f32 = 16.0;
     pub const OFFSET_TOP_FLOATING: f32 = 5.0;
     pub const OFFSET_TOP_NOTCH: f32 = 0.0;
 }
@@ -43,6 +46,23 @@ pub mod size {
     pub const COMPACT_HEIGHT: f32 = 36.0;
     pub const EXPANDED_WIDTH: f32 = 640.0;
     pub const EXPANDED_MAX_HEIGHT: f32 = 440.0;
+}
+
+/// `type`: sizes and weights of `type.scale`.
+pub mod type_scale {
+    pub const TABULAR_NUMERALS: bool = true;
+    pub const DISPLAY_LG: (f32, u16) = (30.0, 600);
+    pub const DISPLAY_MD: (f32, u16) = (20.0, 600);
+    pub const TITLE: (f32, u16) = (15.0, 600);
+    pub const BODY: (f32, u16) = (13.0, 500);
+    pub const COMPACT: (f32, u16) = (12.5, 600);
+    pub const CAPTION: (f32, u16) = (11.5, 500);
+}
+
+pub mod icon {
+    pub const SIZE: f32 = 16.0;
+    pub const SIZE_TOGGLE: f32 = 20.0;
+    pub const SIZE_MEDIA_CONTROLS: f32 = 18.0;
 }
 
 pub mod radius {
@@ -165,6 +185,35 @@ mod tests {
             .map(|v| v.as_f64().unwrap() as f32)
             .collect();
         assert_eq!(motion::EASING_STANDARD.to_vec(), easing);
+    }
+
+    #[test]
+    fn match_type_and_icon_tokens() {
+        assert_eq!(color::INK_PRIMARY, rgb("color.ink.primary"));
+        assert_eq!(
+            color::INK_SECONDARY_OPACITY,
+            number("color.ink.secondary.opacity")
+        );
+        assert_eq!(island::PADDING, number("island.padding"));
+        assert_eq!(yaml("type.numerals").as_str(), Some("tabular"));
+        for (token, name) in [
+            (type_scale::DISPLAY_LG, "display_lg"),
+            (type_scale::DISPLAY_MD, "display_md"),
+            (type_scale::TITLE, "title"),
+            (type_scale::BODY, "body"),
+            (type_scale::COMPACT, "compact"),
+            (type_scale::CAPTION, "caption"),
+        ] {
+            let key = |field| format!("type.scale.{name}.{field}");
+            assert_eq!(token.0, number(&key("size")), "{name}");
+            assert_eq!(f32::from(token.1), number(&key("weight")), "{name}");
+        }
+        assert_eq!(icon::SIZE, number("icon.size"));
+        assert_eq!(icon::SIZE_TOGGLE, number("icon.size_toggle"));
+        assert_eq!(
+            icon::SIZE_MEDIA_CONTROLS,
+            number("icon.size_media_controls")
+        );
     }
 
     #[test]

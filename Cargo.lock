@@ -111,6 +111,7 @@ version = "0.1.0"
 name = "nutch-render"
 version = "0.1.0"
 dependencies = [
+ "log",
  "nutch-core",
  "windows",
  "windows-core",

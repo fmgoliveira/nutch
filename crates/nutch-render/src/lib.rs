@@ -3,7 +3,9 @@
 mod effect;
 pub mod glass;
 pub mod graphics;
+pub mod icons;
 pub mod island;
+pub mod text;
 
 use nutch_core::tokens::Rgb;
 use windows::UI::Color;
