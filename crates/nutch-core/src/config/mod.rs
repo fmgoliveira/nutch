@@ -85,6 +85,8 @@ pub struct Appearance {
     /// `system` or `#RRGGBB`.
     pub accent: String,
     pub media_tint: bool,
+    /// How strongly the album color washes the glass, 0 to 0.6.
+    pub tint_amount: f32,
     /// 0.5 to 2.0.
     pub motion_scale: f32,
     pub reduced_motion: ReducedMotion,
@@ -101,6 +103,7 @@ impl Default for Appearance {
             surface: Surface::Auto,
             accent: "system".to_owned(),
             media_tint: true,
+            tint_amount: 0.22,
             motion_scale: 1.0,
             reduced_motion: ReducedMotion::Auto,
             tokens: Overrides::new(),
@@ -690,6 +693,9 @@ impl Config {
         if !(0.0..=32.0).contains(&appearance.offset_top) {
             return Err(ConfigError::new("appearance.offset_top must be 0 to 32"));
         }
+        if !(0.0..=0.6).contains(&appearance.tint_amount) {
+            return Err(ConfigError::new("appearance.tint_amount must be 0 to 0.6"));
+        }
         if !(0.5..=2.0).contains(&appearance.motion_scale) {
             return Err(ConfigError::new(
                 "appearance.motion_scale must be 0.5 to 2.0",
@@ -728,6 +734,9 @@ impl Config {
         let mut tokens = tokens::build(&appearance.tokens).map_err(ConfigError::new)?;
         if !appearance.tokens.contains_key("island.offset_top_floating") {
             tokens.island.offset_top_floating = appearance.offset_top;
+        }
+        if !appearance.tokens.contains_key("color.media_tint_opacity") {
+            tokens.color.media_tint_opacity = appearance.tint_amount;
         }
         if appearance.accent != "system" {
             tokens.color.accent = appearance.accent.clone();
