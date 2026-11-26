@@ -7,6 +7,7 @@ mod controls;
 mod document;
 mod pages;
 mod system;
+mod theme;
 
 use std::path::PathBuf;
 
@@ -27,8 +28,8 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title(TITLE)
-            .with_inner_size([760.0, 560.0])
-            .with_min_inner_size([620.0, 420.0])
+            .with_inner_size([880.0, 640.0])
+            .with_min_inner_size([720.0, 480.0])
             // So that the system backdrop shows through.
             .with_transparent(true),
         ..Default::default()
