@@ -85,7 +85,7 @@ motion:
   # so period = response / (2 * pi) reproduces the response of docs/blueprint.html.
   spring:
     morph:    { response: 0.42, damping: 0.80, period: 0.0668 }   # size/radius changes
-    expand:   { response: 0.48, damping: 0.80, period: 0.0764 }   # compact -> expanded
+    expand:   { response: 0.48, damping: 0.70, period: 0.0764 }   # compact -> expanded
     collapse: { response: 0.36, damping: 0.92, period: 0.0573 }   # no overshoot
     pop:      { response: 0.32, damping: 0.62, period: 0.0509 }   # HUD, peek
     page:     { response: 0.46, damping: 0.80, period: 0.0732 }   # view paging + indicator
