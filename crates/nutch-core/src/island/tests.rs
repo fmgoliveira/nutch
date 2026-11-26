@@ -3,8 +3,13 @@
 use super::*;
 use Event::*;
 
+/// The defaults, with the wheel as turned: away from the user is next.
+fn plain() -> Config {
+    Config::parse("behavior: { scroll: { invert: false } }").unwrap()
+}
+
 fn run(state: State, events: &[Event]) -> (State, Vec<Effect>) {
-    let config = Config::default();
+    let config = plain();
     events
         .iter()
         .fold((state, Vec::new()), |(state, mut all), &event| {
@@ -133,6 +138,23 @@ fn compact_wheel_switches_workspaces_once_per_notch() {
     assert_eq!(effects, [Effect::Workspace(Direction::Previous)]);
     // Turning around starts a new notch.
     assert_eq!(run(State::new(3), &[wheel(80), wheel(-80)]).1, []);
+}
+
+#[test]
+fn the_wheel_is_inverted_by_default() {
+    let wheel = Wheel {
+        delta: 120,
+        now_ms: 0,
+    };
+    let config = Config::default();
+    assert_eq!(
+        step(State::new(3), wheel, &config).1,
+        [Effect::Workspace(Direction::Previous)]
+    );
+    assert_eq!(
+        step(expanded(), wheel, &config).0.visible(),
+        Visible::Expanded(2)
+    );
 }
 
 #[test]
