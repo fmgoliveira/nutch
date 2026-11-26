@@ -66,6 +66,27 @@ impl Panel {
     }
 }
 
+/// A solid lightning bolt filling a box of the given size: charging.
+pub fn bolt(compositor: &Compositor, width: f32, height: f32, color: Rgb) -> Result<ShapeVisual> {
+    // The outline, as fractions of the box.
+    const POINTS: [(f32, f32); 6] = [
+        (0.66, 0.0),
+        (0.08, 0.58),
+        (0.46, 0.58),
+        (0.34, 1.0),
+        (0.92, 0.42),
+        (0.54, 0.42),
+    ];
+    let points = POINTS.map(|(x, y)| v2(x * width, y * height));
+    let geometry = compositor.CreatePathGeometryWithPath(&crate::flare::polygon(&points)?)?;
+    let shape = compositor.CreateSpriteShapeWithGeometry(&geometry)?;
+    shape.SetFillBrush(&compositor.CreateColorBrushWithColor(crate::opaque(color))?)?;
+    let visual = compositor.CreateShapeVisual()?;
+    visual.SetSize(v2(width, height))?;
+    visual.Shapes()?.Append(&shape)?;
+    Ok(visual)
+}
+
 /// A ring that fills clockwise from the top: a track and the value over it.
 pub struct Ring {
     pub visual: ShapeVisual,
