@@ -1,4 +1,4 @@
-//! The Appearance, Behavior, Widgets, Monitors and About pages.
+//! The Appearance, Behavior, Monitors and About pages.
 
 use eframe::egui::{
     self, Align2, ComboBox, CornerRadius, RichText, Sense, Stroke, StrokeKind, Ui, vec2,
@@ -8,6 +8,7 @@ use nutch_core::config::{AppMode, AppRule, Config, Shape};
 use crate::controls::{
     card, choice, choice_control, divider, duration, hotkey, number, row, section, switch, toggle,
 };
+use crate::fields::typed;
 use crate::system::{self, Monitor, Usage};
 use crate::theme::{self, card_radius, palette};
 
@@ -175,6 +176,75 @@ pub fn appearance(ui: &mut Ui, config: &mut Config) {
             &mut a.reduced_motion,
         );
     });
+    section(ui, "Design tokens", |ui| tokens(ui, &mut a.tokens));
+}
+
+/// Overrides of `docs/design/tokens.yaml` by dotted key.
+fn tokens(ui: &mut Ui, overrides: &mut nutch_core::tokens::Overrides) {
+    let mut change = None;
+    for (key, value) in overrides.iter() {
+        ui.push_id(key, |ui| {
+            row(ui, '\u{E8EC}', key, "", |ui| {
+                let trash = RichText::new('\u{E74D}').font(theme::icon(14.0));
+                if ui.button(trash).on_hover_text("Remove").clicked() {
+                    change = Some((key.clone(), None));
+                }
+                let mut new = value.clone();
+                typed(ui, "value", &mut new, 140.0, ToString::to_string, |text| {
+                    serde_yaml_ng::from_str(text).ok()
+                });
+                if new != *value {
+                    change = Some((key.clone(), Some(new)));
+                }
+            });
+        });
+        divider(ui);
+    }
+    match change {
+        Some((key, Some(value))) => {
+            overrides.insert(key, value);
+        }
+        Some((key, None)) => {
+            overrides.remove(&key);
+        }
+        None => {}
+    }
+    row(
+        ui,
+        '\u{E710}',
+        "Override a token",
+        "By its dotted key",
+        |ui| {
+            let id = ui.make_persistent_id("new token");
+            let mut key = ui
+                .data_mut(|data| data.get_temp::<String>(id))
+                .unwrap_or_default();
+            let known = current(&key);
+            if ui
+                .add_enabled(known.is_some(), egui::Button::new("Add"))
+                .clicked()
+                && let Some(value) = known
+            {
+                overrides.insert(std::mem::take(&mut key), value);
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut key)
+                    .hint_text("key")
+                    .desired_width(220.0),
+            );
+            ui.data_mut(|data| data.insert_temp(id, key));
+        },
+    );
+}
+
+/// The default of a token, if there is one of that dotted key.
+fn current(key: &str) -> Option<serde_json::Value> {
+    let embedded = include_str!("../../../docs/design/tokens.yaml");
+    let mut value: serde_json::Value = serde_yaml_ng::from_str(embedded).ok()?;
+    for part in key.split('.') {
+        value = value.get_mut(part)?.take();
+    }
+    (!value.is_object()).then_some(value)
 }
 
 pub fn behavior(
@@ -363,62 +433,6 @@ pub fn behavior(
                     });
                 }
             },
-        );
-    });
-}
-
-/// The widgets that can be left off the closed island.
-const WIDGETS: [(&str, &str, char); 7] = [
-    ("workspaces", "Workspaces", '\u{E8A9}'),
-    ("media", "Media bars", '\u{E8D6}'),
-    ("clock", "Clock", '\u{E916}'),
-    ("wifi", "Wi-Fi", '\u{E701}'),
-    ("bluetooth", "Bluetooth", '\u{E702}'),
-    ("language", "Keyboard language", '\u{E765}'),
-    ("battery", "Battery", '\u{E83F}'),
-];
-
-pub fn widgets(ui: &mut Ui, config: &mut Config) {
-    let w = &mut config.widgets;
-    section(ui, "On the closed island", |ui| {
-        for (index, (name, label, icon)) in WIDGETS.into_iter().enumerate() {
-            if index > 0 {
-                divider(ui);
-            }
-            row(ui, icon, label, "", |ui| {
-                let mut shown = !w.hidden.iter().any(|hidden| hidden == name);
-                if switch(ui, &mut shown).changed() {
-                    w.hidden.retain(|hidden| hidden != name);
-                    if !shown {
-                        w.hidden.push(name.to_owned());
-                    }
-                }
-            });
-        }
-    });
-    section(ui, "When they show, and how", |ui| {
-        toggle(
-            ui,
-            '\u{E702}',
-            "Bluetooth only when connected",
-            "A click on it turns the radio off, so it leaves too",
-            &mut w.bluetooth.only_connected,
-        );
-        divider(ui);
-        choice(
-            ui,
-            '\u{E83F}',
-            "Battery",
-            "A ring, or the percentage",
-            &mut w.battery.style,
-        );
-        divider(ui);
-        toggle(
-            ui,
-            '\u{E765}',
-            "Always show the keyboard code",
-            "Off, it shows only away from your first layout",
-            &mut w.language.always_show,
         );
     });
 }

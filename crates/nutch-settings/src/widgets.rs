@@ -1,0 +1,501 @@
+//! The Widgets page: a card per `widgets.<name>` block, the script widgets and
+//! the hook endpoint.
+
+use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
+
+use eframe::egui::{self, RichText, Ui};
+use nutch_core::config::{Auto, Config, Location, Place, Script, Slot, View, Widgets};
+use nutch_core::duration::Dur;
+use nutch_core::weather::{Found, places, search_url};
+
+use crate::controls::{choice, choice_control, divider, row, section, switch, toggle};
+use crate::fields::{duration, levels, list, note, split, text, typed};
+use crate::theme;
+
+/// The widgets that can be left off the closed island.
+const HIDEABLE: [(&str, &str, char); 10] = [
+    ("workspaces", "Workspaces", '\u{E8A9}'),
+    ("media", "Media bars", '\u{E8D6}'),
+    ("clock", "Clock", '\u{E916}'),
+    ("claude", "Claude usage", '\u{E99A}'),
+    ("cpu", "CPU ring", '\u{EEA1}'),
+    ("ram", "RAM ring", '\u{EEA0}'),
+    ("wifi", "Wi-Fi", '\u{E701}'),
+    ("bluetooth", "Bluetooth", '\u{E702}'),
+    ("language", "Keyboard language", '\u{E765}'),
+    ("battery", "Battery", '\u{E83F}'),
+];
+
+type Search = Receiver<Result<Vec<Found>, String>>;
+
+#[derive(Default)]
+pub struct State {
+    query: String,
+    /// A search under way.
+    waiting: Option<Search>,
+    found: Vec<Found>,
+    message: String,
+    alias: String,
+}
+
+fn search(ctx: egui::Context, query: String) -> Search {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(15)))
+            .user_agent(concat!("Nutch/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .into();
+        let found = agent
+            .get(search_url(&query))
+            .call()
+            .and_then(|mut response| response.body_mut().read_to_string())
+            .map_err(|err| format!("The search failed: {err}"))
+            .and_then(|body| places(&body).ok_or_else(|| "The answer cannot be read".to_owned()));
+        // The page may have been closed.
+        let _ = tx.send(found);
+        ctx.request_repaint();
+    });
+    rx
+}
+
+fn weather(ui: &mut Ui, w: &mut Widgets, state: &mut State) {
+    let weather = &mut w.weather;
+    choice(ui, '\u{E9CA}', "Units", "", &mut weather.units);
+    divider(ui);
+    duration(
+        ui,
+        '\u{E916}',
+        "Refresh every",
+        "At least 1m",
+        &mut weather.interval,
+    );
+    divider(ui);
+    let auto = matches!(weather.location, Location::Auto(_));
+    let help = match &weather.location {
+        Location::Auto(_) => "Found by Windows".to_owned(),
+        Location::Place(place) => {
+            format!("{} ({:.2}, {:.2})", place.name, place.lat, place.lon)
+        }
+    };
+    row(ui, '\u{E707}', "Location", &help, |ui| {
+        if !auto && ui.button("Find automatically").clicked() {
+            weather.location = Location::Auto(Auto::Auto);
+        }
+    });
+    divider(ui);
+    row(ui, '\u{E721}', "Set a place", "Search by name", |ui| {
+        let busy = state.waiting.is_some();
+        let clicked = ui.add_enabled(!busy, egui::Button::new("Search")).clicked();
+        let entered = ui
+            .add(
+                egui::TextEdit::singleline(&mut state.query)
+                    .hint_text("city")
+                    .desired_width(180.0),
+            )
+            .lost_focus()
+            && ui.input(|input| input.key_pressed(egui::Key::Enter));
+        if (clicked || entered) && !busy && !state.query.trim().is_empty() {
+            state.found.clear();
+            state.message = "Searching\u{2026}".to_owned();
+            state.waiting = Some(search(ui.ctx().clone(), state.query.clone()));
+        }
+    });
+    if let Some(waiting) = &state.waiting
+        && let Ok(answer) = waiting.try_recv()
+    {
+        state.waiting = None;
+        match answer {
+            Ok(found) => {
+                state.message = if found.is_empty() {
+                    "Nothing by that name".to_owned()
+                } else {
+                    String::new()
+                };
+                state.found = found;
+            }
+            Err(message) => state.message = message,
+        }
+    }
+    if !state.message.is_empty() {
+        note(ui, &state.message);
+    }
+    let mut chosen = None;
+    for (index, place) in state.found.iter().enumerate() {
+        ui.push_id(index, |ui| {
+            row(ui, '\u{E707}', &place.name, &place.region, |ui| {
+                if ui.button("Use").clicked() {
+                    chosen = Some(place.clone());
+                }
+            });
+        });
+    }
+    if let Some(place) = chosen {
+        weather.location = Location::Place(Place {
+            lat: place.lat,
+            lon: place.lon,
+            name: place.name,
+        });
+        state.found.clear();
+    }
+}
+
+fn bluetooth(ui: &mut Ui, w: &mut Widgets, state: &mut State) {
+    let bluetooth = &mut w.bluetooth;
+    toggle(
+        ui,
+        '\u{E702}',
+        "Only when connected",
+        "A click on it turns the radio off, so it leaves too",
+        &mut bluetooth.only_connected,
+    );
+    let mut removed = None;
+    for (device, icon) in &mut bluetooth.aliases {
+        divider(ui);
+        ui.push_id(device, |ui| {
+            row(ui, '\u{E7F6}', device, "Its icon", |ui| {
+                let trash = RichText::new('\u{E74D}').font(theme::icon(14.0));
+                if ui.button(trash).on_hover_text("Remove").clicked() {
+                    removed = Some(device.clone());
+                }
+                ui.add(egui::TextEdit::singleline(icon).desired_width(110.0));
+            });
+        });
+    }
+    if let Some(device) = removed {
+        bluetooth.aliases.remove(&device);
+    }
+    divider(ui);
+    row(
+        ui,
+        '\u{E710}',
+        "Device alias",
+        "Name, or part of it",
+        |ui| {
+            let name = state.alias.trim().to_owned();
+            if ui
+                .add_enabled(!name.is_empty(), egui::Button::new("Add"))
+                .clicked()
+            {
+                bluetooth.aliases.insert(name, "headphones".to_owned());
+                state.alias.clear();
+            }
+            ui.add(egui::TextEdit::singleline(&mut state.alias).desired_width(180.0));
+        },
+    );
+}
+
+/// A dropdown with a "none" entry.
+fn optional<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    salt: &str,
+    value: &mut Option<T>,
+    options: &[(T, &str)],
+) {
+    let shown = options
+        .iter()
+        .find(|(option, _)| Some(*option) == *value)
+        .map_or("None", |(_, name)| name);
+    egui::ComboBox::from_id_salt(salt)
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(value, None, "None");
+            for &(option, name) in options {
+                ui.selectable_value(value, Some(option), name);
+            }
+        });
+}
+
+fn script(ui: &mut Ui, script: &mut Script) -> bool {
+    let mut removed = false;
+    row(ui, '\u{E756}', "Id", "Letters, digits, - and _", |ui| {
+        let trash = RichText::new('\u{E74D}').font(theme::icon(14.0));
+        removed = ui.button(trash).on_hover_text("Remove").clicked();
+        ui.add(egui::TextEdit::singleline(&mut script.id).desired_width(180.0));
+    });
+    row(
+        ui,
+        '\u{E756}',
+        "Command",
+        "Empty: fed by the hook only",
+        |ui| {
+            let mut command = script.command.clone().unwrap_or_default();
+            if ui
+                .add(egui::TextEdit::singleline(&mut command).desired_width(360.0))
+                .changed()
+            {
+                script.command = (!command.trim().is_empty()).then_some(command);
+            }
+        },
+    );
+    row(
+        ui,
+        '\u{E916}',
+        "Mode",
+        "Run now and then, or keep reading",
+        |ui| {
+            choice_control(ui, "mode", &mut script.mode);
+        },
+    );
+    duration(ui, '\u{E916}', "Interval", "", &mut script.interval);
+    row(ui, '\u{E7B3}', "Shows as", "", |ui| {
+        choice_control(ui, "render", &mut script.render);
+    });
+    row(ui, '\u{E80A}', "Slot", "On every profile", |ui| {
+        let slots = [
+            (Slot::Left, "Left"),
+            (Slot::Center, "Center"),
+            (Slot::Right, "Right"),
+        ];
+        optional(ui, "slot", &mut script.slot, &slots);
+    });
+    row(ui, '\u{E9D9}', "View tile", "", |ui| {
+        optional(ui, "view", &mut script.view, &[(View::System, "System")]);
+    });
+    removed
+}
+
+fn scripts(ui: &mut Ui, config: &mut Config) {
+    let mut removed = None;
+    for (index, entry) in config.scripts.iter_mut().enumerate() {
+        section(ui, if index == 0 { "Script widgets" } else { "" }, |ui| {
+            ui.push_id(("script", index), |ui| {
+                if script(ui, entry) {
+                    removed = Some(index);
+                }
+            });
+        });
+        ui.add_space(4.0);
+    }
+    if let Some(index) = removed {
+        config.scripts.remove(index);
+    }
+    section(
+        ui,
+        if config.scripts.is_empty() {
+            "Script widgets"
+        } else {
+            ""
+        },
+        |ui| {
+            row(
+                ui,
+                '\u{E710}',
+                "Your own widget",
+                "A program that prints JSON (docs/SCRIPTS.md)",
+                |ui| {
+                    if ui.button("Add script").clicked() {
+                        let id = (1..)
+                            .map(|n| format!("script{n}"))
+                            .find(|id| config.scripts.iter().all(|s| s.id != *id))
+                            .unwrap_or_default();
+                        config.scripts.push(Script {
+                            id,
+                            command: None,
+                            mode: Default::default(),
+                            interval: Dur::secs(30),
+                            render: Default::default(),
+                            slot: Some(Slot::Right),
+                            view: None,
+                        });
+                    }
+                },
+            );
+        },
+    );
+    section(ui, "Hook endpoint", |ui| {
+        toggle(
+            ui,
+            '\u{E968}',
+            "Listen on this machine",
+            "Other programs can post popups and widget values",
+            &mut config.hooks.enabled,
+        );
+        divider(ui);
+        row(ui, '\u{E968}', "Port", "On 127.0.0.1 only", |ui| {
+            typed(
+                ui,
+                "port",
+                &mut config.hooks.port,
+                70.0,
+                u16::to_string,
+                |text| text.trim().parse().ok().filter(|&port| port > 0),
+            );
+        });
+    });
+}
+
+pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
+    let w = &mut config.widgets;
+    section(ui, "On the closed island", |ui| {
+        for (index, (name, label, icon)) in HIDEABLE.into_iter().enumerate() {
+            if index > 0 {
+                divider(ui);
+            }
+            row(ui, icon, label, "", |ui| {
+                let mut shown = !w.hidden.iter().any(|hidden| hidden == name);
+                if switch(ui, &mut shown).changed() {
+                    w.hidden.retain(|hidden| hidden != name);
+                    if !shown {
+                        w.hidden.push(name.to_owned());
+                    }
+                }
+            });
+        }
+        // Names the switches above do not cover.
+        row(ui, '\u{E71D}', "Also hidden", "Names, with commas", |ui| {
+            let known = |name: &String| HIDEABLE.iter().any(|(n, ..)| n == name);
+            let mut others: Vec<String> = w.hidden.iter().filter(|n| !known(n)).cloned().collect();
+            let before = others.clone();
+            typed(
+                ui,
+                "hidden",
+                &mut others,
+                220.0,
+                |names| names.join(", "),
+                |text| Some(split(text)),
+            );
+            if others != before {
+                w.hidden.retain(known);
+                w.hidden.extend(others);
+            }
+        });
+    });
+    section(ui, "Weather", |ui| weather(ui, w, state));
+    section(ui, "Clock", |ui| {
+        text(
+            ui,
+            '\u{E916}',
+            "Format",
+            "strftime, such as %H:%M",
+            &mut w.clock.format,
+            220.0,
+        );
+        divider(ui);
+        text(
+            ui,
+            '\u{E787}',
+            "After a right-click",
+            "",
+            &mut w.clock.alt_format,
+            220.0,
+        );
+    });
+    section(ui, "Media", |ui| {
+        toggle(
+            ui,
+            '\u{E769}',
+            "Pause other players",
+            "When one starts playing",
+            &mut w.media.pause_others,
+        );
+    });
+    section(ui, "Workspaces", |ui| {
+        toggle(
+            ui,
+            '\u{E8A9}',
+            "Hide when GlazeWM is not running",
+            "",
+            &mut w.workspaces.hide_if_offline,
+        );
+    });
+    section(ui, "Claude usage", |ui| {
+        duration(ui, '\u{E916}', "Ask every", "", &mut w.claude.interval);
+        divider(ui);
+        duration(
+            ui,
+            '\u{E916}',
+            "Keep an answer for",
+            "",
+            &mut w.claude.cache_ttl,
+        );
+        divider(ui);
+        choice(ui, '\u{E99A}', "Ring shows", "", &mut w.claude.ring);
+        divider(ui);
+        row(ui, '\u{E7BA}', "Warn at", "Percent, with commas", |ui| {
+            levels(ui, "claude levels", &mut w.claude.thresholds);
+        });
+    });
+    section(ui, "System view", |ui| {
+        duration(ui, '\u{EEA1}', "CPU every", "", &mut w.stats.cpu_interval);
+        divider(ui);
+        duration(ui, '\u{EEA0}', "RAM every", "", &mut w.stats.ram_interval);
+        divider(ui);
+        duration(ui, '\u{F211}', "GPU every", "", &mut w.stats.gpu_interval);
+        divider(ui);
+        duration(ui, '\u{E8CB}', "Network every", "", &mut w.traffic.interval);
+        divider(ui);
+        row(ui, '\u{E9D9}', "History", "Samples in a sparkline", |ui| {
+            ui.add(egui::DragValue::new(&mut w.stats.history).range(2..=600));
+        });
+        divider(ui);
+        row(
+            ui,
+            '\u{EDA2}',
+            "Disks",
+            "Drive letters, with commas",
+            |ui| {
+                list(ui, "disks", &mut w.stats.disk_volumes, 160.0);
+            },
+        );
+    });
+    section(ui, "Bluetooth", |ui| bluetooth(ui, w, state));
+    section(ui, "Battery and keyboard", |ui| {
+        choice(
+            ui,
+            '\u{E83F}',
+            "Battery",
+            "A ring, or the percentage",
+            &mut w.battery.style,
+        );
+        divider(ui);
+        toggle(
+            ui,
+            '\u{E765}',
+            "Always show the keyboard code",
+            "Off, it shows only away from your first layout",
+            &mut w.language.always_show,
+        );
+    });
+    section(ui, "Update checks", |ui| {
+        note(ui, "Used once the update check is built.");
+        duration(
+            ui,
+            '\u{E895}',
+            "winget every",
+            "",
+            &mut w.updates.winget.interval,
+        );
+        row(ui, '\u{E711}', "winget skips", "Ids, with commas", |ui| {
+            list(ui, "winget", &mut w.updates.winget.exclude, 260.0);
+        });
+        duration(
+            ui,
+            '\u{E895}',
+            "Scoop every",
+            "",
+            &mut w.updates.scoop.interval,
+        );
+        duration(
+            ui,
+            '\u{E895}',
+            "Windows Update every",
+            "",
+            &mut w.updates.windows_update.interval,
+        );
+    });
+    section(ui, "Controls view", |ui| {
+        note(ui, "Used once the Controls view is built.");
+        for (name, value) in [
+            ("Toggles", &mut w.controls.toggles),
+            ("Sliders", &mut w.controls.sliders),
+            ("Power buttons", &mut w.controls.power),
+        ] {
+            row(ui, '\u{E9E9}', name, "With commas, in order", |ui| {
+                list(ui, name, value, 300.0);
+            });
+        }
+    });
+    scripts(ui, config);
+}

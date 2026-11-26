@@ -1,0 +1,173 @@
+//! The Activities page: what pops up, for how long, and which wins.
+
+use eframe::egui::{self, RichText, Ui};
+use nutch_core::activity::{Kind, rules};
+use nutch_core::config::{Activities, ActivityOverride, Config};
+use nutch_core::duration::Dur;
+
+use crate::controls::{row, section, switch};
+use crate::fields::{levels, note, typed};
+use crate::theme::palette;
+
+type Field = fn(&mut Activities) -> &mut ActivityOverride;
+
+/// Kind, its setting, name, key and icon.
+const KINDS: [(Kind, Field, &str, &str, char); 13] = [
+    (
+        Kind::MediaTrackChanged,
+        |a| &mut a.media_track_changed,
+        "Media",
+        "media.track_changed",
+        '\u{E8D6}',
+    ),
+    (
+        Kind::Volume,
+        |a| &mut a.audio_volume,
+        "Volume",
+        "audio.volume",
+        '\u{E767}',
+    ),
+    (
+        Kind::MicMute,
+        |a| &mut a.audio_mic_mute,
+        "Microphone",
+        "audio.mic_mute",
+        '\u{E720}',
+    ),
+    (
+        Kind::Brightness,
+        |a| &mut a.display_brightness,
+        "Brightness",
+        "display.brightness",
+        '\u{E706}',
+    ),
+    (
+        Kind::BluetoothConnected,
+        |a| &mut a.bluetooth_connected,
+        "Bluetooth device",
+        "bluetooth.connected",
+        '\u{E702}',
+    ),
+    (
+        Kind::PowerPlugged,
+        |a| &mut a.power_plugged,
+        "Power cable",
+        "power.plugged",
+        '\u{E83F}',
+    ),
+    (
+        Kind::PowerLow,
+        |a| &mut a.power_low,
+        "Low battery",
+        "power.low",
+        '\u{E851}',
+    ),
+    (
+        Kind::ClaudeThreshold,
+        |a| &mut a.claude_threshold,
+        "Claude usage",
+        "claude.threshold",
+        '\u{E99A}',
+    ),
+    (
+        Kind::Notification,
+        |a| &mut a.notification,
+        "Notifications",
+        "notification",
+        '\u{EA8F}',
+    ),
+    (
+        Kind::LanguageChanged,
+        |a| &mut a.language_changed,
+        "Keyboard layout",
+        "language.changed",
+        '\u{E765}',
+    ),
+    (
+        Kind::LockKeys,
+        |a| &mut a.keyboard_lock_keys,
+        "Lock keys",
+        "keyboard.lock_keys",
+        '\u{E72E}',
+    ),
+    (
+        Kind::WorkspaceChanged,
+        |a| &mut a.workspace_changed,
+        "Workspace switch",
+        "workspace.changed",
+        '\u{E8A9}',
+    ),
+    (
+        Kind::Script,
+        |a| &mut a.script,
+        "Scripts and hooks",
+        "script",
+        '\u{E756}',
+    ),
+];
+
+/// The priority and duration a kind has when the config says nothing.
+fn defaults(kind: Kind, field: Field) -> (u8, u64) {
+    let mut config = Config::default();
+    // A kind that is off by default still has them.
+    field(&mut config.activities).enabled = Some(true);
+    rules(kind, &config).unwrap_or((1, 1200))
+}
+
+pub fn page(ui: &mut Ui, config: &mut Config) {
+    let low = vec![20, 10];
+    let claude = config.widgets.claude.thresholds.clone();
+    for (kind, field, name, key, icon) in KINDS {
+        let (priority, duration) = defaults(kind, field);
+        let on_by_default = kind != Kind::WorkspaceChanged;
+        let set = field(&mut config.activities);
+        section(ui, "", |ui| {
+            ui.push_id(key, |ui| {
+                row(ui, icon, name, key, |ui| {
+                    let mut on = set.enabled.unwrap_or(on_by_default);
+                    if switch(ui, &mut on).changed() {
+                        set.enabled = Some(on);
+                    }
+                });
+                row(ui, '\u{E916}', "Lasts", "", |ui| {
+                    let mut wanted = set.priority.unwrap_or(priority);
+                    if ui
+                        .add(egui::DragValue::new(&mut wanted).range(0..=9))
+                        .changed()
+                    {
+                        set.priority = Some(wanted);
+                    }
+                    ui.label(RichText::new("priority").color(palette().dim));
+                    let mut time = set.duration.unwrap_or(Dur::millis(duration));
+                    let before = time;
+                    typed(ui, "duration", &mut time, 56.0, Dur::to_string, |text| {
+                        Dur::parse(text.trim()).ok()
+                    });
+                    if time != before {
+                        set.duration = Some(time);
+                    }
+                });
+                let at_default = match kind {
+                    Kind::PowerLow => Some(&low),
+                    Kind::ClaudeThreshold => Some(&claude),
+                    _ => None,
+                };
+                if let Some(default) = at_default {
+                    row(ui, '\u{E7BA}', "At", "Percent, with commas", |ui| {
+                        let mut at = set.at.clone().unwrap_or_else(|| default.clone());
+                        let before = at.clone();
+                        levels(ui, "at", &mut at);
+                        if at != before {
+                            set.at = Some(at);
+                        }
+                    });
+                }
+            });
+        });
+        ui.add_space(4.0);
+    }
+    note(
+        ui,
+        "Of two at once, the higher priority shows; among equals the newer.",
+    );
+}
