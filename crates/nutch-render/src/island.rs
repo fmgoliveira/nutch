@@ -16,8 +16,7 @@
 //! to one, so DWM runs the whole morph without the app.
 
 use nutch_core::shape::{self, Layout, Target, Variant};
-use nutch_core::tokens::motion::{self, Spring};
-use nutch_core::tokens::{Rgb, color};
+use nutch_core::tokens::{self, Spring};
 use windows::Foundation::{IReference, PropertyValue, TimeSpan};
 use windows::UI::Composition::{
     CompositionAnimation, CompositionBrush, CompositionGeometry, CompositionMappingMode,
@@ -92,7 +91,7 @@ impl Island {
         center(compositor, &body, canvas_width)?;
 
         let fill: CompositionBrush = compositor
-            .CreateColorBrushWithColor(crate::opaque(color::GLASS_FALLBACK))?
+            .CreateColorBrushWithColor(crate::opaque(tokens::get().color.glass.fallback))?
             .cast()?;
 
         root.Children()?
@@ -208,13 +207,14 @@ impl Island {
                 .try_for_each(|sprite| sprite.SetOpacity(opacity));
         }
         let compositor = first.Compositor()?;
-        let [x1, y1, x2, y2] = motion::EASING_STANDARD;
+        let motion = &tokens::get().motion;
+        let [x1, y1, x2, y2] = motion.easing.standard;
         let easing = compositor
             .CreateCubicBezierEasingFunction(Vector2 { X: x1, Y: y1 }, Vector2 { X: x2, Y: y2 })?;
         let fade = compositor.CreateScalarKeyFrameAnimation()?;
         fade.InsertKeyFrameWithEasingFunction(1.0, opacity, &easing)?;
         fade.SetDuration(TimeSpan {
-            Duration: motion::DURATION_BASE_MS as i64 * 10_000,
+            Duration: motion.duration.base as i64 * 10_000,
         })?;
         self.acrylic.iter().try_for_each(|sprite| {
             sprite
@@ -321,12 +321,6 @@ fn clipped_sprite(
     Ok(sprite)
 }
 
-fn with_opacity(rgb: Rgb, opacity: f32) -> windows::UI::Color {
-    let mut color = crate::opaque(rgb);
-    color.A = (opacity * 255.0).round() as u8;
-    color
-}
-
 /// A sprite that paints nothing but a drop shadow in the island's shape. It sits
 /// outside the body so that no parent bounds cut the blur off.
 fn shadow(
@@ -335,6 +329,7 @@ fn shadow(
     clip: &CompositionRoundedRectangleGeometry,
     scale: f32,
 ) -> Result<SpriteVisual> {
+    let color = tokens::get().color.glass.clone();
     let body_object: CompositionObject = body.cast()?;
     let follow_body = |object: &CompositionObject, property: &HSTRING, expression: &str| {
         bind(
@@ -357,7 +352,8 @@ fn shadow(
         &[("clip", &clip.cast()?)],
     )?;
     let shape = compositor.CreateSpriteShapeWithGeometry(&geometry)?;
-    shape.SetFillBrush(&compositor.CreateColorBrushWithColor(crate::opaque(color::SHADOW))?)?;
+    shape
+        .SetFillBrush(&compositor.CreateColorBrushWithColor(crate::opaque(color.shadow.color))?)?;
     let drawing = compositor.CreateShapeVisual()?;
     drawing.Shapes()?.Append(&shape)?;
     follow_body(&drawing.cast()?, h!("Size"), "body.Size")?;
@@ -367,12 +363,12 @@ fn shadow(
     follow_body(&mask.cast()?, h!("SourceSize"), "body.Size")?;
 
     let shadow = compositor.CreateDropShadow()?;
-    shadow.SetColor(crate::opaque(color::SHADOW))?;
-    shadow.SetOpacity(color::SHADOW_OPACITY)?;
-    shadow.SetBlurRadius(color::SHADOW_BLUR * scale)?;
+    shadow.SetColor(crate::opaque(color.shadow.color))?;
+    shadow.SetOpacity(color.shadow.opacity)?;
+    shadow.SetBlurRadius(color.shadow.blur * scale)?;
     shadow.SetOffset(Vector3 {
         X: 0.0,
-        Y: color::SHADOW_OFFSET_Y * scale,
+        Y: color.shadow.offset_y * scale,
         Z: 0.0,
     })?;
     shadow.SetMask(&compositor.CreateSurfaceBrushWithSurface(&mask)?)?;
@@ -392,6 +388,8 @@ fn edges(
     body: &ContainerVisual,
     scale: f32,
 ) -> Result<windows::UI::Composition::ShapeVisual> {
+    let t = tokens::get();
+    let color = &t.color.glass;
     let thickness = scale.round().max(1.0);
     let visual = compositor.CreateShapeVisual()?;
     fill_parent(&visual.cast()?)?;
@@ -417,7 +415,7 @@ fn edges(
     let stroke = compositor.CreateSpriteShapeWithGeometry(&ring(thickness / 2.0)?)?;
     stroke.SetStrokeBrush(
         &compositor
-            .CreateColorBrushWithColor(with_opacity(color::STROKE, color::STROKE_OPACITY))?,
+            .CreateColorBrushWithColor(crate::with_opacity(color.stroke, color.stroke_opacity))?,
     )?;
     stroke.SetStrokeThickness(thickness)?;
     shapes.Append(&stroke)?;
@@ -428,17 +426,17 @@ fn edges(
     // Fades out over one compact corner radius.
     gradient.SetEndPoint(Vector2 {
         X: 0.0,
-        Y: Target::COMPACT.radius * scale,
+        Y: t.size.compact.height / 2.0 * scale,
     })?;
     let stops = gradient.ColorStops()?;
     stops.Append(&compositor.CreateColorGradientStopWithOffsetAndColor(
         0.0,
-        with_opacity(color::HIGHLIGHT, color::HIGHLIGHT_OPACITY),
+        crate::with_opacity(color.highlight, color.highlight_opacity),
     )?)?;
-    stops.Append(
-        &compositor
-            .CreateColorGradientStopWithOffsetAndColor(1.0, with_opacity(color::HIGHLIGHT, 0.0))?,
-    )?;
+    stops.Append(&compositor.CreateColorGradientStopWithOffsetAndColor(
+        1.0,
+        crate::with_opacity(color.highlight, 0.0),
+    )?)?;
     let highlight = compositor.CreateSpriteShapeWithGeometry(&ring(thickness * 1.5)?)?;
     highlight.SetStrokeBrush(&gradient)?;
     highlight.SetStrokeThickness(thickness)?;

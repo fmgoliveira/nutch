@@ -1,7 +1,7 @@
 //! The mouse-catching shape of the island and the pointer events it produces.
 
 use crate::shape::{Layout, Variant};
-use crate::tokens::radius;
+use crate::tokens;
 
 /// The island's target shape in window pixels. `right` and `bottom` are
 /// exclusive: they are the first column and row outside the island.
@@ -32,7 +32,7 @@ pub fn hit_shape(layout: Layout, variant: Variant, canvas_width: f32, scale: f32
         round_top: variant == Variant::Pill,
         flare: match variant {
             Variant::Pill => 0,
-            Variant::Notch => (radius::NOTCH_FLARE * scale).round() as i32,
+            Variant::Notch => (tokens::get().radius.notch_flare * scale).round() as i32,
         },
     }
 }
@@ -87,7 +87,7 @@ mod tests {
 
     #[test]
     fn pill_shape_matches_the_drawn_island() {
-        let l = layout(Target::COMPACT, Variant::Pill, 704.0, 1.0);
+        let l = layout(Target::new(360.0, 36.0), Variant::Pill, 704.0, 1.0);
         let shape = hit_shape(l, Variant::Pill, 704.0, 1.0);
         assert_eq!(
             shape,
@@ -105,7 +105,7 @@ mod tests {
 
     #[test]
     fn notch_shape_starts_at_the_screen_edge() {
-        let l = layout(Target::COMPACT, Variant::Notch, 704.0, 1.0);
+        let l = layout(Target::new(360.0, 36.0), Variant::Notch, 704.0, 1.0);
         let shape = hit_shape(l, Variant::Notch, 704.0, 1.0);
         assert_eq!((shape.top, shape.bottom), (0, 36));
         assert!(!shape.round_top);

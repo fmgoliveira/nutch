@@ -1,11 +1,21 @@
-//! Built-in defaults for `docs/design/tokens.yaml`.
+//! The design tokens of `docs/design/tokens.yaml`, with the overrides of
+//! `appearance.tokens` applied. Lengths are device-independent pixels.
 //!
-//! Only the tokens the code uses are listed. A test compares every one of them
-//! with the YAML file, so the two cannot drift apart. Lengths are
-//! device-independent pixels.
+//! The YAML file is embedded, so it is the only place values are written. The
+//! current set is global: the UI thread replaces it when the config changes and
+//! rebuilds what it draws.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, LazyLock, RwLock};
+
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer};
+use serde_yaml_ng::Value;
+
+const EMBEDDED: &str = include_str!("../../../docs/design/tokens.yaml");
 
 /// An sRGB color, `0xRRGGBB`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rgb(pub u32);
 
 impl Rgb {
@@ -13,218 +23,380 @@ impl Rgb {
         let [_, r, g, b] = self.0.to_be_bytes();
         (r, g, b)
     }
-}
 
-pub mod color {
-    use super::Rgb;
-
-    pub const GLASS_FALLBACK: Rgb = Rgb(0x1C1E24);
-    pub const GLASS_TINT: Rgb = Rgb(0x181A20);
-    pub const GLASS_TINT_OPACITY: f32 = 0.58;
-    pub const BLUR_RADIUS: f32 = 30.0;
-    pub const SATURATION: f32 = 1.7;
-    pub const NOISE_OPACITY: f32 = 0.02;
-    pub const INK_PRIMARY: Rgb = Rgb(0xF4F6FA);
-    pub const INK_SECONDARY_OPACITY: f32 = 0.62;
-    pub const STROKE: Rgb = Rgb(0xFFFFFF);
-    pub const STROKE_OPACITY: f32 = 0.10;
-    pub const HIGHLIGHT: Rgb = Rgb(0xFFFFFF);
-    pub const HIGHLIGHT_OPACITY: f32 = 0.06;
-    pub const SHADOW: Rgb = Rgb(0x000000);
-    pub const SHADOW_OPACITY: f32 = 0.35;
-    pub const SHADOW_BLUR: f32 = 32.0;
-    pub const SHADOW_OFFSET_Y: f32 = 12.0;
-}
-
-pub mod island {
-    pub const PADDING: f32 = 16.0;
-    pub const OFFSET_TOP_FLOATING: f32 = 5.0;
-    pub const OFFSET_TOP_NOTCH: f32 = 0.0;
-}
-
-pub mod size {
-    pub const COMPACT_HEIGHT: f32 = 36.0;
-    pub const ACTIVITY_WIDTH: f32 = 400.0;
-    pub const ACTIVITY_HEIGHT_SINGLE: f32 = 44.0;
-    pub const ACTIVITY_MAX_WIDTH: f32 = 440.0;
-    pub const EXPANDED_WIDTH: f32 = 640.0;
-    pub const EXPANDED_MAX_HEIGHT: f32 = 440.0;
-}
-
-/// `type`: sizes and weights of `type.scale`.
-pub mod type_scale {
-    pub const TABULAR_NUMERALS: bool = true;
-    pub const DISPLAY_LG: (f32, u16) = (30.0, 600);
-    pub const DISPLAY_MD: (f32, u16) = (20.0, 600);
-    pub const TITLE: (f32, u16) = (15.0, 600);
-    pub const BODY: (f32, u16) = (13.0, 500);
-    pub const COMPACT: (f32, u16) = (12.5, 600);
-    pub const CAPTION: (f32, u16) = (11.5, 500);
-}
-
-pub mod icon {
-    pub const SIZE: f32 = 16.0;
-    pub const SIZE_TOGGLE: f32 = 20.0;
-    pub const SIZE_MEDIA_CONTROLS: f32 = 18.0;
-}
-
-pub mod radius {
-    pub const ISLAND_MAX: f32 = 30.0;
-    pub const NOTCH_FLARE: f32 = 10.0;
-}
-
-pub mod motion {
-    /// `motion.duration.base`.
-    pub const DURATION_BASE_MS: u64 = 220;
-    /// `motion.easing.standard`, a cubic bezier `[x1, y1, x2, y2]`.
-    pub const EASING_STANDARD: [f32; 4] = [0.2, 0.0, 0.0, 1.0];
-
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct Spring {
-        pub damping: f32,
-        /// The value for Composition's spring `Period`, in seconds.
-        pub period: f32,
+    /// Parses `#RRGGBB`.
+    pub fn parse(text: &str) -> Option<Self> {
+        let hex = text.strip_prefix('#')?;
+        if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        u32::from_str_radix(hex, 16).ok().map(Rgb)
     }
+}
 
-    const fn spring(damping: f32, period: f32) -> Spring {
-        Spring { damping, period }
+impl<'de> Deserialize<'de> for Rgb {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        Rgb::parse(&text).ok_or_else(|| D::Error::custom(format!("{text:?} is not #RRGGBB")))
     }
+}
 
-    pub const MORPH: Spring = spring(0.80, 0.0668);
-    pub const EXPAND: Spring = spring(0.70, 0.0764);
-    pub const COLLAPSE: Spring = spring(0.92, 0.0573);
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Tokens {
+    pub color: Colors,
+    #[serde(rename = "type")]
+    pub text: Type,
+    pub icon: Icon,
+    pub space: Vec<f32>,
+    pub island: IslandTokens,
+    pub size: Size,
+    pub radius: Radius,
+    pub stroke: Stroke,
+    pub indicator: Indicator,
+    pub motion: Motion,
+    pub behavior_defaults: BehaviorDefaults,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Colors {
+    pub glass: Glass,
+    pub tile: Tile,
+    pub track: Paint,
+    pub ink: Ink,
+    /// `system` or `#RRGGBB`.
+    pub accent: String,
+    pub accent_tile_opacity: f32,
+    pub state: StateColors,
+    pub thresholds: Thresholds,
+    pub ghost_opacity: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Glass {
+    pub tint: Rgb,
+    pub tint_opacity: f32,
+    pub blur_radius: f32,
+    pub saturation: f32,
+    pub noise_opacity: f32,
+    pub stroke: Rgb,
+    pub stroke_opacity: f32,
+    pub highlight: Rgb,
+    pub highlight_opacity: f32,
+    pub fallback: Rgb,
+    pub shadow: Shadow,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Shadow {
+    pub color: Rgb,
+    pub opacity: f32,
+    pub blur: f32,
+    pub offset_y: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Paint {
+    pub color: Rgb,
+    pub opacity: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Tile {
+    pub color: Rgb,
+    pub opacity: f32,
+    pub hover_opacity: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Ink {
+    pub primary: Rgb,
+    pub secondary: Paint,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StateColors {
+    pub good: Rgb,
+    pub warn: Rgb,
+    pub crit: Rgb,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Thresholds {
+    pub low: u8,
+    pub medium: u8,
+    pub high: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Type {
+    pub family: Families,
+    pub numerals: String,
+    pub scale: Scale,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Families {
+    pub display: String,
+    pub text: String,
+    pub icons: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Scale {
+    pub display_lg: TextStyle,
+    pub display_md: TextStyle,
+    pub title: TextStyle,
+    pub body: TextStyle,
+    pub compact: TextStyle,
+    pub caption: TextStyle,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct TextStyle {
+    pub size: f32,
+    pub weight: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Icon {
+    pub size: f32,
+    pub size_toggle: f32,
+    pub size_media_controls: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct IslandTokens {
+    pub padding: f32,
+    pub gap: f32,
+    pub offset_top_floating: f32,
+    pub offset_top_notch: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Size {
+    pub compact: CompactSize,
+    pub peek_grow: f32,
+    pub activity: ActivitySize,
+    pub expanded: ExpandedSize,
+    pub hit_min: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CompactSize {
+    pub height: f32,
+    pub min_width: f32,
+    pub max_width: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ActivitySize {
+    pub width: f32,
+    pub height_single: f32,
+    pub height_double: f32,
+    pub max_width: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ExpandedSize {
+    pub width: f32,
+    pub min_height: f32,
+    pub max_height: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Radius {
+    pub island_max: f32,
+    pub notch_flare: f32,
+    pub control: f32,
+    pub art_compact: f32,
+    pub art_expanded: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Stroke {
+    pub meter: f32,
+    pub sparkline: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Indicator {
+    pub dot: f32,
+    pub dot_active_width: f32,
+    pub gap: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Motion {
+    pub spring: Springs,
+    pub duration: Durations,
+    pub easing: Easings,
+    pub content: ContentMotion,
+    pub page_neighbor: PageNeighbor,
+    pub wheel_throttle_ms: u64,
+    pub ghost_fade_ms: u64,
+    pub reduced_motion: ReducedMotion,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Springs {
+    pub morph: Spring,
+    pub expand: Spring,
+    pub collapse: Spring,
+    pub pop: Spring,
+    pub page: Spring,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Spring {
+    pub response: f32,
+    pub damping: f32,
+    /// The value for Composition's spring `Period`, in seconds.
+    pub period: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Durations {
+    pub instant: u64,
+    pub fast: u64,
+    pub base: u64,
+    pub slow: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Easings {
+    pub standard: [f32; 4],
+    pub exit: [f32; 4],
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ContentMotion {
+    pub out_ms: u64,
+    pub in_delay_ms: u64,
+    pub in_ms: u64,
+    pub in_blur_from: f32,
+    pub in_scale_from: f32,
+    pub stagger_ms: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PageNeighbor {
+    pub opacity: f32,
+    pub blur: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ReducedMotion {
+    pub replace_springs_with_fade_ms: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BehaviorDefaults {
+    pub hover_delay_ms: u64,
+    pub collapse_delay_ms: u64,
+    pub activity_ms: ActivityMs,
+    pub activity_priority: ActivityPriority,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ActivityMs {
+    pub hud: u64,
+    pub media: u64,
+    pub notification: u64,
+    pub default: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ActivityPriority {
+    pub warning: u8,
+    pub notification: u8,
+    pub hud: u8,
+    pub media: u8,
+    pub info: u8,
+}
+
+/// Dotted token keys and their replacement values, as in `appearance.tokens`.
+pub type Overrides = BTreeMap<String, serde_json::Value>;
+
+/// The defaults with `overrides` applied. The error names the offending key.
+pub fn build(overrides: &Overrides) -> Result<Tokens, String> {
+    let mut root: Value = serde_yaml_ng::from_str(EMBEDDED).map_err(|err| err.to_string())?;
+    for (key, value) in overrides {
+        let replacement = serde_yaml_ng::to_value(value).map_err(|err| err.to_string())?;
+        let mut node = &mut root;
+        for part in key.split('.') {
+            node = node
+                .get_mut(part)
+                .ok_or_else(|| format!("appearance.tokens: unknown token {key}"))?;
+        }
+        if node.is_mapping() != replacement.is_mapping() {
+            return Err(format!(
+                "appearance.tokens: {key} has the wrong kind of value"
+            ));
+        }
+        *node = replacement;
+        // Checked after each one, so the message can name it.
+        Tokens::deserialize(root.clone())
+            .map_err(|err| format!("appearance.tokens: {key}: {err}"))?;
+    }
+    Tokens::deserialize(root).map_err(|err| err.to_string())
+}
+
+static DEFAULTS: LazyLock<Arc<Tokens>> =
+    LazyLock::new(|| Arc::new(build(&Overrides::new()).expect("embedded tokens are valid")));
+static CURRENT: RwLock<Option<Arc<Tokens>>> = RwLock::new(None);
+
+/// The tokens in use.
+pub fn get() -> Arc<Tokens> {
+    CURRENT
+        .read()
+        .ok()
+        .and_then(|current| current.clone())
+        .unwrap_or_else(|| DEFAULTS.clone())
+}
+
+/// Replaces the tokens in use.
+pub fn set(tokens: Tokens) {
+    if let Ok(mut current) = CURRENT.write() {
+        *current = Some(Arc::new(tokens));
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_yaml_ng::Value;
-
     use super::*;
 
-    fn yaml(path: &str) -> Value {
-        let text = include_str!("../../../docs/design/tokens.yaml");
-        let mut value: Value = serde_yaml_ng::from_str(text).unwrap();
-        for key in path.split('.') {
-            value = value
-                .get(key)
-                .unwrap_or_else(|| panic!("missing token {path}"))
-                .clone();
-        }
-        value
-    }
-
-    fn number(path: &str) -> f32 {
-        yaml(path).as_f64().unwrap() as f32
-    }
-
-    fn rgb(path: &str) -> Rgb {
-        let text = yaml(path);
-        let hex = text.as_str().unwrap().strip_prefix('#').unwrap();
-        Rgb(u32::from_str_radix(hex, 16).unwrap())
+    fn overrides(yaml: &str) -> Overrides {
+        serde_yaml_ng::from_str(yaml).unwrap()
     }
 
     #[test]
-    fn match_tokens_yaml() {
-        assert_eq!(color::GLASS_FALLBACK, rgb("color.glass.fallback"));
-        assert_eq!(color::SHADOW_BLUR, number("color.glass.shadow.blur"));
-        assert_eq!(
-            color::SHADOW_OFFSET_Y,
-            number("color.glass.shadow.offset_y")
-        );
-        assert_eq!(
-            island::OFFSET_TOP_FLOATING,
-            number("island.offset_top_floating")
-        );
-        assert_eq!(size::COMPACT_HEIGHT, number("size.compact.height"));
-        assert_eq!(size::ACTIVITY_WIDTH, number("size.activity.width"));
-        assert_eq!(
-            size::ACTIVITY_HEIGHT_SINGLE,
-            number("size.activity.height_single")
-        );
-        assert_eq!(size::ACTIVITY_MAX_WIDTH, number("size.activity.max_width"));
-        assert_eq!(size::EXPANDED_WIDTH, number("size.expanded.width"));
-        assert_eq!(
-            size::EXPANDED_MAX_HEIGHT,
-            number("size.expanded.max_height")
-        );
+    fn the_embedded_file_parses() {
+        let tokens = build(&Overrides::new()).unwrap();
+        assert_eq!(tokens.size.compact.height, 36.0);
+        assert_eq!(tokens.color.glass.fallback, Rgb(0x1C1E24));
     }
 
     #[test]
-    fn match_shape_and_motion_tokens() {
-        assert_eq!(color::STROKE, rgb("color.glass.stroke"));
-        assert_eq!(color::STROKE_OPACITY, number("color.glass.stroke_opacity"));
-        assert_eq!(color::HIGHLIGHT, rgb("color.glass.highlight"));
-        assert_eq!(
-            color::HIGHLIGHT_OPACITY,
-            number("color.glass.highlight_opacity")
-        );
-        assert_eq!(color::SHADOW, rgb("color.glass.shadow.color"));
-        assert_eq!(color::SHADOW_OPACITY, number("color.glass.shadow.opacity"));
-        assert_eq!(island::OFFSET_TOP_NOTCH, number("island.offset_top_notch"));
-        assert_eq!(radius::ISLAND_MAX, number("radius.island_max"));
-        assert_eq!(radius::NOTCH_FLARE, number("radius.notch_flare"));
-        for (spring, name) in [
-            (motion::MORPH, "morph"),
-            (motion::EXPAND, "expand"),
-            (motion::COLLAPSE, "collapse"),
+    fn applies_overrides() {
+        let tokens = build(&overrides(
+            "{ size.activity.width: 430, color.glass.tint_opacity: 0.5 }",
+        ))
+        .unwrap();
+        assert_eq!(tokens.size.activity.width, 430.0);
+        assert_eq!(tokens.color.glass.tint_opacity, 0.5);
+    }
+
+    #[test]
+    fn rejects_unknown_keys_and_wrong_values() {
+        for yaml in [
+            "{ size.activity.widht: 430 }",
+            "{ size.activity.width: wide }",
+            "{ size.activity: 3 }",
+            "{ color.glass.tint: blue }",
         ] {
-            let key = |field| format!("motion.spring.{name}.{field}");
-            assert_eq!(spring.damping, number(&key("damping")), "{name}");
-            assert_eq!(spring.period, number(&key("period")), "{name}");
+            let err = build(&overrides(yaml)).unwrap_err();
+            assert!(err.contains("appearance.tokens"), "{yaml}: {err}");
         }
-    }
-
-    #[test]
-    fn match_glass_tokens() {
-        assert_eq!(color::GLASS_TINT, rgb("color.glass.tint"));
-        assert_eq!(
-            color::GLASS_TINT_OPACITY,
-            number("color.glass.tint_opacity")
-        );
-        assert_eq!(color::BLUR_RADIUS, number("color.glass.blur_radius"));
-        assert_eq!(color::SATURATION, number("color.glass.saturation"));
-        assert_eq!(color::NOISE_OPACITY, number("color.glass.noise_opacity"));
-        assert_eq!(
-            motion::DURATION_BASE_MS as f32,
-            number("motion.duration.base")
-        );
-        let easing = yaml("motion.easing.standard");
-        let easing: Vec<f32> = easing
-            .as_sequence()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_f64().unwrap() as f32)
-            .collect();
-        assert_eq!(motion::EASING_STANDARD.to_vec(), easing);
-    }
-
-    #[test]
-    fn match_type_and_icon_tokens() {
-        assert_eq!(color::INK_PRIMARY, rgb("color.ink.primary"));
-        assert_eq!(
-            color::INK_SECONDARY_OPACITY,
-            number("color.ink.secondary.opacity")
-        );
-        assert_eq!(island::PADDING, number("island.padding"));
-        assert_eq!(yaml("type.numerals").as_str(), Some("tabular"));
-        for (token, name) in [
-            (type_scale::DISPLAY_LG, "display_lg"),
-            (type_scale::DISPLAY_MD, "display_md"),
-            (type_scale::TITLE, "title"),
-            (type_scale::BODY, "body"),
-            (type_scale::COMPACT, "compact"),
-            (type_scale::CAPTION, "caption"),
-        ] {
-            let key = |field| format!("type.scale.{name}.{field}");
-            assert_eq!(token.0, number(&key("size")), "{name}");
-            assert_eq!(f32::from(token.1), number(&key("weight")), "{name}");
-        }
-        assert_eq!(icon::SIZE, number("icon.size"));
-        assert_eq!(icon::SIZE_TOGGLE, number("icon.size_toggle"));
-        assert_eq!(
-            icon::SIZE_MEDIA_CONTROLS,
-            number("icon.size_media_controls")
-        );
     }
 
     #[test]

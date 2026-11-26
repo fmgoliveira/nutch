@@ -2,8 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
-#[cfg(debug_assertions)]
-mod config_file;
+mod config_boot;
 #[cfg(debug_assertions)]
 mod debug_keys;
 #[cfg(debug_assertions)]
@@ -22,13 +21,18 @@ fn main() {
         println!("nutch {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    if std::env::args().skip(1).any(|a| a == "--print-schema") {
+        attach_parent_console();
+        println!("{}", nutch_core::config::Config::schema());
+        return;
+    }
 
     // A missing log file must not stop the island from starting.
     if let Err(err) = logger::init() {
         eprintln!("nutch: logging disabled: {err}");
     }
     log::info!("nutch {} starting", env!("CARGO_PKG_VERSION"));
-    if let Err(err) = app::run() {
+    if let Err(err) = app::run(config_boot::load()) {
         log::error!("nutch stopped: {err}");
         std::process::exit(1);
     }
