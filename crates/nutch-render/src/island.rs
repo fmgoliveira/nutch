@@ -2,9 +2,11 @@
 //!
 //! ```text
 //! root                 fills the window
+//! ├── shadow           follows the body; draws only a DropShadow, shaped by a
+//! │                    visual surface of the same rounded rectangle
 //! └── body             Size and Offset.Y are sprung; Offset.X follows Size
-//!     ├── shadow       LayerVisual whose DropShadow follows the clipped caster
-//!     ├── surface      clipped by the sprung rounded rectangle
+//!     ├── surface      solid fill, clipped by the sprung rounded rectangle
+//!     ├── acrylic      the same, cross-faded over the solid fill
 //!     ├── edges        1 px inset stroke and top highlight
 //!     └── content      same clip
 //! ```
@@ -13,13 +15,13 @@
 //! to one, so DWM runs the whole morph without the app.
 
 use nutch_core::shape::{self, Layout, Target, Variant};
-use nutch_core::tokens::motion::Spring;
+use nutch_core::tokens::motion::{self, Spring};
 use nutch_core::tokens::{Rgb, color};
 use windows::Foundation::{IReference, PropertyValue, TimeSpan};
 use windows::UI::Composition::{
     CompositionAnimation, CompositionBrush, CompositionGeometry, CompositionMappingMode,
     CompositionObject, CompositionRoundedRectangleGeometry, Compositor, ContainerVisual,
-    SpringScalarNaturalMotionAnimation, Visual,
+    SpringScalarNaturalMotionAnimation, SpriteVisual, Visual,
 };
 use windows::core::{HSTRING, Interface, Result, h};
 use windows_numerics::{Vector2, Vector3};
@@ -28,6 +30,8 @@ pub struct Island {
     root: ContainerVisual,
     body: ContainerVisual,
     clip_geometry: CompositionRoundedRectangleGeometry,
+    /// `None` when the effect could not be built.
+    acrylic: Option<SpriteVisual>,
     /// `Size.X`, `Size.Y` and `Offset.Y` of the body, then both channels of
     /// the clip's corner radius. Each animation object is reused: restarting it
     /// on the same property keeps the current value and velocity.
@@ -46,6 +50,7 @@ impl Island {
         scale: f32,
         target: Target,
         variant: Variant,
+        acrylic_brush: Option<&CompositionBrush>,
     ) -> Result<Self> {
         let layout = shape::layout(target, variant, canvas_width, scale);
 
@@ -77,21 +82,8 @@ impl Island {
             .CreateColorBrushWithColor(crate::opaque(color::GLASS_FALLBACK))?
             .cast()?;
 
-        // Shadow. The caster sits under the surface and is hidden by it.
-        let shadow_layer = compositor.CreateLayerVisual()?;
-        fill_parent(&shadow_layer.cast()?)?;
-        let shadow = compositor.CreateDropShadow()?;
-        shadow.SetColor(crate::opaque(color::SHADOW))?;
-        shadow.SetOpacity(color::SHADOW_OPACITY)?;
-        shadow.SetBlurRadius(color::SHADOW_BLUR * scale)?;
-        shadow.SetOffset(Vector3 {
-            X: 0.0,
-            Y: color::SHADOW_OFFSET_Y * scale,
-            Z: 0.0,
-        })?;
-        shadow_layer.SetShadow(&shadow)?;
-        let caster = clipped_sprite(compositor, &clip_geometry, &fill)?;
-        shadow_layer.Children()?.InsertAtTop(&caster)?;
+        root.Children()?
+            .InsertAtBottom(&shadow(compositor, &body, &clip_geometry, scale)?)?;
 
         let surface = clipped_sprite(compositor, &clip_geometry, &fill)?;
         let edges = edges(compositor, &clip_geometry, &body, scale)?;
@@ -101,8 +93,16 @@ impl Island {
         content.SetClip(&compositor.CreateGeometricClipWithGeometry(&clip_geometry)?)?;
 
         let children = body.Children()?;
-        children.InsertAtTop(&shadow_layer)?;
         children.InsertAtTop(&surface)?;
+        let acrylic = match acrylic_brush {
+            Some(brush) => {
+                let sprite = clipped_sprite(compositor, &clip_geometry, brush)?;
+                sprite.SetOpacity(0.0)?;
+                children.InsertAtTop(&sprite)?;
+                Some(sprite)
+            }
+            None => None,
+        };
         children.InsertAtTop(&edges)?;
         children.InsertAtTop(&content)?;
 
@@ -123,6 +123,7 @@ impl Island {
             root,
             body,
             clip_geometry,
+            acrylic,
             springs,
             canvas_width,
             scale,
@@ -132,6 +133,30 @@ impl Island {
 
     pub fn visual(&self) -> &ContainerVisual {
         &self.root
+    }
+
+    /// Shows the acrylic or the solid surface. Without an acrylic brush the
+    /// surface stays solid.
+    pub fn set_acrylic(&self, on: bool, animate: bool) -> Result<()> {
+        let Some(sprite) = &self.acrylic else {
+            return Ok(());
+        };
+        let opacity = if on { 1.0 } else { 0.0 };
+        if !animate {
+            return sprite.SetOpacity(opacity);
+        }
+        let compositor = sprite.Compositor()?;
+        let [x1, y1, x2, y2] = motion::EASING_STANDARD;
+        let easing = compositor
+            .CreateCubicBezierEasingFunction(Vector2 { X: x1, Y: y1 }, Vector2 { X: x2, Y: y2 })?;
+        let fade = compositor.CreateScalarKeyFrameAnimation()?;
+        fade.InsertKeyFrameWithEasingFunction(1.0, opacity, &easing)?;
+        fade.SetDuration(TimeSpan {
+            Duration: motion::DURATION_BASE_MS as i64 * 10_000,
+        })?;
+        sprite
+            .cast::<CompositionObject>()?
+            .StartAnimation(h!("Opacity"), &fade)
     }
 
     /// Morphs to a new size and radius. Safe to call mid-flight.
@@ -224,7 +249,7 @@ fn clipped_sprite(
     compositor: &Compositor,
     geometry: &CompositionRoundedRectangleGeometry,
     brush: &CompositionBrush,
-) -> Result<windows::UI::Composition::SpriteVisual> {
+) -> Result<SpriteVisual> {
     let sprite = compositor.CreateSpriteVisual()?;
     fill_parent(&sprite.cast()?)?;
     sprite.SetBrush(brush)?;
@@ -236,6 +261,63 @@ fn with_opacity(rgb: Rgb, opacity: f32) -> windows::UI::Color {
     let mut color = crate::opaque(rgb);
     color.A = (opacity * 255.0).round() as u8;
     color
+}
+
+/// A sprite that paints nothing but a drop shadow in the island's shape. It sits
+/// outside the body so that no parent bounds cut the blur off.
+fn shadow(
+    compositor: &Compositor,
+    body: &ContainerVisual,
+    clip: &CompositionRoundedRectangleGeometry,
+    scale: f32,
+) -> Result<SpriteVisual> {
+    let body_object: CompositionObject = body.cast()?;
+    let follow_body = |object: &CompositionObject, property: &HSTRING, expression: &str| {
+        bind(
+            compositor,
+            object,
+            property,
+            expression,
+            &[("body", &body_object)],
+        )
+    };
+
+    // The shape, drawn off screen to serve as the shadow's mask.
+    let geometry = compositor.CreateRoundedRectangleGeometry()?;
+    follow_body(&geometry.cast()?, h!("Size"), "body.Size")?;
+    bind(
+        compositor,
+        &geometry,
+        h!("CornerRadius"),
+        "clip.CornerRadius",
+        &[("clip", &clip.cast()?)],
+    )?;
+    let shape = compositor.CreateSpriteShapeWithGeometry(&geometry)?;
+    shape.SetFillBrush(&compositor.CreateColorBrushWithColor(crate::opaque(color::SHADOW))?)?;
+    let drawing = compositor.CreateShapeVisual()?;
+    drawing.Shapes()?.Append(&shape)?;
+    follow_body(&drawing.cast()?, h!("Size"), "body.Size")?;
+
+    let mask = compositor.CreateVisualSurface()?;
+    mask.SetSourceVisual(&drawing)?;
+    follow_body(&mask.cast()?, h!("SourceSize"), "body.Size")?;
+
+    let shadow = compositor.CreateDropShadow()?;
+    shadow.SetColor(crate::opaque(color::SHADOW))?;
+    shadow.SetOpacity(color::SHADOW_OPACITY)?;
+    shadow.SetBlurRadius(color::SHADOW_BLUR * scale)?;
+    shadow.SetOffset(Vector3 {
+        X: 0.0,
+        Y: color::SHADOW_OFFSET_Y * scale,
+        Z: 0.0,
+    })?;
+    shadow.SetMask(&compositor.CreateSurfaceBrushWithSurface(&mask)?)?;
+
+    let sprite = compositor.CreateSpriteVisual()?;
+    sprite.SetShadow(&shadow)?;
+    follow_body(&sprite.cast()?, h!("Size"), "body.Size")?;
+    follow_body(&sprite.cast()?, h!("Offset"), "body.Offset")?;
+    Ok(sprite)
 }
 
 /// The hairline stroke just inside the edge, plus a highlight that is strongest

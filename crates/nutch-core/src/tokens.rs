@@ -19,6 +19,11 @@ pub mod color {
     use super::Rgb;
 
     pub const GLASS_FALLBACK: Rgb = Rgb(0x1C1E24);
+    pub const GLASS_TINT: Rgb = Rgb(0x181A20);
+    pub const GLASS_TINT_OPACITY: f32 = 0.58;
+    pub const BLUR_RADIUS: f32 = 30.0;
+    pub const SATURATION: f32 = 1.7;
+    pub const NOISE_OPACITY: f32 = 0.02;
     pub const STROKE: Rgb = Rgb(0xFFFFFF);
     pub const STROKE_OPACITY: f32 = 0.10;
     pub const HIGHLIGHT: Rgb = Rgb(0xFFFFFF);
@@ -45,6 +50,11 @@ pub mod radius {
 }
 
 pub mod motion {
+    /// `motion.duration.base`.
+    pub const DURATION_BASE_MS: u64 = 220;
+    /// `motion.easing.standard`, a cubic bezier `[x1, y1, x2, y2]`.
+    pub const EASING_STANDARD: [f32; 4] = [0.2, 0.0, 0.0, 1.0];
+
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Spring {
         pub damping: f32,
@@ -131,6 +141,30 @@ mod tests {
             assert_eq!(spring.damping, number(&key("damping")), "{name}");
             assert_eq!(spring.period, number(&key("period")), "{name}");
         }
+    }
+
+    #[test]
+    fn match_glass_tokens() {
+        assert_eq!(color::GLASS_TINT, rgb("color.glass.tint"));
+        assert_eq!(
+            color::GLASS_TINT_OPACITY,
+            number("color.glass.tint_opacity")
+        );
+        assert_eq!(color::BLUR_RADIUS, number("color.glass.blur_radius"));
+        assert_eq!(color::SATURATION, number("color.glass.saturation"));
+        assert_eq!(color::NOISE_OPACITY, number("color.glass.noise_opacity"));
+        assert_eq!(
+            motion::DURATION_BASE_MS as f32,
+            number("motion.duration.base")
+        );
+        let easing = yaml("motion.easing.standard");
+        let easing: Vec<f32> = easing
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap() as f32)
+            .collect();
+        assert_eq!(motion::EASING_STANDARD.to_vec(), easing);
     }
 
     #[test]

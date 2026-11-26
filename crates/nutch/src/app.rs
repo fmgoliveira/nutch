@@ -2,10 +2,15 @@
 
 use nutch_core::geometry::{scale_for_dpi, window_rect};
 use nutch_core::shape::{Target, Variant};
+use nutch_core::surface::{SurfaceSetting, wants_acrylic};
 #[cfg(debug_assertions)]
 use nutch_core::tokens::motion;
+use nutch_render::glass;
+use nutch_render::graphics::Graphics;
 use nutch_render::island::Island;
+use windows::Foundation::TypedEventHandler;
 use windows::System::DispatcherQueueController;
+use windows::UI::Composition::CompositionDrawingSurface;
 use windows::UI::Composition::Compositor;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
@@ -18,12 +23,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{Interface, Result};
 
 use crate::monitors::{self, Monitor};
+use crate::system::{self, DeviceWatch};
 use crate::window::{self, REBUILD_TIMER, Window};
 
 /// One monitor's island. Field order is drop order: the composition target is
 /// released before its window is destroyed.
 struct IslandWindow {
-    #[cfg_attr(not(debug_assertions), allow(dead_code))] // only debug keys morph yet
     island: Island,
     _target: DesktopWindowTarget,
     _window: Window,
@@ -35,6 +40,7 @@ impl IslandWindow {
         monitor: Monitor,
         controller: &Window,
         look: Look,
+        paint: Option<&Paint>,
     ) -> Result<Self> {
         let scale = scale_for_dpi(monitor.dpi);
         let rect = window_rect(monitor.rect, scale);
@@ -45,13 +51,23 @@ impl IslandWindow {
         // field order above).
         let target = unsafe { interop.CreateDesktopWindowTarget(window.hwnd(), true)? };
 
+        let acrylic = paint.and_then(|paint| {
+            window
+                .enable_host_backdrop()
+                .and_then(|()| glass::acrylic(compositor, &paint.noise, scale))
+                .inspect_err(|err| log::warn!("acrylic unavailable, using solid: {err}"))
+                .ok()
+        });
+
         let island = Island::new(
             compositor,
             rect.width as f32,
             scale,
             look.target,
             look.variant,
+            acrylic.as_ref(),
         )?;
+        island.set_acrylic(look.acrylic, false)?;
         target.SetRoot(island.visual())?;
         window.show();
 
@@ -68,11 +84,45 @@ impl IslandWindow {
 struct Look {
     target: Target,
     variant: Variant,
+    acrylic: bool,
+}
+
+/// What drawing needs, recreated with the island windows so that a lost or
+/// replaced device is simply rebuilt.
+struct Paint {
+    noise: CompositionDrawingSurface,
+    _device_watch: Option<DeviceWatch>,
+    _graphics: Graphics,
+}
+
+impl Paint {
+    fn new(compositor: &Compositor, controller: &Window) -> Result<Self> {
+        let graphics = Graphics::new(compositor)?;
+        let noise = glass::noise_surface(&graphics)?;
+        let controller = controller.hwnd().0 as isize;
+        graphics
+            .composition_device()
+            .RenderingDeviceReplaced(&TypedEventHandler::new(move |_, _| {
+                window::request_rebuild(controller);
+                Ok(())
+            }))?;
+        let device_watch = DeviceWatch::new(graphics.d3d(), controller)
+            .inspect_err(|err| log::warn!("cannot watch for GPU resets: {err}"))
+            .ok();
+        Ok(Self {
+            noise,
+            _device_watch: device_watch,
+            _graphics: graphics,
+        })
+    }
 }
 
 struct App {
     look: Look,
+    setting: SurfaceSetting,
+    battery_saver: bool,
     islands: Vec<IslandWindow>,
+    paint: Option<Paint>,
     compositor: Compositor,
     controller: Window,
 }
@@ -81,13 +131,38 @@ impl App {
     /// Replaces every island window with a fresh one for the current monitors.
     fn rebuild(&mut self) {
         self.islands.clear();
+        self.paint = None;
+        self.paint = Paint::new(&self.compositor, &self.controller)
+            .inspect_err(|err| log::warn!("no drawing device, using solid: {err}"))
+            .ok();
         for monitor in monitors::enumerate() {
-            match IslandWindow::new(&self.compositor, monitor, &self.controller, self.look) {
+            match IslandWindow::new(
+                &self.compositor,
+                monitor,
+                &self.controller,
+                self.look,
+                self.paint.as_ref(),
+            ) {
                 Ok(island) => {
                     log::info!("island on {:?} at {} dpi", monitor.rect, monitor.dpi);
                     self.islands.push(island);
                 }
                 Err(err) => log::error!("no island on {:?}: {err}", monitor.rect),
+            }
+        }
+    }
+
+    /// Cross-fades the surfaces if the system state now asks for the other one.
+    fn update_surface(&mut self) {
+        let acrylic = wants_acrylic(self.setting, self.battery_saver, system::transparency());
+        if acrylic == self.look.acrylic {
+            return;
+        }
+        self.look.acrylic = acrylic;
+        log::info!("surface: {}", if acrylic { "acrylic" } else { "solid" });
+        for window in &self.islands {
+            if let Err(err) = window.island.set_acrylic(acrylic, true) {
+                log::error!("surface cross-fade failed: {err}");
             }
         }
     }
@@ -127,12 +202,21 @@ pub fn run() -> Result<()> {
         look: Look {
             target: Target::COMPACT,
             variant: Variant::Pill,
+            acrylic: wants_acrylic(SurfaceSetting::Auto, false, system::transparency()),
         },
+        // `appearance.surface` is wired up with the config loader.
+        setting: SurfaceSetting::Auto,
+        battery_saver: false,
         islands: Vec::new(),
+        paint: None,
         compositor: Compositor::new()?,
         controller: Window::controller()?,
     };
     app.rebuild();
+    // Reports the current battery saver state right away, then every change.
+    let _power = system::PowerWatch::new(app.controller.hwnd())
+        .inspect_err(|err| log::warn!("cannot watch battery saver: {err}"))
+        .ok();
 
     #[cfg(debug_assertions)]
     crate::debug_keys::register(app.controller.hwnd());
@@ -155,6 +239,20 @@ pub fn run() -> Result<()> {
             }
             app.rebuild();
             continue;
+        }
+        if message.hwnd == app.controller.hwnd() {
+            match message.message {
+                window::WM_APP_BATTERY_SAVER => {
+                    app.battery_saver = message.wParam.0 != 0;
+                    app.update_surface();
+                    continue;
+                }
+                window::WM_APP_SETTINGS_CHANGED => {
+                    app.update_surface();
+                    continue;
+                }
+                _ => {}
+            }
         }
         #[cfg(debug_assertions)]
         if message.message == windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY
