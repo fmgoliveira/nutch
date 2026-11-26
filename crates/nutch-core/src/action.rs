@@ -11,6 +11,8 @@ pub enum Action {
     Media(Command),
     ToggleBluetooth,
     RefreshClaude,
+    /// Bring up the app of this application user model id.
+    OpenApp(String),
     /// Open the settings app on this page.
     Settings(&'static str),
     /// Open a `ms-settings:` or other shell address.

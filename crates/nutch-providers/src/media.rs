@@ -369,6 +369,7 @@ fn read(session: &Session, last: Option<&Media>, art: (u32, u32)) -> Result<Opti
     }
 
     let mut media = Media {
+        app: app_of(session).unwrap_or_default(),
         title,
         artist,
         playing,
