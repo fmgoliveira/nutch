@@ -25,3 +25,4 @@ pub mod surface;
 pub mod text;
 pub mod tokens;
 pub mod traffic;
+pub mod weather;

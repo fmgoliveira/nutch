@@ -15,11 +15,13 @@ nutch-core.workspace = true
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+ureq.workspace = true
 windows-core.workspace = true
 windows-collections.workspace = true
 windows = { workspace = true, features = [
     "Devices_Bluetooth",
     "Devices_Enumeration",
+    "Devices_Geolocation",
     "Devices_Power",
     "Devices_Radios",
     "Foundation",
@@ -34,6 +36,7 @@ windows = { workspace = true, features = [
     "Win32_NetworkManagement_WiFi",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
+    "Win32_Globalization",
     "Win32_Graphics_Dxgi",
     "Win32_Storage_FileSystem",
     "Win32_System_Performance",

@@ -15,6 +15,11 @@ Each monitor takes the profile named for its device (`\.\DISPLAY2`), else `prima
 
 Compact widget names: `workspaces`, `media`, `active_window`, `clock`, `wifi`, `bluetooth`, `language`, `battery`, and the optional stat rings `cpu` and `ram` (the widget's icon and a ring). CPU and memory are sampled only while the System view is open or a ring is on screen, every `widgets.stats.cpu_interval` and `ram_interval`; sparklines keep the last `widgets.stats.history` samples. The System view's GPU tiles (the Intel adapter first, then the NVIDIA one) are read every `widgets.stats.gpu_interval`, only while that view is open. So are the network tile (every `widgets.traffic.interval`) and the disk tile (`widgets.stats.disk_volumes`, every 60 s; an empty list leaves the tile out).
 
+## Weather
+
+The Home view's right tile. With `widgets.weather.location: auto` Windows is asked for a coarse position, at most once per refresh and never more than every 10 minutes (D15); `{ lat, lon, name }` asks for none. Without a position the last known one is used, and with none the tile offers to open settings. The position, its name (D25) and the last forecast are cached in `%LOCALAPPDATA%
+utch\cache`. The forecast is fetched every `interval` (at least 1 minute) while the session is on, and 60 s after a failure.
+
 ## App rules
 
 While a listed executable is in front: `hide` hides the island on that monitor; `normal` keeps it even when the app is fullscreen; `strip` behaves like `normal` until the strip look exists (T42).

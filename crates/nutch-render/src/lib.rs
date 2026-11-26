@@ -9,6 +9,7 @@ pub mod graphics;
 pub mod icons;
 pub mod island;
 pub mod layer;
+pub mod sky;
 pub mod text;
 
 use nutch_core::tokens::Rgb;

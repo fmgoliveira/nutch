@@ -8,6 +8,7 @@ use nutch_core::provider::{Demand, Host, Provider, ProviderConfig};
 use nutch_core::tokens;
 use nutch_providers::{
     audio, bluetooth, brightness, disk, glazewm, gpu, media, network, power, stats, traffic,
+    weather,
 };
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
@@ -84,6 +85,11 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         let (provider, handle) = media::MediaProvider::new((side(small), side(large)));
         start(host, Box::new(provider), tx, config);
         commands.media = Some(handle);
+    }
+    // Fetched whenever the session is on, so the tile is ready when seen.
+    if home {
+        let provider = weather::WeatherProvider::default();
+        start(host, Box::new(provider), tx, config);
     }
     if has_view(config, View::System) || used(config, "cpu") || used(config, "ram") {
         let provider = stats::StatsProvider::default();
