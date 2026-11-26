@@ -18,8 +18,8 @@ use tungstenite::{Message, WebSocket};
 
 const ADDRESS: &str = "127.0.0.1:6123";
 const QUERY: &str = "query monitors";
-const SUBSCRIBE: &str = "sub -e workspace_activated workspace_updated workspace_created \
-                         workspace_deleted focus_changed";
+// GlazeWM 3.10.1 has no `workspace_created`: a new workspace is activated.
+const SUBSCRIBE: &str = "sub -e workspace_activated workspace_deactivated workspace_updated                          focus_changed";
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
 /// Runs GlazeWM commands, such as `focus --next-workspace`.
