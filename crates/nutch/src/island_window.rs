@@ -9,7 +9,7 @@ use nutch_core::geometry::{Rect, scale_for_dpi, window_rect};
 use nutch_core::hit::{Button, HitShape, hit_shape};
 use nutch_core::island::{Direction, Effect, Event, State, Visible, spring_for, step};
 use nutch_core::shape::{Target, Variant};
-use nutch_core::tokens::{self, Spring};
+use nutch_core::tokens::{self, Rgb, Spring};
 use nutch_render::glass;
 use nutch_render::island::Island;
 use nutch_render::layer::Layer;
@@ -95,6 +95,8 @@ pub struct IslandWindow {
     pub dpi: u32,
     controller: HWND,
     index: usize,
+    /// The album color washed over the glass.
+    tint: Option<Rgb>,
     /// The height of the current view, in device-independent pixels.
     expanded_height: f32,
     /// Watches the top edge while the island is hidden or stashed.
@@ -168,6 +170,7 @@ impl IslandWindow {
             dpi: monitor.dpi,
             controller: controller.hwnd(),
             index,
+            tint: None,
             expanded_height: tokens::get().size.expanded.min_height,
             edge: None,
             from_edge: false,
@@ -424,6 +427,20 @@ impl IslandWindow {
     /// a different width.
     pub fn refresh(&mut self, shared: &Shared, activity: Option<&Activity>) {
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        // While something plays, the glass takes the album's color.
+        let tint = ctx
+            .store
+            .media
+            .as_ref()
+            .filter(|media| media.playing && ctx.config.appearance.media_tint)
+            .and_then(|media| media.tint);
+        if tint != self.tint {
+            self.tint = tint;
+            let wash = tint.map(|color| (color, ctx.tokens.color.media_tint_opacity));
+            if let Err(err) = self.island.set_tint(wash) {
+                log::warn!("album tint: {err}");
+            }
+        }
         let Some(content) = &mut self.content else {
             return;
         };
