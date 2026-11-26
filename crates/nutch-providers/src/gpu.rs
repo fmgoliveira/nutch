@@ -2,7 +2,7 @@
 //! adapters' names from DXGI, and the NVIDIA temperature and memory size from
 //! NVML. Everything is opened only while the System view is on screen.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
@@ -61,6 +61,9 @@ struct Adapter {
 /// The hardware adapters, Intel first.
 fn adapters() -> windows::core::Result<Vec<Adapter>> {
     let mut found = Vec::new();
+    // A virtual display driver makes DXGI list the card it renders on a second
+    // time; one entry per card is enough.
+    let mut seen = HashSet::new();
     // SAFETY: plain COM calls.
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
@@ -69,7 +72,13 @@ fn adapters() -> windows::core::Result<Vec<Adapter>> {
                 break;
             };
             let description = adapter.GetDesc1()?;
-            if description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+            let card = (
+                description.VendorId,
+                description.DeviceId,
+                description.SubSysId,
+                description.Revision,
+            );
+            if description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 || !seen.insert(card) {
                 continue;
             }
             let name = String::from_utf16_lossy(&description.Description);
