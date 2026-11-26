@@ -130,6 +130,14 @@ impl HitWindow {
         }
     }
 
+    /// Takes the pointer to be over the island, as after the top edge brought
+    /// it back. If it is not, a leave arrives at once.
+    pub fn assume_inside(&mut self) {
+        if self.hover.moved().is_some() {
+            self.track_leave();
+        }
+    }
+
     /// Asks for one `WM_MOUSELEAVE`.
     fn track_leave(&self) {
         let mut track = TRACKMOUSEEVENT {

@@ -10,6 +10,7 @@ mod debug_keys;
 mod debug_pipe;
 #[cfg(debug_assertions)]
 mod debug_provider;
+mod foreground;
 mod hotkeys;
 mod input;
 mod island_window;
@@ -20,6 +21,7 @@ mod session;
 mod system;
 mod ui;
 mod window;
+mod winevents;
 
 fn main() {
     if std::env::args().skip(1).any(|a| a == "--version") {
