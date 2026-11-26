@@ -5,7 +5,4 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-
-[dev-dependencies]
-serde.workspace = true
 serde_yaml_ng.workspace = true
