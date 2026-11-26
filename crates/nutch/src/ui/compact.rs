@@ -103,7 +103,7 @@ impl Compact {
             slots,
             height,
             padding,
-            gap: ctx.px(t.island.gap),
+            gap: ctx.px(t.island.compact_gap),
             island_width: t.size.compact.min_width,
         };
         compact.update(ctx)?;
