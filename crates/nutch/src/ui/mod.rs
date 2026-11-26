@@ -5,6 +5,7 @@ pub mod activity;
 pub mod compact;
 pub mod pager;
 pub mod pages;
+pub mod parts;
 pub mod widgets;
 
 use std::sync::Arc;

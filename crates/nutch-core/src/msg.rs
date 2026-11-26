@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::config::{Config, ConfigError};
+use crate::media::Media;
 use crate::store::WorkspaceMonitor;
 
 #[derive(Clone, Debug)]
@@ -13,6 +14,8 @@ pub enum Msg {
     ConfigError(ConfigError),
     /// GlazeWM's workspaces, or `None` when it cannot be reached.
     Workspaces(Option<Vec<WorkspaceMonitor>>),
+    /// What is playing, or `None`.
+    Media(Option<Arc<Media>>),
     /// From the fake provider of debug builds.
     Debug(String),
 }
