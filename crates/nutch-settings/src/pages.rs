@@ -273,6 +273,14 @@ pub fn behavior(
             &mut b.scroll.compact,
         );
         divider(ui);
+        toggle(
+            ui,
+            '\u{E8CB}',
+            "Invert the wheel",
+            "Towards you goes to the next page or workspace",
+            &mut b.scroll.invert,
+        );
+        divider(ui);
         choice(
             ui,
             '\u{E8CB}',

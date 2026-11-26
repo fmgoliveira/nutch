@@ -48,6 +48,7 @@ behavior:
   scroll:
     compact: workspaces  # workspaces | none
     expanded: pages      # pages | none
+    invert: true         # wheel towards you goes to the next page or workspace
 
 monitors:
   primary: full          # profile name

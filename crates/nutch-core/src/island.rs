@@ -310,7 +310,7 @@ fn wheel(state: &mut State, delta: i32, now_ms: u64, config: &Config, effects: &
     if state.ghost.is_some() || delta == 0 {
         return;
     }
-    let direction = if delta > 0 {
+    let direction = if (delta > 0) != config.behavior.scroll.invert {
         Direction::Next
     } else {
         Direction::Previous
