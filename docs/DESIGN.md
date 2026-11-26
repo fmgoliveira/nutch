@@ -66,6 +66,8 @@ The calendar tile shows the month with today on the accent. Its arrows change th
 
 The weather tile shows the condition, the temperature and "City · high / low". A click cross-fades (the content transition of the motion map) to the next six hours (time, condition, temperature line) without changing the island's height, and it goes back once the island has closed. Clear and cloudy use the icon font; fog, drizzle, rain, snow and thunder are drawn in its line style, as it has no glyphs for them.
 
+A click on a System tile grows it, with `spring.morph`, into the whole view: the history drawn large and a grid of figures (processor: usage, cores, base frequency; memory: in use, total, available, cached, swap; GPU: memory, shared memory and, on NVIDIA, temperature with its own chart, power and fan; network: speeds, bytes since the adapters started, connection and address; disks: free space; Claude: reset times). Another click puts it back, and so does closing the island. Script tiles have nothing more to show.
+
 View order, visibility and contents are config (`views:`).
 
 ## Components

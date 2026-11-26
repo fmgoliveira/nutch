@@ -86,6 +86,10 @@ pub fn level(percent: f32, thresholds: &Thresholds) -> Level {
 pub struct Memory {
     pub used: u64,
     pub total: u64,
+    /// The system file cache.
+    pub cached: u64,
+    /// Page file in use.
+    pub swap_used: u64,
 }
 
 impl Memory {
@@ -106,15 +110,37 @@ pub fn cpu_percent(before: (u64, u64, u64), now: (u64, u64, u64)) -> Option<f32>
     (total > 0).then(|| (total.saturating_sub(idle) as f64 / total as f64 * 100.0) as f32)
 }
 
+/// What the processor is, beside how busy it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Processor {
+    pub cores: u32,
+    pub threads: u32,
+    /// The rated clock in MHz.
+    pub base_mhz: u32,
+}
+
+/// Network speeds in bytes a second, and the bytes the adapters have counted
+/// since they started.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Traffic {
+    pub down: u64,
+    pub up: u64,
+    pub received: u64,
+    pub sent: u64,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Stats {
     pub cpu: History,
     /// `None` until first read.
+    pub processor: Option<Processor>,
+    pub upload: History,
+    /// `None` until first read.
     pub memory: Option<Memory>,
     pub ram: History,
     pub gpus: Vec<crate::gpu::Gpu>,
-    /// Bytes a second, down and up, as last read.
-    pub traffic: Option<(u64, u64)>,
+    /// `None` until first read.
+    pub traffic: Option<Traffic>,
     pub download: History,
     pub volumes: Vec<Volume>,
 }
@@ -140,9 +166,37 @@ impl Stats {
                     .map(|gpu| gpu.history.clone())
                     .unwrap_or_default();
                 history.push(sample.percent, length);
-                crate::gpu::Gpu { sample, history }
+                let mut temperature = before
+                    .iter()
+                    .find(|gpu| gpu.sample.luid == sample.luid)
+                    .map(|gpu| gpu.temperature.clone())
+                    .unwrap_or_default();
+                if let Some(degrees) = sample.temperature {
+                    temperature.push(degrees as f32, length);
+                }
+                crate::gpu::Gpu {
+                    sample,
+                    history,
+                    temperature,
+                }
             })
             .collect();
+    }
+}
+
+/// `3.4 GB`, `512 MB` or `4 KB`, in binary units.
+pub fn bytes(count: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = count as f64;
+    let mut unit = 0;
+    while value >= 1023.5 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 || value >= 99.95 {
+        format!("{value:.0} {}", UNITS[unit])
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
     }
 }
 
@@ -198,6 +252,14 @@ mod tests {
         assert_eq!(level(49.0, t), Level::Normal);
         assert_eq!(level(50.0, t), Level::Warn);
         assert_eq!(level(90.0, t), Level::Critical);
+    }
+
+    #[test]
+    fn byte_counts_pick_their_unit() {
+        assert_eq!(bytes(0), "0 B");
+        assert_eq!(bytes(4096), "4.0 KB");
+        assert_eq!(bytes(300 << 20), "300 MB");
+        assert_eq!(bytes(3 << 29), "1.5 GB");
     }
 
     #[test]
