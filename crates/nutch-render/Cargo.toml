@@ -6,5 +6,5 @@ publish.workspace = true
 
 [dependencies]
 nutch-core.workspace = true
-windows = { workspace = true, features = ["UI_Composition"] }
+windows = { workspace = true, features = ["Foundation", "UI_Composition"] }
 windows-numerics.workspace = true

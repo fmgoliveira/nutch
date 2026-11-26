@@ -19,18 +19,46 @@ pub mod color {
     use super::Rgb;
 
     pub const GLASS_FALLBACK: Rgb = Rgb(0x1C1E24);
+    pub const STROKE: Rgb = Rgb(0xFFFFFF);
+    pub const STROKE_OPACITY: f32 = 0.10;
+    pub const HIGHLIGHT: Rgb = Rgb(0xFFFFFF);
+    pub const HIGHLIGHT_OPACITY: f32 = 0.06;
+    pub const SHADOW: Rgb = Rgb(0x000000);
+    pub const SHADOW_OPACITY: f32 = 0.35;
     pub const SHADOW_BLUR: f32 = 32.0;
     pub const SHADOW_OFFSET_Y: f32 = 12.0;
 }
 
 pub mod island {
     pub const OFFSET_TOP_FLOATING: f32 = 5.0;
+    pub const OFFSET_TOP_NOTCH: f32 = 0.0;
 }
 
 pub mod size {
     pub const COMPACT_HEIGHT: f32 = 36.0;
     pub const EXPANDED_WIDTH: f32 = 640.0;
     pub const EXPANDED_MAX_HEIGHT: f32 = 440.0;
+}
+
+pub mod radius {
+    pub const ISLAND_MAX: f32 = 30.0;
+}
+
+pub mod motion {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Spring {
+        pub damping: f32,
+        /// The value for Composition's spring `Period`, in seconds.
+        pub period: f32,
+    }
+
+    const fn spring(damping: f32, period: f32) -> Spring {
+        Spring { damping, period }
+    }
+
+    pub const MORPH: Spring = spring(0.80, 0.0668);
+    pub const EXPAND: Spring = spring(0.80, 0.0764);
+    pub const COLLAPSE: Spring = spring(0.92, 0.0573);
 }
 
 #[cfg(test)]
@@ -79,6 +107,30 @@ mod tests {
             size::EXPANDED_MAX_HEIGHT,
             number("size.expanded.max_height")
         );
+    }
+
+    #[test]
+    fn match_shape_and_motion_tokens() {
+        assert_eq!(color::STROKE, rgb("color.glass.stroke"));
+        assert_eq!(color::STROKE_OPACITY, number("color.glass.stroke_opacity"));
+        assert_eq!(color::HIGHLIGHT, rgb("color.glass.highlight"));
+        assert_eq!(
+            color::HIGHLIGHT_OPACITY,
+            number("color.glass.highlight_opacity")
+        );
+        assert_eq!(color::SHADOW, rgb("color.glass.shadow.color"));
+        assert_eq!(color::SHADOW_OPACITY, number("color.glass.shadow.opacity"));
+        assert_eq!(island::OFFSET_TOP_NOTCH, number("island.offset_top_notch"));
+        assert_eq!(radius::ISLAND_MAX, number("radius.island_max"));
+        for (spring, name) in [
+            (motion::MORPH, "morph"),
+            (motion::EXPAND, "expand"),
+            (motion::COLLAPSE, "collapse"),
+        ] {
+            let key = |field| format!("motion.spring.{name}.{field}");
+            assert_eq!(spring.damping, number(&key("damping")), "{name}");
+            assert_eq!(spring.period, number(&key("period")), "{name}");
+        }
     }
 
     #[test]

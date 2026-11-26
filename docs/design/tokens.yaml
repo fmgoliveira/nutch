@@ -79,14 +79,15 @@ indicator:
 
 motion:
   # Springs are specified as response (seconds) and damping ratio.
-  # The Phase 0 spike calibrates Composition `Period` for each spring so motion matches
-  # docs/blueprint.html, and writes the resulting Period values here.
+  # `period` (seconds) is the value given to Composition's spring Period. Measured in the
+  # Phase 0 spike: Composition behaves as a spring with natural frequency 1/Period rad/s,
+  # so period = response / (2 * pi) reproduces the response of docs/blueprint.html.
   spring:
-    morph:    { response: 0.42, damping: 0.80, period: null }   # size/radius changes
-    expand:   { response: 0.48, damping: 0.80, period: null }   # compact -> expanded
-    collapse: { response: 0.36, damping: 0.92, period: null }   # no overshoot
-    pop:      { response: 0.32, damping: 0.62, period: null }   # HUD, peek
-    page:     { response: 0.46, damping: 0.80, period: null }   # view paging + indicator
+    morph:    { response: 0.42, damping: 0.80, period: 0.0668 }   # size/radius changes
+    expand:   { response: 0.48, damping: 0.80, period: 0.0764 }   # compact -> expanded
+    collapse: { response: 0.36, damping: 0.92, period: 0.0573 }   # no overshoot
+    pop:      { response: 0.32, damping: 0.62, period: 0.0509 }   # HUD, peek
+    page:     { response: 0.46, damping: 0.80, period: 0.0732 }   # view paging + indicator
   duration:
     instant: 80
     fast: 140
