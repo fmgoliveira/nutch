@@ -12,6 +12,20 @@ pub struct Pixels {
     pub data: Vec<u8>,
 }
 
+/// The volume of one endpoint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Level {
+    pub percent: u8,
+    pub muted: bool,
+}
+
+/// The default output and input; `None` where there is no device.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Audio {
+    pub output: Option<Level>,
+    pub input: Option<Level>,
+}
+
 /// The window in front.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActiveWindow {
@@ -27,6 +41,9 @@ pub struct ActiveWindow {
 pub struct Store {
     /// `None` while GlazeWM cannot be reached.
     pub workspaces: Option<Vec<WorkspaceMonitor>>,
+    pub audio: Audio,
+    /// The internal panel, 0 to 100.
+    pub brightness: Option<u8>,
     /// `None` when no player has a session.
     pub media: Option<Arc<Media>>,
     /// `None` over the desktop.

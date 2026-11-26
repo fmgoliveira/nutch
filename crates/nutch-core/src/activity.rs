@@ -32,6 +32,11 @@ pub enum Kind {
 pub enum Payload {
     Text(String),
     Media(Arc<Media>),
+    /// A volume or brightness bar.
+    Level {
+        icon: char,
+        percent: u8,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]

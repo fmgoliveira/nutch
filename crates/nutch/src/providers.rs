@@ -6,7 +6,7 @@ use nutch_core::config::{Config, View};
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Host, Provider, ProviderConfig};
 use nutch_core::tokens;
-use nutch_providers::{glazewm, media};
+use nutch_providers::{audio, brightness, glazewm, media};
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
 const ART_EXPANDED: f32 = 84.0;
@@ -26,6 +26,10 @@ pub fn used(config: &Config, widget: &str) -> bool {
 pub struct Commands {
     pub glazewm: Option<glazewm::Commands>,
     pub media: Option<media::Commands>,
+    #[allow(dead_code)] // The Controls view uses these.
+    pub audio: Option<audio::Commands>,
+    #[allow(dead_code)]
+    pub brightness: Option<brightness::Commands>,
 }
 
 fn start(host: &mut Host, provider: Box<dyn Provider>, tx: &Sender<Msg>, cfg: &ProviderConfig) {
@@ -60,6 +64,19 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         let (provider, handle) = media::MediaProvider::new((side(small), side(large)));
         start(host, Box::new(provider), tx, config);
         commands.media = Some(handle);
+    }
+    let activities = &config.activities;
+    if activities.audio_volume.enabled.unwrap_or(true)
+        || activities.audio_mic_mute.enabled.unwrap_or(true)
+    {
+        let (provider, handle) = audio::AudioProvider::new();
+        start(host, Box::new(provider), tx, config);
+        commands.audio = Some(handle);
+    }
+    if activities.display_brightness.enabled.unwrap_or(true) {
+        let (provider, handle) = brightness::BrightnessProvider::new();
+        start(host, Box::new(provider), tx, config);
+        commands.brightness = Some(handle);
     }
     #[cfg(debug_assertions)]
     start(
