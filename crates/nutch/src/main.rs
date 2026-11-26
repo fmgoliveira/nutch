@@ -33,6 +33,8 @@ mod ui;
 mod window;
 mod winevents;
 
+use nutch_providers::nvml;
+
 fn main() {
     if std::env::args().skip(1).any(|a| a == "--version") {
         attach_parent_console();
@@ -42,6 +44,15 @@ fn main() {
     if std::env::args().skip(1).any(|a| a == "--print-schema") {
         attach_parent_console();
         println!("{}", nutch_core::config::Config::schema());
+        return;
+    }
+
+    // The island starts itself again to read NVIDIA's library from outside
+    // its own process; see `nutch_providers::nvml`.
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some(nvml::HELPER_ARG) {
+        let interval = args.next().and_then(|ms| ms.parse().ok()).unwrap_or(2000);
+        nvml::run_helper(std::time::Duration::from_millis(interval));
         return;
     }
 
