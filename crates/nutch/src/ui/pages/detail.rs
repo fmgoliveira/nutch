@@ -81,8 +81,7 @@ pub type Rect = (f32, f32, f32, f32);
 
 pub struct Grown {
     pub root: ContainerVisual,
-    /// The surface that grows. Its visual spans the whole page, so that
-    /// nothing cuts it off on the way, overshoot included.
+    /// The surface that grows.
     back: Panel,
     content: Layer,
     width: f32,
@@ -90,8 +89,30 @@ pub struct Grown {
     shown: Option<Detail>,
 }
 
+/// A tile surface that can grow: its visual spans the whole page, so that
+/// nothing cuts it off on the way, overshoot included. It starts at `from` on
+/// the page, for a parent whose corner is at `corner`.
+pub fn surface(ctx: &Ctx, corner: (f32, f32), from: Rect) -> Result<Panel> {
+    let t = &ctx.tokens;
+    let radius = ctx.px(t.radius.island_max - t.island.padding);
+    let back = Panel::new(
+        ctx.compositor,
+        ctx.px(t.size.expanded.width),
+        ctx.px(t.size.expanded.max_height),
+        radius,
+        t.color.tile.color,
+        t.color.tile.hover_opacity,
+    )?;
+    // Page coordinates inside a parent that sits at the corner.
+    place(&back.visual, -corner.0, -corner.1)?;
+    let (left, top, width, height) = from;
+    back.geometry.SetOffset(v2(left, top))?;
+    back.geometry.SetSize(v2(width, height))?;
+    Ok(back)
+}
+
 /// Springs the surface to `rect` on the page.
-fn spring_to(ctx: &Ctx, back: &Panel, rect: Rect) -> Result<()> {
+pub fn spring_to(ctx: &Ctx, back: &Panel, rect: Rect) -> Result<()> {
     let spring = ctx.tokens.motion.spring.morph;
     let (left, top, width, height) = rect;
     anim::spring(&back.geometry, "Offset.X", left, spring)?;
@@ -109,28 +130,10 @@ impl Grown {
         width: f32,
         detail: &Detail,
     ) -> Result<Self> {
-        let t = &ctx.tokens;
         let height = ctx.px(detail.height(ctx));
         let root = container(ctx.compositor, width, height)?;
         place(&root, corner.0, corner.1)?;
-        let radius = ctx.px(t.radius.island_max - t.island.padding);
-        let page = (
-            ctx.px(t.size.expanded.width),
-            ctx.px(t.size.expanded.max_height),
-        );
-        let back = Panel::new(
-            ctx.compositor,
-            page.0,
-            page.1,
-            radius,
-            t.color.tile.color,
-            t.color.tile.hover_opacity,
-        )?;
-        // Page coordinates inside the root, which sits at the corner.
-        place(&back.visual, -corner.0, -corner.1)?;
-        let (left, top, wide, tall) = from;
-        back.geometry.SetOffset(v2(left, top))?;
-        back.geometry.SetSize(v2(wide, tall))?;
+        let back = surface(ctx, corner, from)?;
         spring_to(ctx, &back, (corner.0, corner.1, width, height))?;
         root.Children()?.InsertAtTop(&back.visual)?;
         let content = Layer::new(ctx.compositor, &root)?;

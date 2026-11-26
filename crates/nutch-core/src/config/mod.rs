@@ -294,7 +294,6 @@ pub fn default_profiles() -> BTreeMap<String, Profile> {
         },
         views: vec![
             View::Home,
-            View::Calendar,
             View::System,
             View::Controls,
             View::Tray,
@@ -307,7 +306,7 @@ pub fn default_profiles() -> BTreeMap<String, Profile> {
             center: names(&["clock"]),
             right: names(&["claude", "wifi", "bluetooth", "language", "battery"]),
         },
-        views: vec![View::Home, View::Calendar, View::Controls, View::Tray],
+        views: vec![View::Home, View::Controls, View::Tray],
     };
     BTreeMap::from([("full".to_owned(), full), ("lite".to_owned(), lite)])
 }
