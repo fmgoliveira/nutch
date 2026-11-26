@@ -67,6 +67,7 @@ pub mod icon {
 
 pub mod radius {
     pub const ISLAND_MAX: f32 = 30.0;
+    pub const NOTCH_FLARE: f32 = 10.0;
 }
 
 pub mod motion {
@@ -152,6 +153,7 @@ mod tests {
         assert_eq!(color::SHADOW_OPACITY, number("color.glass.shadow.opacity"));
         assert_eq!(island::OFFSET_TOP_NOTCH, number("island.offset_top_notch"));
         assert_eq!(radius::ISLAND_MAX, number("radius.island_max"));
+        assert_eq!(radius::NOTCH_FLARE, number("radius.notch_flare"));
         for (spring, name) in [
             (motion::MORPH, "morph"),
             (motion::EXPAND, "expand"),
