@@ -35,7 +35,7 @@ use windows::Win32::System::WinRT::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetCursorPos, GetMessageW, KillTimer, MSG, PostQuitMessage, SetTimer,
-    TranslateMessage, WM_HOTKEY, WM_MOUSEMOVE, WM_TIMER,
+    TranslateMessage, WM_HOTKEY, WM_INPUT, WM_MOUSEMOVE, WM_TIMER,
 };
 use windows::core::Result;
 
@@ -44,6 +44,7 @@ use crate::gestures::{self, DragWatch};
 use crate::hotkeys::{self, ExpandedInput};
 use crate::hud;
 use crate::island_window::{COLLAPSE_TIMER, HOVER_TIMER, IslandWindow, Look, TIMER_SPAN};
+use crate::keys;
 use crate::language;
 use crate::logger;
 use crate::monitors;
@@ -64,6 +65,10 @@ const CLOCK_TIMER: usize = 2;
 /// Controller timer that reads the modifier and the pointer, running only while
 /// the pointer is over an island, an island is ghosted or a drag is held.
 const GHOST_TIMER: usize = 4;
+/// One-shot controller timer that reads the layout once a switch has taken
+/// effect.
+const LANGUAGE_TIMER: usize = 5;
+const LANGUAGE_DELAY_MS: u32 = 80;
 const GHOST_CHECK_MS: u32 = 60;
 
 struct App {
@@ -294,11 +299,17 @@ impl App {
         let window = language::foreground();
         let same_window = window == self.language_window;
         self.language_window = window;
-        let now = language::read();
+        let Some(now) = language::read() else {
+            return;
+        };
+        let now = Some(now);
         if now == self.store.language {
             return;
         }
         let before = std::mem::replace(&mut self.store.language, now);
+        if let Some(layout) = self.store.language.as_ref().and_then(|l| l.layout()) {
+            log::info!("keyboard layout: {} ({})", layout.code, layout.name);
+        }
         self.refresh();
         let (Some(before), Some(now)) = (before, &self.store.language) else {
             return;
@@ -968,6 +979,25 @@ impl App {
                 return true;
             }
         }
+        if message.message == WM_INPUT {
+            if keys::released(message.lParam).is_some_and(keys::may_switch_layout) {
+                // Restarts the countdown on every such release.
+                // SAFETY: a timer on our own window.
+                let armed = unsafe {
+                    SetTimer(
+                        Some(self.controller.hwnd()),
+                        LANGUAGE_TIMER,
+                        LANGUAGE_DELAY_MS,
+                        None,
+                    )
+                };
+                if armed == 0 {
+                    log::warn!("SetTimer failed; the layout may be stale");
+                }
+            }
+            // Dispatched too, so the system can release the input.
+            return false;
+        }
         if !self.edge_message(message) {
             self.pointer_message(message);
         }
@@ -989,6 +1019,11 @@ impl App {
                 self.refresh();
             }
             GHOST_TIMER => self.check_gestures(),
+            LANGUAGE_TIMER => {
+                // SAFETY: this countdown fires once.
+                let _ = unsafe { KillTimer(controller, LANGUAGE_TIMER) };
+                self.update_language(false);
+            }
             ACTIVITY_TIMER => {
                 let now = self.now_ms();
                 self.scheduler.tick(now);
@@ -1086,6 +1121,9 @@ pub fn run(config: Config) -> Result<()> {
     app.watch_drags();
     app.tray = Some(tray::Icon::new(controller_hwnd));
     window::watch_shell(controller_hwnd);
+    if let Err(err) = keys::watch(controller_hwnd) {
+        log::warn!("cannot watch the keyboard: {err}");
+    }
 
     let tx = crate::bus::start(deliver)?;
     let _watcher = watch_config(&app.config, tx.clone());
