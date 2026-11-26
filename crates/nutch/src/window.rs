@@ -2,7 +2,7 @@
 //! window that hears about display changes.
 
 use nutch_core::geometry::Rect;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -12,11 +12,11 @@ use windows::Win32::System::SystemServices::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, IDC_ARROW,
-    LoadCursorW, MA_NOACTIVATE, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW,
-    SW_SHOWNOACTIVATE, SetTimer, SetWindowLongPtrW, ShowWindow, WINDOW_EX_STYLE, WM_APP,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_MOUSEACTIVATE, WM_POWERBROADCAST, WM_SETTINGCHANGE,
-    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW,
+    SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, ShowWindow,
+    WINDOW_EX_STYLE, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_MOUSEACTIVATE, WM_POWERBROADCAST,
+    WM_SETTINGCHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, Result, w};
 
@@ -36,6 +36,9 @@ pub const WM_APP_SESSION: u32 = WM_APP + 3;
 /// Posted by the mouse hook: a button went down at screen position
 /// (`wparam`, `lparam`).
 pub const WM_APP_MOUSE_DOWN: u32 = WM_APP + 4;
+
+/// Posted by the window event hooks; see `winevents`.
+pub const WM_APP_WIN_EVENT: u32 = WM_APP + 5;
 
 /// What `WM_APP_SESSION` reports.
 pub mod session_event {
@@ -165,6 +168,22 @@ impl Window {
                 size_of::<BOOL>() as u32,
             )
         }
+    }
+
+    /// The one-pixel window along the top edge of a monitor that notices the
+    /// pointer while the island is out of the way. Shown with `show`, hidden by
+    /// dropping it.
+    pub fn edge(rect: Rect) -> Result<Self> {
+        let window = create(
+            HIT_CLASS,
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+            rect,
+            None,
+        )?;
+        // SAFETY: our own layered window; 1/255 is invisible but catches the
+        // mouse.
+        unsafe { SetLayeredWindowAttributes(window.0, COLORREF(0), 1, LWA_ALPHA)? };
+        Ok(window)
     }
 
     pub fn show(&self) {
