@@ -143,7 +143,7 @@ The state machine is a pure function `(State, Event, Config) -> (State, Vec<Effe
 | Bluetooth | WinRT `DeviceWatcher` on `BluetoothDevice.GetDeviceSelectorFromConnectionStatus(Connected)` and BLE equivalent; radio state via `Radio.GetRadiosAsync` + `StateChanged` | Push |
 | Keyboard language | Foreground thread `GetKeyboardLayout(GetWindowThreadProcessId(fg))` re-read on foreground change, on `EVENT_OBJECT_FOCUS`, on the shell hook and after a modifier release seen by raw input (read-only); list via `GetKeyboardLayoutList` | Push-ish (event triggered reads) |
 | CPU / RAM | `GetSystemTimes`, `GlobalMemoryStatusEx` | Poll 2 s while visible; 5 s background history buffer |
-| GPU | PDH `\GPU Engine(*)\Utilization Percentage` summed per adapter LUID; `\GPU Adapter Memory(*)\Dedicated Usage`; temp via NVML when present | Poll 2 s while visible only |
+| GPU | PDH `\GPU Engine(*)\Utilization Percentage` summed per adapter LUID; `\GPU Adapter Memory(*)\Dedicated Usage`; temp via NVML when present, in a helper process (`nutch.exe --nvml-helper`) that lives only while the view is open, since NVML never gives its ~13 MB back | Poll 2 s while visible only |
 | Disk | `GetDiskFreeSpaceExW` for configured volumes | Every 60 s while visible |
 | Weather | Open-Meteo forecast + geocoding, `ureq` | Every 10 min; paused when locked/screen off |
 | Claude usage | See D14 | Every 60 s, cache 120 s on disk; status page `https://status.claude.com/api/v2/status.json` optional |

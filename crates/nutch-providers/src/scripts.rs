@@ -9,7 +9,6 @@
 
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read};
-use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -22,14 +21,9 @@ use nutch_core::config::{Script, ScriptMode, file};
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use nutch_core::script::{parse, split_command};
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
-use windows::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-    SetInformationJobObject, TerminateJobObject,
-};
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
-use windows::core::PCWSTR;
+
+use crate::job::Job;
 
 /// A run that takes longer is ended.
 const RUN_LIMIT: Duration = Duration::from_secs(30);
@@ -42,55 +36,6 @@ enum Signal {
     /// Whether this interval script should be running.
     Wanted(bool),
     Stop,
-}
-
-/// A job object whose processes die with it.
-struct Job(HANDLE);
-
-// SAFETY: job handles may be used from any thread.
-unsafe impl Send for Job {}
-// SAFETY: as above; the calls made on it are thread safe.
-unsafe impl Sync for Job {}
-
-impl Job {
-    fn new() -> windows::core::Result<Self> {
-        // SAFETY: an unnamed job, whose handle is owned by the value; the
-        // limit structure is passed with its size.
-        unsafe {
-            let job = Job(CreateJobObjectW(None, PCWSTR::null())?);
-            let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            SetInformationJobObject(
-                job.0,
-                JobObjectExtendedLimitInformation,
-                (&raw const limits).cast(),
-                size_of_val(&limits) as u32,
-            )?;
-            Ok(job)
-        }
-    }
-
-    fn adopt(&self, child: &Child) {
-        // SAFETY: both handles are open.
-        let result =
-            unsafe { AssignProcessToJobObject(self.0, HANDLE(child.as_raw_handle().cast())) };
-        if let Err(err) = result {
-            log::warn!("script outside the job: {err}");
-        }
-    }
-
-    fn end_all(&self) {
-        // SAFETY: our own job. Fails when it is empty on some builds, which is
-        // fine.
-        let _ = unsafe { TerminateJobObject(self.0, 1) };
-    }
-}
-
-impl Drop for Job {
-    fn drop(&mut self) {
-        // SAFETY: closes the handle this value owns.
-        let _ = unsafe { CloseHandle(self.0) };
-    }
 }
 
 #[derive(Clone)]
