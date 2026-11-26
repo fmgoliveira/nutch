@@ -62,6 +62,9 @@ impl Panel {
 
     pub fn set_size(&self, width: f32, height: f32) -> Result<()> {
         self.geometry.SetSize(v2(width, height))?;
+        // Stays a pill whatever the size.
+        let radius = width.min(height) / 2.0;
+        self.geometry.SetCornerRadius(v2(radius, radius))?;
         self.visual.SetSize(v2(width, height))
     }
 }

@@ -26,12 +26,15 @@ use windows::UI::Composition::{
 use windows::core::{HSTRING, Interface, Result, h};
 use windows_numerics::{Vector2, Vector3};
 
+use crate::draw::Panel;
 use crate::flare;
 
 pub struct Island {
     root: ContainerVisual,
     body: ContainerVisual,
     content: ContainerVisual,
+    /// The bar that shows a push against the screen edge charging.
+    charge: Panel,
     clip_geometry: CompositionRoundedRectangleGeometry,
     /// Cross-faded over the solid fill: the body's sprite and the flares'.
     /// Empty when the effect could not be built.
@@ -107,6 +110,10 @@ impl Island {
         }
         children.InsertAtTop(&edges)?;
         children.InsertAtTop(&content)?;
+        let ink = tokens::get().color.ink.primary;
+        let charge = Panel::new(compositor, 1.0, 1.0, 100.0, ink, 1.0)?;
+        charge.visual.SetOpacity(0.0)?;
+        children.InsertAtTop(&charge.visual)?;
 
         let brushes: Vec<&CompositionBrush> = std::iter::once(&fill).chain(acrylic_brush).collect();
         for side in [flare::Side::Left, flare::Side::Right] {
@@ -136,6 +143,7 @@ impl Island {
             root,
             body,
             content,
+            charge,
             clip_geometry,
             acrylic,
             springs,
@@ -189,20 +197,27 @@ impl Island {
             0.0
         };
         if !stashed {
+            crate::anim::ease(&self.charge.visual, "Opacity", None, 0.0, 0, 80)?;
             crate::anim::spring(&self.root, "Scale.X", 1.0, t.motion.spring.pop)?;
         }
         crate::anim::spring(&self.root, "Offset.Y", away, t.motion.spring.morph)
     }
 
     /// While the pointer pushes against the screen edge, the lip of a stashed
-    /// island gives way: it comes down a little and widens, over `duration_ms`.
+    /// island gives way: over `duration_ms` it comes down, stretches past its
+    /// width and a bright bar grows in it, so the push can be seen charging.
     /// Without a push it goes back out of sight.
     pub fn press(&self, pressing: bool, duration_ms: u64) -> Result<()> {
-        // How much of it shows at the end of the push, and how narrow it starts.
-        const LIP: f32 = 10.0;
-        const NARROW: f32 = 0.5;
+        // How much of it shows at the end of the push, its width from start to
+        // end, and the bar: its size and distance from the lip's edge.
+        const LIP: f32 = 24.0;
+        const NARROW: f32 = 0.35;
+        const WIDE: f32 = 1.15;
+        const BAR: (f32, f32) = (120.0, 5.0);
+        const BAR_INSET: f32 = 8.0;
         if !pressing {
             let spring = tokens::get().motion.spring.morph;
+            crate::anim::ease(&self.charge.visual, "Opacity", None, 0.0, 0, 80)?;
             crate::anim::spring(&self.root, "Scale.X", 1.0, spring)?;
             return self.set_stashed(true);
         }
@@ -215,7 +230,30 @@ impl Island {
         let hidden = layout.top.max(0.0) + layout.height;
         let down = (LIP * self.scale).round() - hidden;
         crate::anim::ease(&self.root, "Offset.Y", Some(-hidden), down, 0, duration_ms)?;
-        crate::anim::ease(&self.root, "Scale.X", Some(NARROW), 1.0, 0, duration_ms)
+        crate::anim::ease(&self.root, "Scale.X", Some(NARROW), WIDE, 0, duration_ms)?;
+
+        let (width, height) = ((BAR.0 * self.scale).round(), (BAR.1 * self.scale).round());
+        let y = layout.height - (BAR_INSET * self.scale).round() - height;
+        self.charge.set_size(width, height)?;
+        self.charge.visual.SetOffset(Vector3 {
+            X: ((layout.width - width) / 2.0).round(),
+            Y: y,
+            Z: 0.0,
+        })?;
+        self.charge.visual.SetCenterPoint(Vector3 {
+            X: width / 2.0,
+            Y: height / 2.0,
+            Z: 0.0,
+        })?;
+        self.charge.visual.SetOpacity(1.0)?;
+        crate::anim::ease(
+            &self.charge.visual,
+            "Scale.X",
+            Some(0.1),
+            1.0,
+            0,
+            duration_ms,
+        )
     }
 
     pub fn visual(&self) -> &ContainerVisual {
