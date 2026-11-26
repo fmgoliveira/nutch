@@ -91,7 +91,7 @@ DesktopWindowTarget.Root (ContainerVisual)
 ```
 
 - **Animated geometry:** `IslandRoot.Size`, `Offset.Y` and the clip's `CornerRadius` are driven by scalar springs (one per channel); `Offset.X` and the stroke geometry are expressions bound to them.
-- **Notch shape:** the same rounded rectangle, extended above the screen edge by one radius so the window cuts off its top corners (no geometry path). Pill ↔ notch is therefore an ordinary spring morph.
+- **Notch shape:** the same rounded rectangle, extended above the screen edge by one radius so the window cuts off its top corners. Pill ↔ notch is therefore an ordinary spring morph. The outward flares are two small static path-geometry shapes hung on the sides, filled like the surface; they follow the body through expressions and scale up from their corner as the body rises past the screen edge.
 - **Debug hotkeys** (debug builds only, global): F1 compact 360×36, F2 activity 400×44, F3 expanded 640×250, F4 notch/pill.
 - **Acrylic:** `Compositor.CreateHostBackdropBrush()` (window sets `DWMWA_USE_HOSTBACKDROPBRUSH`) in one effect graph: Gaussian blur → saturation (color matrix) → composite with a flood of `glass.tint` and a tiled 128 px noise surface at `noise_opacity`. The effects are our own `IGraphicsEffect` + `IGraphicsEffectD2D1Interop` objects; this was proven to work from Rust in Phase 0. The solid `glass.fallback` shows when battery saver is on, transparency effects are off (`HKCU\...\Personalize\EnableTransparency = 0`), or the effect fails to build.
 - **Drawing device:** Direct3D 11 on the WARP rasterizer (the surfaces are tiny and static, and this keeps the GPU driver out of the process). Device removal and `RenderingDeviceReplaced` rebuild the island windows.

@@ -65,6 +65,7 @@ size:
 radius:
   island: half_height        # height / 2, capped at radius.island_max
   island_max: 30
+  notch_flare: 10            # outward curve where the notch meets the screen edge
   tile: concentric           # island radius - island.padding (30 - 16 = 14)
   control: 10
   art_compact: 7
