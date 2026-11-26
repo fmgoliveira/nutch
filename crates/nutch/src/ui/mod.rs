@@ -95,6 +95,11 @@ impl<'a> Ctx<'a> {
         )
     }
 
+    /// The accent, light enough to read as text on the glass.
+    pub fn accent_ink(&self) -> (Rgb, f32) {
+        (self.accent.lifted(self.tokens.color.ink.primary, 0.75), 1.0)
+    }
+
     pub fn primary(&self) -> (Rgb, f32) {
         (self.tokens.color.ink.primary, 1.0)
     }
