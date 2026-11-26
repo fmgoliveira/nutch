@@ -59,6 +59,18 @@ impl HitWindow {
         Ok(())
     }
 
+    /// Catches nothing until the shape is set again.
+    pub fn clear_shape(&self) {
+        // SAFETY: on success the system owns the empty region.
+        unsafe {
+            let region = CreateRectRgn(0, 0, 0, 0);
+            if SetWindowRgn(self.window.hwnd(), Some(region), true) == 0 {
+                let _ = DeleteObject(region.into());
+                log::warn!("SetWindowRgn failed");
+            }
+        }
+    }
+
     /// Lets the mouse fall through the island entirely (Ghost mode).
     #[allow(dead_code)] // Ghost mode is a later task.
     pub fn set_click_through(&self, on: bool) {

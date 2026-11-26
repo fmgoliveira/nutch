@@ -6,6 +6,7 @@ pub mod duration;
 pub mod geometry;
 pub mod hit;
 pub mod hotkey;
+pub mod island;
 pub mod msg;
 pub mod provider;
 pub mod shape;

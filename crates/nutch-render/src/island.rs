@@ -189,6 +189,11 @@ impl Island {
         (layout, variant)
     }
 
+    /// Whether the island is drawn at all.
+    pub fn set_shown(&self, shown: bool) -> Result<()> {
+        self.root.SetOpacity(if shown { 1.0 } else { 0.0 })
+    }
+
     pub fn visual(&self) -> &ContainerVisual {
         &self.root
     }

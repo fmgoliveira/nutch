@@ -1,0 +1,358 @@
+//! The island state machine of `docs/ARCHITECTURE.md`, one per monitor. Pure:
+//! [`step`] takes a state and an event and says what changed and what to do.
+
+use crate::activity::Kind;
+use crate::config::{CompactScroll, Config, ExpandedScroll, OpenOn};
+use crate::tokens::{self, Spring};
+
+/// One notch of a classic wheel.
+const WHEEL_DELTA: i32 = 120;
+
+/// What the island looks like right now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Visible {
+    /// An app is fullscreen on this monitor.
+    Hidden,
+    Stashed,
+    Compact,
+    Peek,
+    Activity(Kind),
+    /// The index of the view that shows.
+    Expanded(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Base {
+    Compact,
+    Peek,
+    Expanded,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cause {
+    Modifier,
+    Drag,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct State {
+    base: Base,
+    /// The view shown last, which is opened again next time.
+    view: usize,
+    views: usize,
+    activity: Option<Kind>,
+    pointer_over: bool,
+    stashed: bool,
+    fullscreen: bool,
+    /// Shown by the top edge although a fullscreen app hides it.
+    revealed: bool,
+    modifier: bool,
+    drag: bool,
+    ghost: Option<Cause>,
+    last_page_ms: Option<u64>,
+    /// Wheel travel not yet worth a notch.
+    wheel: i32,
+}
+
+impl State {
+    pub fn new(views: usize) -> Self {
+        State {
+            base: Base::Compact,
+            view: 0,
+            views,
+            activity: None,
+            pointer_over: false,
+            stashed: false,
+            fullscreen: false,
+            revealed: false,
+            modifier: false,
+            drag: false,
+            ghost: None,
+            last_page_ms: None,
+            wheel: 0,
+        }
+    }
+
+    pub fn visible(&self) -> Visible {
+        if self.fullscreen && !self.revealed {
+            Visible::Hidden
+        } else if self.stashed {
+            Visible::Stashed
+        } else {
+            match (self.base, self.activity) {
+                (Base::Expanded, _) => Visible::Expanded(self.view),
+                (Base::Peek, _) => Visible::Peek,
+                (Base::Compact, Some(kind)) => Visible::Activity(kind),
+                (Base::Compact, None) => Visible::Compact,
+            }
+        }
+    }
+
+    pub fn ghost(&self) -> bool {
+        self.ghost.is_some()
+    }
+
+    pub fn pointer_over(&self) -> bool {
+        self.pointer_over
+    }
+
+    pub fn view(&self) -> usize {
+        self.view
+    }
+
+    /// Sets the number of views, keeping the current one in range.
+    pub fn set_views(&mut self, views: usize) {
+        self.views = views;
+        self.view = self.view.min(views.saturating_sub(1));
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    PointerEnter,
+    PointerLeave,
+    HoverElapsed,
+    CollapseElapsed,
+    Click,
+    OpenHotkey,
+    Escape,
+    ClickOutside,
+    Wheel {
+        delta: i32,
+        now_ms: u64,
+    },
+    /// The activity the scheduler wants shown.
+    Activity(Option<Kind>),
+    /// The ghost modifier went down or up.
+    GhostModifier(bool),
+    /// Something is being dragged over the island, or no longer is.
+    Drag(bool),
+    StashHotkey,
+    /// The pointer reached the top edge of this monitor.
+    EdgeReveal,
+    /// A fullscreen app on this monitor wants the island hidden, or stopped.
+    Fullscreen(bool),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Next,
+    Previous,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effect {
+    /// What shows changed.
+    Show {
+        from: Visible,
+        to: Visible,
+    },
+    StartHoverTimer,
+    CancelHoverTimer,
+    StartCollapseTimer,
+    CancelCollapseTimer,
+    /// Switch the GlazeWM workspace.
+    Workspace(Direction),
+    /// Slide to the neighboring view.
+    Page(Direction),
+    /// Fade out and let the mouse through, or come back.
+    Ghost(bool),
+}
+
+pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>) {
+    let mut next = state;
+    let mut effects = Vec::new();
+    match event {
+        Event::PointerEnter => {
+            next.pointer_over = true;
+            if next.ghost.is_some() {
+                return (next, effects);
+            }
+            match next.base {
+                Base::Compact => {
+                    next.base = Base::Peek;
+                    if config.behavior.open_on == OpenOn::Hover {
+                        effects.push(Effect::StartHoverTimer);
+                    }
+                }
+                Base::Expanded => effects.push(Effect::CancelCollapseTimer),
+                Base::Peek => {}
+            }
+        }
+        Event::PointerLeave => {
+            next.pointer_over = false;
+            next.wheel = 0;
+            match next.base {
+                Base::Peek => {
+                    next.base = Base::Compact;
+                    next.revealed = false;
+                    effects.push(Effect::CancelHoverTimer);
+                }
+                Base::Expanded => effects.push(Effect::StartCollapseTimer),
+                Base::Compact => next.revealed = false,
+            }
+        }
+        Event::HoverElapsed => {
+            if next.base == Base::Peek && next.views > 0 && next.ghost.is_none() {
+                next.base = Base::Expanded;
+            }
+        }
+        Event::CollapseElapsed => {
+            if next.base == Base::Expanded && !next.pointer_over {
+                collapse(&mut next);
+            }
+        }
+        Event::Click | Event::OpenHotkey => {
+            let hidden = matches!(next.visible(), Visible::Hidden | Visible::Stashed);
+            // The hotkey also brings back a hidden island; a click cannot
+            // reach one.
+            if next.ghost.is_none() && next.base != Base::Expanded && next.views > 0 {
+                if hidden {
+                    next.stashed = false;
+                    next.revealed = next.fullscreen;
+                }
+                next.base = Base::Expanded;
+                effects.push(Effect::CancelHoverTimer);
+            }
+        }
+        Event::Escape | Event::ClickOutside => {
+            if next.base == Base::Expanded {
+                collapse(&mut next);
+                effects.push(Effect::CancelCollapseTimer);
+            }
+        }
+        Event::Wheel { delta, now_ms } => wheel(&mut next, delta, now_ms, config, &mut effects),
+        Event::Activity(kind) => next.activity = kind,
+        Event::GhostModifier(down) => next.modifier = down,
+        Event::Drag(on) => next.drag = on,
+        Event::StashHotkey => {
+            next.stashed = !next.stashed;
+            effects.push(Effect::CancelHoverTimer);
+            effects.push(Effect::CancelCollapseTimer);
+            collapse(&mut next);
+        }
+        Event::EdgeReveal => {
+            if config.behavior.edge_reveal
+                && matches!(next.visible(), Visible::Hidden | Visible::Stashed)
+            {
+                next.stashed = false;
+                next.revealed = next.fullscreen;
+                next.base = Base::Peek;
+                if config.behavior.open_on == OpenOn::Hover {
+                    effects.push(Effect::StartHoverTimer);
+                }
+            }
+        }
+        Event::Fullscreen(on) => {
+            if on != next.fullscreen {
+                next.fullscreen = on;
+                next.revealed = false;
+                if on {
+                    collapse(&mut next);
+                    effects.push(Effect::CancelHoverTimer);
+                    effects.push(Effect::CancelCollapseTimer);
+                }
+            }
+        }
+    }
+    update_ghost(&mut next, &mut effects);
+    let (from, to) = (state.visible(), next.visible());
+    // A change of view is the pager's job, not a change of shape.
+    let paging = matches!((from, to), (Visible::Expanded(_), Visible::Expanded(_)));
+    if from != to && !paging {
+        effects.push(Effect::Show { from, to });
+    }
+    (next, effects)
+}
+
+fn collapse(state: &mut State) {
+    state.base = Base::Compact;
+    state.revealed = false;
+    state.wheel = 0;
+}
+
+/// Ghost starts when the modifier is held over the island, or something is
+/// dragged over it. The first ends once the modifier is released and the pointer
+/// has left; the second when the drag is over. What showed before comes back.
+fn update_ghost(state: &mut State, effects: &mut Vec<Effect>) {
+    let shown = !matches!(state.visible(), Visible::Hidden | Visible::Stashed);
+    let cause = match state.ghost {
+        _ if !shown => None,
+        _ if state.drag => Some(Cause::Drag),
+        Some(Cause::Modifier) if state.modifier || state.pointer_over => Some(Cause::Modifier),
+        None if state.modifier && state.pointer_over => Some(Cause::Modifier),
+        _ => None,
+    };
+    let was = state.ghost.is_some();
+    state.ghost = cause;
+    if was == cause.is_some() {
+        return;
+    }
+    effects.push(Effect::Ghost(cause.is_some()));
+    if cause.is_some() {
+        effects.push(Effect::CancelHoverTimer);
+        effects.push(Effect::CancelCollapseTimer);
+    } else if !state.pointer_over {
+        match state.base {
+            Base::Peek => state.base = Base::Compact,
+            Base::Expanded => effects.push(Effect::StartCollapseTimer),
+            Base::Compact => {}
+        }
+    }
+}
+
+fn wheel(state: &mut State, delta: i32, now_ms: u64, config: &Config, effects: &mut Vec<Effect>) {
+    if state.ghost.is_some() || delta == 0 {
+        return;
+    }
+    let direction = if delta > 0 {
+        Direction::Next
+    } else {
+        Direction::Previous
+    };
+    if state.base == Base::Expanded {
+        let throttle = tokens::get().motion.wheel_throttle_ms;
+        let ready = state
+            .last_page_ms
+            .is_none_or(|last| now_ms.saturating_sub(last) >= throttle);
+        if config.behavior.scroll.expanded == ExpandedScroll::Pages && state.views > 1 && ready {
+            state.last_page_ms = Some(now_ms);
+            state.view = match direction {
+                Direction::Next => (state.view + 1) % state.views,
+                Direction::Previous => (state.view + state.views - 1) % state.views,
+            };
+            effects.push(Effect::Page(direction));
+        }
+    } else if config.behavior.scroll.compact == CompactScroll::Workspaces {
+        // Touchpads send many small steps; one switch per notch's worth.
+        if state.wheel.signum() != delta.signum() {
+            state.wheel = 0;
+        }
+        state.wheel += delta;
+        if state.wheel.abs() >= WHEEL_DELTA {
+            state.wheel = 0;
+            effects.push(Effect::Workspace(direction));
+        }
+    }
+}
+
+/// The spring of a change of shape, from the motion map of `docs/DESIGN.md`.
+pub fn spring_for(from: Visible, to: Visible) -> Spring {
+    let springs = tokens::get().motion.spring.clone();
+    use Visible::*;
+    match (from, to) {
+        (_, Peek) | (Peek, Compact) => springs.pop,
+        (_, Expanded(_)) => springs.expand,
+        (Expanded(_), _) => springs.collapse,
+        (_, Activity(kind)) if is_hud(kind) => springs.pop,
+        _ => springs.morph,
+    }
+}
+
+/// The volume, microphone and brightness activities.
+pub fn is_hud(kind: Kind) -> bool {
+    matches!(kind, Kind::Volume | Kind::MicMute | Kind::Brightness)
+}
+
+#[cfg(test)]
+mod tests;

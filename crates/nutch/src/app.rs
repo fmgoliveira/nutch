@@ -8,163 +8,34 @@ use std::time::Instant;
 
 use nutch_core::activity::{Kind, Payload, Scheduler};
 use nutch_core::config::{Config, Shape};
-use nutch_core::geometry::{scale_for_dpi, window_rect};
-use nutch_core::hit::{PointerEvent, hit_shape};
+use nutch_core::hit::{Button, PointerEvent};
+use nutch_core::island::{Effect, Event};
 use nutch_core::msg::Msg;
 use nutch_core::provider::Host;
 use nutch_core::shape::{Target, Variant};
 use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens;
-use nutch_render::glass;
-use nutch_render::graphics::Graphics;
-use nutch_render::island::Island;
-use windows::Foundation::TypedEventHandler;
 use windows::System::DispatcherQueueController;
-use windows::UI::Composition::CompositionDrawingSurface;
 use windows::UI::Composition::Compositor;
-use windows::UI::Composition::Desktop::DesktopWindowTarget;
-use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
+use windows::Win32::Foundation::POINT;
 use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, KillTimer, MSG, SetTimer, TranslateMessage, WM_TIMER,
+    DispatchMessageW, GetCursorPos, GetMessageW, KillTimer, MSG, SetTimer, TranslateMessage,
+    WM_HOTKEY, WM_TIMER,
 };
-use windows::core::{Interface, Result};
+use windows::core::Result;
 
-use crate::input::HitWindow;
-use crate::monitors::{self, Monitor};
-use crate::system::{self, DeviceWatch};
+use crate::hotkeys::{self, ExpandedInput};
+use crate::island_window::{COLLAPSE_TIMER, HOVER_TIMER, IslandWindow, Look, TIMER_SPAN};
+use crate::monitors;
+use crate::paint::Paint;
+use crate::system;
 use crate::window::{self, REBUILD_TIMER, Window, session_event};
 
 /// Controller timer for the next activity change.
 const ACTIVITY_TIMER: usize = 3;
-
-/// One monitor's island. Field order is drop order: the composition target is
-/// released before its window is destroyed.
-struct IslandWindow {
-    island: Island,
-    _target: DesktopWindowTarget,
-    // Owned by the hit window, so it is dropped first.
-    _window: Window,
-    hit: HitWindow,
-    canvas_width: f32,
-    scale: f32,
-    #[cfg(any(debug_assertions, feature = "demo"))]
-    demo: Option<(crate::demo::Demo, u32)>,
-}
-
-impl IslandWindow {
-    fn new(
-        compositor: &Compositor,
-        monitor: Monitor,
-        controller: &Window,
-        look: Look,
-        paint: Option<&Paint>,
-    ) -> Result<Self> {
-        let scale = scale_for_dpi(monitor.dpi);
-        let rect = window_rect(monitor.rect, scale);
-        let hit = HitWindow::new(Window::hit(rect, controller)?)?;
-        let window = Window::island(rect, controller, hit.window())?;
-
-        let interop: ICompositorDesktopInterop = compositor.cast()?;
-        // SAFETY: the window is alive for as long as the target is (see the
-        // field order above).
-        let target = unsafe { interop.CreateDesktopWindowTarget(window.hwnd(), true)? };
-
-        let acrylic = paint.and_then(|paint| {
-            window
-                .enable_host_backdrop()
-                .and_then(|()| glass::acrylic(compositor, &paint.noise, scale))
-                .inspect_err(|err| log::warn!("acrylic unavailable, using solid: {err}"))
-                .ok()
-        });
-
-        let island = Island::new(
-            compositor,
-            rect.width as f32,
-            scale,
-            look.target,
-            look.variant,
-            acrylic.as_ref(),
-        )?;
-        island.set_acrylic(look.acrylic, false)?;
-        target.SetRoot(island.visual())?;
-        #[cfg(any(debug_assertions, feature = "demo"))]
-        let demo = paint.and_then(|paint| {
-            crate::demo::Demo::new(&island, &paint.graphics, &paint.text, monitor.dpi)
-                .inspect_err(|err| log::warn!("no demo content: {err}"))
-                .ok()
-                .map(|demo| (demo, monitor.dpi))
-        });
-
-        let created = Self {
-            island,
-            _target: target,
-            _window: window,
-            hit,
-            canvas_width: rect.width as f32,
-            scale,
-            #[cfg(any(debug_assertions, feature = "demo"))]
-            demo,
-        };
-        created.update_hit_shape()?;
-        created.hit.window().show();
-        created._window.show();
-        Ok(created)
-    }
-
-    /// Moves the hit region to the island's target shape. Called when a morph
-    /// starts, so the region leads the animation.
-    fn update_hit_shape(&self) -> Result<()> {
-        let (layout, variant) = self.island.target_layout();
-        self.hit
-            .set_shape(hit_shape(layout, variant, self.canvas_width, self.scale))
-    }
-}
-
-/// What every island currently shows; applied again after a rebuild.
-#[derive(Clone, Copy)]
-struct Look {
-    target: Target,
-    variant: Variant,
-    acrylic: bool,
-}
-
-/// What drawing needs, recreated with the island windows so that a lost or
-/// replaced device is simply rebuilt.
-struct Paint {
-    noise: CompositionDrawingSurface,
-    _device_watch: Option<DeviceWatch>,
-    #[cfg_attr(not(any(debug_assertions, feature = "demo")), allow(dead_code))]
-    graphics: Graphics,
-    #[cfg(any(debug_assertions, feature = "demo"))]
-    text: nutch_render::text::TextEngine,
-}
-
-impl Paint {
-    fn new(compositor: &Compositor, controller: &Window) -> Result<Self> {
-        let graphics = Graphics::new(compositor)?;
-        let noise = glass::noise_surface(&graphics)?;
-        let controller = controller.hwnd().0 as isize;
-        graphics
-            .composition_device()
-            .RenderingDeviceReplaced(&TypedEventHandler::new(move |_, _| {
-                window::request_rebuild(controller);
-                Ok(())
-            }))?;
-        let device_watch = DeviceWatch::new(graphics.d3d(), controller)
-            .inspect_err(|err| log::warn!("cannot watch for GPU resets: {err}"))
-            .ok();
-        Ok(Self {
-            noise,
-            _device_watch: device_watch,
-            graphics,
-            #[cfg(any(debug_assertions, feature = "demo"))]
-            text: nutch_render::text::TextEngine::new()?,
-        })
-    }
-}
 
 struct App {
     config: Arc<Config>,
@@ -174,6 +45,7 @@ struct App {
     display_off: bool,
     providers: Host,
     scheduler: Scheduler,
+    expanded_input: Option<ExpandedInput>,
     started: Instant,
     islands: Vec<IslandWindow>,
     paint: Option<Paint>,
@@ -186,11 +58,6 @@ fn variant(shape: Shape) -> Variant {
         Shape::Pill => Variant::Pill,
         Shape::Notch => Variant::Notch,
     }
-}
-
-fn compact_target() -> Target {
-    let size = &tokens::get().size.compact;
-    Target::new(size.min_width, size.height)
 }
 
 impl App {
@@ -209,6 +76,7 @@ impl App {
             match IslandWindow::new(
                 &self.compositor,
                 monitor,
+                self.islands.len(),
                 &self.controller,
                 self.look,
                 self.paint.as_ref(),
@@ -220,6 +88,92 @@ impl App {
                 Err(err) => log::error!("no island on {:?}: {err}", monitor.rect),
             }
         }
+        self.watch_expanded();
+        let kind = self.scheduler.current().map(|activity| activity.kind);
+        self.broadcast(Event::Activity(kind));
+    }
+
+    fn event(&mut self, island: usize, event: Event) {
+        let Some(window) = self.islands.get_mut(island) else {
+            return;
+        };
+        for effect in window.handle(event, &self.config) {
+            self.effect(island, effect);
+        }
+        self.watch_expanded();
+    }
+
+    fn broadcast(&mut self, event: Event) {
+        for island in 0..self.islands.len() {
+            self.event(island, event);
+        }
+    }
+
+    fn effect(&mut self, island: usize, effect: Effect) {
+        match effect {
+            // GlazeWM, the pager and ghost mode are later tasks.
+            Effect::Workspace(direction) => log::debug!("island {island}: workspace {direction:?}"),
+            Effect::Page(direction) => log::debug!("island {island}: page {direction:?}"),
+            Effect::Ghost(on) => log::debug!("island {island}: ghost {on}"),
+            _ => {}
+        }
+    }
+
+    /// Esc and outside clicks are watched only while an island is expanded.
+    fn watch_expanded(&mut self) {
+        let wanted = self.islands.iter().any(IslandWindow::expanded);
+        if wanted && self.expanded_input.is_none() {
+            self.expanded_input = Some(ExpandedInput::new(self.controller.hwnd()));
+        } else if !wanted {
+            self.expanded_input = None;
+        }
+    }
+
+    fn register_hotkeys(&self) {
+        let window = self.controller.hwnd();
+        hotkeys::register(window, hotkeys::OPEN, &self.config.behavior.open_hotkey);
+        hotkeys::register(window, hotkeys::STASH, &self.config.behavior.stash_hotkey);
+    }
+
+    /// The island on the monitor the pointer is on, else the first.
+    fn island_under_pointer(&self) -> usize {
+        let mut point = POINT::default();
+        // SAFETY: a valid out pointer.
+        if unsafe { GetCursorPos(&mut point) }.is_err() {
+            return 0;
+        }
+        self.islands
+            .iter()
+            .position(|w| {
+                let m = w.monitor;
+                (m.x..m.x + m.width).contains(&point.x) && (m.y..m.y + m.height).contains(&point.y)
+            })
+            .unwrap_or(0)
+    }
+
+    fn hotkey(&mut self, id: i32) -> bool {
+        match id {
+            hotkeys::OPEN => {
+                let island = self.island_under_pointer();
+                self.event(island, Event::OpenHotkey);
+            }
+            hotkeys::STASH => self.broadcast(Event::StashHotkey),
+            hotkeys::ESCAPE => self.broadcast(Event::Escape),
+            _ => return false,
+        }
+        true
+    }
+
+    fn mouse_down(&mut self, x: i32, y: i32) {
+        // A click on an expanded island is that island's business.
+        if self
+            .islands
+            .iter()
+            .any(|w| w.expanded() && w.contains(x, y))
+        {
+            return;
+        }
+        self.broadcast(Event::ClickOutside);
     }
 
     /// Cross-fades the surfaces if the system state now asks for the other one.
@@ -237,19 +191,6 @@ impl App {
         for window in &self.islands {
             if let Err(err) = window.island.set_acrylic(acrylic, true) {
                 log::error!("surface cross-fade failed: {err}");
-            }
-        }
-    }
-
-    /// A minute passed: redraw the demo clocks.
-    #[cfg(any(debug_assertions, feature = "demo"))]
-    fn tick(&mut self) {
-        let Some(paint) = &self.paint else { return };
-        for window in &mut self.islands {
-            if let Some((demo, dpi)) = &mut window.demo
-                && let Err(err) = demo.tick(&paint.graphics, &paint.text, *dpi)
-            {
-                log::warn!("demo clock: {err}");
             }
         }
     }
@@ -278,8 +219,8 @@ impl App {
         }
         log::info!("config applied");
         self.config = config;
+        self.register_hotkeys();
         self.look = Look {
-            target: compact_target(),
             variant: variant(self.config.appearance.shape),
             acrylic: wants_acrylic(
                 self.config.appearance.surface,
@@ -298,7 +239,8 @@ impl App {
     }
 
     fn activity_changed(&mut self) {
-        log::debug!("activity: {:?}", self.scheduler.current().map(|a| a.kind));
+        let kind = self.scheduler.current().map(|activity| activity.kind);
+        self.broadcast(Event::Activity(kind));
         let now = self.now_ms();
         // SAFETY: timers on our own window.
         unsafe {
@@ -351,34 +293,36 @@ impl App {
         }
     }
 
-    /// The state machine that reacts to these is a later task.
     fn on_pointer(&mut self, island: usize, event: PointerEvent) {
-        if !matches!(event, PointerEvent::Move { .. }) {
-            log::debug!("island {island}: {event:?}");
-        }
+        let event = match event {
+            PointerEvent::Enter => Event::PointerEnter,
+            PointerEvent::Leave => Event::PointerLeave,
+            PointerEvent::Wheel { delta } => Event::Wheel {
+                delta,
+                now_ms: self.now_ms(),
+            },
+            PointerEvent::Up(Button::Left) => Event::Click,
+            PointerEvent::Move { .. } | PointerEvent::Down(_) | PointerEvent::Up(_) => return,
+        };
+        self.event(island, event);
     }
 
+    /// Morphs every island, bypassing the state machine.
     #[cfg(debug_assertions)]
     fn apply_debug_key(&mut self, key: crate::debug_keys::Key) {
         use crate::debug_keys::Key;
         log::debug!("debug morph");
-        let spring = match key {
-            Key::Size(target, spring) => {
-                self.look.target = target;
-                spring
-            }
-            Key::ToggleShape => {
-                self.look.variant = self.look.variant.toggled();
-                tokens::get().motion.spring.morph
-            }
-        };
+        if matches!(key, Key::ToggleShape) {
+            self.look.variant = self.look.variant.toggled();
+        }
         for window in &self.islands {
-            if let Err(err) = window
-                .island
-                .set_variant(self.look.variant, spring)
-                .and_then(|()| window.island.set_target(self.look.target, spring))
-                .and_then(|()| window.update_hit_shape())
-            {
+            let result = match key {
+                Key::Size(target, spring) => window.island.set_target(target, spring),
+                Key::ToggleShape => window
+                    .island
+                    .set_variant(self.look.variant, tokens::get().motion.spring.morph),
+            };
+            if let Err(err) = result.and_then(|()| window.update_hit_shape()) {
                 log::error!("morph failed: {err}");
             }
         }
@@ -406,11 +350,16 @@ impl App {
                     self.session(message.wParam.0);
                     return true;
                 }
+                window::WM_APP_MOUSE_DOWN => {
+                    self.mouse_down(message.wParam.0 as i32, message.lParam.0 as i32);
+                    return true;
+                }
+                WM_HOTKEY if self.hotkey(message.wParam.0 as i32) => return true,
                 _ => {}
             }
         }
         #[cfg(debug_assertions)]
-        if message.message == windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY {
+        if message.message == WM_HOTKEY {
             let size = &tokens::get().size.activity;
             let activity = Target::new(size.width, size.height_single);
             if let Some(key) = crate::debug_keys::from_id(message.wParam.0, activity) {
@@ -437,11 +386,14 @@ impl App {
                 self.scheduler.tick(now);
                 self.activity_changed();
             }
-            #[cfg(any(debug_assertions, feature = "demo"))]
-            crate::demo::CLOCK_TIMER => {
-                self.tick();
-                // Replaces the timer with one for the next minute.
-                crate::demo::schedule_tick(self.controller.hwnd());
+            id if (HOVER_TIMER..COLLAPSE_TIMER + TIMER_SPAN).contains(&id) => {
+                // SAFETY: each of these countdowns fires once.
+                let _ = unsafe { KillTimer(controller, id) };
+                if id < COLLAPSE_TIMER {
+                    self.event(id - HOVER_TIMER, Event::HoverElapsed);
+                } else {
+                    self.event(id - COLLAPSE_TIMER, Event::CollapseElapsed);
+                }
             }
             _ => {}
         }
@@ -490,7 +442,6 @@ pub fn run(config: Config) -> Result<()> {
     let controller_hwnd = controller.hwnd();
     let mut app = App {
         look: Look {
-            target: compact_target(),
             variant: variant(config.appearance.shape),
             acrylic: wants_acrylic(config.appearance.surface, false, system::transparency()),
         },
@@ -500,6 +451,7 @@ pub fn run(config: Config) -> Result<()> {
         display_off: false,
         providers: Host::default(),
         scheduler: Scheduler::default(),
+        expanded_input: None,
         started: Instant::now(),
         islands: Vec::new(),
         paint: None,
@@ -507,6 +459,7 @@ pub fn run(config: Config) -> Result<()> {
         controller,
     };
     app.rebuild();
+    app.register_hotkeys();
 
     let tx = crate::bus::start(deliver)?;
     let _watcher = watch_config(&app.config, tx.clone());
@@ -533,9 +486,6 @@ pub fn run(config: Config) -> Result<()> {
     crate::debug_keys::register(controller_hwnd);
     #[cfg(debug_assertions)]
     crate::debug_pipe::serve(controller_hwnd);
-
-    #[cfg(any(debug_assertions, feature = "demo"))]
-    crate::demo::schedule_tick(controller_hwnd);
 
     let result = message_loop();
     // Torn down here, while the dispatcher queue still exists.
