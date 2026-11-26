@@ -52,7 +52,7 @@ One view visible at a time, horizontal pages, mouse wheel to move, **no tabs**. 
 
 | View | Layout (inside 16 px padding, 12 px gaps) |
 |---|---|
-| Home | 2 columns 1.4fr / 1fr. Left: media tile (art 84 px r14, title, artist, progress 4 px, prev/play/next 18 px icons). Right: weather tile (icon, temp `display_lg`, "City · H / L" caption). If no media: calendar tile on the left. |
+| Home | 2 columns 1.4fr / 1fr. Left: media tile (art 84 px r14, title, artist, progress 4 px, prev/play/next 16 px icons). Right: weather tile (icon, temp `display_lg`, "City · H / L" caption). If no media: calendar tile on the left. |
 | System | 4 equal tiles (CPU, RAM, GPU, NET) in a row; second row for GPU1, disk, Claude when enabled. Tile: icon top-left, value `display_md`, 60-point sparkline 30 px tall at the bottom. |
 | Controls | Row 1: 4 toggle tiles (Wi-Fi, Bluetooth, DND, Mic mute; configurable). Rows 2–3: sliders (volume, brightness) with icon left. Row 4: power buttons (lock, sleep, restart, shutdown) as icon tiles. |
 | Tray | Grid of tray icons 20 px in 36 px cells. |
@@ -67,12 +67,12 @@ View order, visibility and contents are config (`views:`).
 | Component | Spec |
 |---|---|
 | Workspace dots | 6 px dots, 5 px gap, `track` color; active dot 16 px wide in `ink.primary`; width animates with `spring.morph`. Hover shows the workspace name as a caption under the island (Peek). Click focuses. |
-| Glyph | 16 px icon + optional value (`compact` type), 8 px between icon and value. Alert variant uses `state.*`. Badge: 6 px dot top-right in accent. |
+| Glyph | 14 px icon + optional value (`compact` type), 8 px between icon and value. Alert variant uses `state.*`. Badge: 6 px dot top-right in accent. |
 | Meter ring | 14 px diameter, 2 px stroke, track `track`, fill `ink.primary` or `state.*` past thresholds. |
 | Tile | `tile` fill, radius `concentric` (14), padding 14. Hover → `tile.hover_opacity`. Press → scale 0.98 with `spring.pop`. |
 | Sparkline | 60 samples, 1.5 px stroke `ink.primary`, optional 12% area fill, last point dot 3 px. Redrawn only on new sample. |
 | Slider | Track 6 px `track`, fill `ink.primary`, thumb 14 px appears on hover. Wheel over slider adjusts by 2. |
-| Toggle tile | 20 px icon centered. On: background accent at `accent_tile_opacity`, icon `ink.primary`. Off: `tile`, icon `ink.secondary`. |
+| Toggle tile | 18 px icon centered. On: background accent at `accent_tile_opacity`, icon `ink.primary`. Off: `tile`, icon `ink.secondary`. |
 | Media chip (compact) | Art 24 px r7, title (max 20 chars, marquee when longer), 4 equalizer bars 3 px wide animating only while playing (Composition keyframes, not timers). |
 | Activity layouts | Lock key: a closed or open lock with CAPS, NUM or INS followed by on or off, bright when on and dim when off. Media also shows on play and pause. HUD: icon + bar + value. Media: art + title + eq. Notification: app icon 34 px r10 + title + one-line body. BT: device icon + name + battery ring. |
 | Carousel indicator | Dots `indicator.dot`, gap `indicator.gap`, active `dot_active_width`; width animates with `spring.page`; old dot shrinks while new one grows. Only in Expanded. |
