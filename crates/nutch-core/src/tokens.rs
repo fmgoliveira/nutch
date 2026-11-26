@@ -1,0 +1,88 @@
+//! Built-in defaults for `docs/design/tokens.yaml`.
+//!
+//! Only the tokens the code uses are listed. A test compares every one of them
+//! with the YAML file, so the two cannot drift apart. Lengths are
+//! device-independent pixels.
+
+/// An sRGB color, `0xRRGGBB`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rgb(pub u32);
+
+impl Rgb {
+    pub fn channels(self) -> (u8, u8, u8) {
+        let [_, r, g, b] = self.0.to_be_bytes();
+        (r, g, b)
+    }
+}
+
+pub mod color {
+    use super::Rgb;
+
+    pub const GLASS_FALLBACK: Rgb = Rgb(0x1C1E24);
+    pub const SHADOW_BLUR: f32 = 32.0;
+    pub const SHADOW_OFFSET_Y: f32 = 12.0;
+}
+
+pub mod island {
+    pub const OFFSET_TOP_FLOATING: f32 = 5.0;
+}
+
+pub mod size {
+    pub const COMPACT_HEIGHT: f32 = 36.0;
+    pub const EXPANDED_WIDTH: f32 = 640.0;
+    pub const EXPANDED_MAX_HEIGHT: f32 = 440.0;
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_yaml_ng::Value;
+
+    use super::*;
+
+    fn yaml(path: &str) -> Value {
+        let text = include_str!("../../../docs/design/tokens.yaml");
+        let mut value: Value = serde_yaml_ng::from_str(text).unwrap();
+        for key in path.split('.') {
+            value = value
+                .get(key)
+                .unwrap_or_else(|| panic!("missing token {path}"))
+                .clone();
+        }
+        value
+    }
+
+    fn number(path: &str) -> f32 {
+        yaml(path).as_f64().unwrap() as f32
+    }
+
+    fn rgb(path: &str) -> Rgb {
+        let text = yaml(path);
+        let hex = text.as_str().unwrap().strip_prefix('#').unwrap();
+        Rgb(u32::from_str_radix(hex, 16).unwrap())
+    }
+
+    #[test]
+    fn match_tokens_yaml() {
+        assert_eq!(color::GLASS_FALLBACK, rgb("color.glass.fallback"));
+        assert_eq!(color::SHADOW_BLUR, number("color.glass.shadow.blur"));
+        assert_eq!(
+            color::SHADOW_OFFSET_Y,
+            number("color.glass.shadow.offset_y")
+        );
+        assert_eq!(
+            island::OFFSET_TOP_FLOATING,
+            number("island.offset_top_floating")
+        );
+        assert_eq!(size::COMPACT_HEIGHT, number("size.compact.height"));
+        assert_eq!(size::EXPANDED_WIDTH, number("size.expanded.width"));
+        assert_eq!(
+            size::EXPANDED_MAX_HEIGHT,
+            number("size.expanded.max_height")
+        );
+    }
+
+    #[test]
+    fn splits_channels() {
+        assert_eq!(Rgb(0x1C1E24).channels(), (0x1C, 0x1E, 0x24));
+    }
+}

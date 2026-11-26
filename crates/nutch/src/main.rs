@@ -1,7 +1,10 @@
 //! The island process.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app;
 mod logger;
+mod monitors;
+mod window;
 
 fn main() {
     if std::env::args().skip(1).any(|a| a == "--version") {
@@ -15,6 +18,10 @@ fn main() {
         eprintln!("nutch: logging disabled: {err}");
     }
     log::info!("nutch {} starting", env!("CARGO_PKG_VERSION"));
+    if let Err(err) = app::run() {
+        log::error!("nutch stopped: {err}");
+        std::process::exit(1);
+    }
 }
 
 /// A release build has no console of its own. Borrow the caller's so `--version`
