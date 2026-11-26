@@ -2,12 +2,16 @@
 //! its window closes. The island picks the changes up by watching the file.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod activities;
 mod app;
 mod controls;
 mod document;
+mod fields;
+mod layout;
 mod pages;
 mod system;
 mod theme;
+mod widgets;
 
 use std::path::PathBuf;
 

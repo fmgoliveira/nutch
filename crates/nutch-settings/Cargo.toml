@@ -8,6 +8,8 @@ build = "build.rs"
 [dependencies]
 nutch-core.workspace = true
 log.workspace = true
+# The weather page's place search.
+ureq.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 raw-window-handle = "0.6"

@@ -1,0 +1,341 @@
+//! The Layout page: for each profile, widgets dragged between the closed
+//! island's slots, and the views it opens, in order.
+
+use eframe::egui::{self, ComboBox, CornerRadius, CursorIcon, Frame, Margin, RichText, Ui};
+use nutch_core::config::{CompactSlots, Config, Profile, View, WIDGET_NAMES, default_profiles};
+
+use crate::controls::{divider, row, section, switch};
+use crate::fields::note;
+use crate::theme::{self, PILL, palette};
+
+const VIEWS: [(View, &str, char); 5] = [
+    (View::Home, "Home", '\u{E80F}'),
+    (View::System, "System", '\u{E9D9}'),
+    (View::Controls, "Controls", '\u{E9E9}'),
+    (View::Tray, "Tray", '\u{E8A9}'),
+    (View::Inbox, "Inbox", '\u{EA8F}'),
+];
+
+const CHIP_PADDING: f32 = 12.0;
+
+/// Where a widget can be dragged: a slot, or off the island.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Lane {
+    Left,
+    Center,
+    Right,
+    Unused,
+}
+
+#[derive(Default)]
+pub struct State {
+    /// The profile being edited.
+    profile: String,
+    /// The name typed for a new one.
+    new: String,
+}
+
+fn label(name: &str) -> &str {
+    match name {
+        "workspaces" => "Workspaces",
+        "media" => "Media bars",
+        "active_window" => "Active window",
+        "clock" => "Clock",
+        "wifi" => "Wi-Fi",
+        "bluetooth" => "Bluetooth",
+        "language" => "Language",
+        "battery" => "Battery",
+        "claude" => "Claude usage",
+        "cpu" => "CPU ring",
+        "ram" => "RAM ring",
+        "notifications_badge" => "Notifications",
+        "updates_badge" => "Updates",
+        script => script,
+    }
+}
+
+fn names(slots: &mut CompactSlots, lane: Lane) -> Option<&mut Vec<String>> {
+    match lane {
+        Lane::Left => Some(&mut slots.left),
+        Lane::Center => Some(&mut slots.center),
+        Lane::Right => Some(&mut slots.right),
+        Lane::Unused => None,
+    }
+}
+
+/// Moves `widget` to `lane`, before `before` or at the end.
+pub fn move_widget(slots: &mut CompactSlots, widget: &str, lane: Lane, before: Option<&str>) {
+    if before == Some(widget) {
+        return;
+    }
+    for list in [&mut slots.left, &mut slots.center, &mut slots.right] {
+        list.retain(|name| name != widget);
+    }
+    if let Some(list) = names(slots, lane) {
+        let at = before
+            .and_then(|before| list.iter().position(|name| name == before))
+            .unwrap_or(list.len());
+        list.insert(at, widget.to_owned());
+    }
+}
+
+/// One draggable widget. Returns the name dropped on it, to go before it.
+fn chip(ui: &mut Ui, lane: Lane, name: &str) -> Option<String> {
+    let p = palette();
+    let id = ui.make_persistent_id(("widget", format!("{lane:?}"), name));
+    let response = ui
+        .dnd_drag_source(id, name.to_owned(), |ui| {
+            Frame::new()
+                .fill(p.tile_hover)
+                .corner_radius(CornerRadius::same(PILL))
+                .inner_margin(Margin::symmetric(CHIP_PADDING as i8, 4))
+                .show(ui, |ui| ui.add(egui::Label::new(label(name)).extend()));
+        })
+        .response
+        .on_hover_cursor(CursorIcon::Grab);
+    response
+        .dnd_release_payload::<String>()
+        .map(|dropped| dropped.as_ref().clone())
+}
+
+/// A row of chips that takes drops. Returns what was dropped, and before
+/// which widget.
+fn lane(
+    ui: &mut Ui,
+    lane: Lane,
+    title: &str,
+    widgets: &[String],
+) -> Option<(String, Option<String>)> {
+    let p = palette();
+    let mut on_chip = None;
+    ui.label(RichText::new(title).small().color(p.dim));
+    let frame = Frame::new()
+        .fill(p.tile)
+        .corner_radius(CornerRadius::same(theme::card_radius()))
+        .inner_margin(Margin::symmetric(10, 8));
+    let (_, dropped) = ui.dnd_drop_zone::<String, ()>(frame, |ui| {
+        ui.set_width(ui.available_width());
+        ui.set_min_height(26.0);
+        // Rows are cut by hand: a framed chip's width is not known to egui's
+        // wrapping before it is laid out.
+        let room = ui.available_width();
+        let width = |name: &str| {
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let text = ui
+                .painter()
+                .layout_no_wrap(label(name).to_owned(), font, p.ink);
+            text.size().x + 2.0 * CHIP_PADDING + ui.spacing().item_spacing.x
+        };
+        let mut rows: Vec<Vec<&String>> = vec![Vec::new()];
+        let mut used = 0.0;
+        for name in widgets {
+            let wide = width(name);
+            if used > 0.0 && used + wide > room {
+                rows.push(Vec::new());
+                used = 0.0;
+            }
+            used += wide;
+            if let Some(row) = rows.last_mut() {
+                row.push(name);
+            }
+        }
+        for row in rows {
+            ui.horizontal(|ui| {
+                for name in row {
+                    if let Some(dropped) = chip(ui, lane, name) {
+                        on_chip = Some((dropped, Some(name.clone())));
+                    }
+                }
+            });
+        }
+    });
+    on_chip.or_else(|| dropped.map(|name| (name.as_ref().clone(), None)))
+}
+
+fn slots(ui: &mut Ui, config: &Config, profile: &mut Profile) {
+    let compact = &profile.compact;
+    let listed = |name: &str| {
+        [&compact.left, &compact.center, &compact.right]
+            .into_iter()
+            .any(|list| list.iter().any(|n| n == name))
+    };
+    let unused: Vec<String> = WIDGET_NAMES
+        .iter()
+        .map(|name| (*name).to_owned())
+        .chain(
+            config
+                .scripts
+                .iter()
+                // One with a slot of its own is on the island already.
+                .filter(|script| script.slot.is_none())
+                .map(|script| script.id.clone()),
+        )
+        .filter(|name| !listed(name))
+        .collect();
+    let mut moved = None;
+    for (to, title, widgets) in [
+        (Lane::Left, "Left", &compact.left),
+        (Lane::Center, "Center", &compact.center),
+        (Lane::Right, "Right", &compact.right),
+        (Lane::Unused, "Not on the island", &unused),
+    ] {
+        if let Some((widget, before)) = lane(ui, to, title, widgets) {
+            moved = Some((widget, to, before));
+        }
+    }
+    if let Some((widget, to, before)) = moved {
+        move_widget(&mut profile.compact, &widget, to, before.as_deref());
+    }
+}
+
+/// The shown views in their order with arrows, then the hidden ones.
+fn views(ui: &mut Ui, profile: &mut Profile) {
+    let shown = profile.views.clone();
+    let rest = VIEWS
+        .iter()
+        .map(|(view, ..)| *view)
+        .filter(|view| !shown.contains(view));
+    let count = shown.len();
+    let mut change = None;
+    for (index, view) in shown.iter().copied().chain(rest).enumerate() {
+        let Some(&(_, name, icon)) = VIEWS.iter().find(|(v, ..)| *v == view) else {
+            continue;
+        };
+        if index > 0 {
+            divider(ui);
+        }
+        let on = index < count;
+        row(ui, icon, name, "", |ui| {
+            let mut wanted = on;
+            if switch(ui, &mut wanted).changed() {
+                change = Some((view, if wanted { Some(count) } else { None }));
+            }
+            if on {
+                for (arrow, to, enabled) in [
+                    ('\u{E70D}', index + 1, index + 1 < count),
+                    ('\u{E70E}', index.wrapping_sub(1), index > 0),
+                ] {
+                    let text = RichText::new(arrow).font(theme::icon(12.0));
+                    if ui.add_enabled(enabled, egui::Button::new(text)).clicked() {
+                        change = Some((view, Some(to)));
+                    }
+                }
+            }
+        });
+    }
+    if let Some((view, to)) = change {
+        profile.views.retain(|v| *v != view);
+        if let Some(to) = to {
+            profile.views.insert(to.min(profile.views.len()), view);
+        }
+    }
+}
+
+pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
+    if !config.profiles.contains_key(&state.profile) {
+        state.profile = config
+            .monitors
+            .get("primary")
+            .filter(|name| config.profiles.contains_key(*name))
+            .cloned()
+            .or_else(|| config.profiles.keys().next().cloned())
+            .unwrap_or_default();
+    }
+    let used = config.monitors.values().any(|name| *name == state.profile);
+    let builtin = default_profiles().contains_key(&state.profile);
+    let mut add = None;
+    let mut remove = false;
+    section(ui, "Profile", |ui| {
+        row(ui, '\u{E7F4}', "Editing", "", |ui| {
+            if ui
+                .add_enabled(!used && !builtin, egui::Button::new("Delete"))
+                .on_disabled_hover_text("Built in, or used by a monitor")
+                .clicked()
+            {
+                remove = true;
+            }
+            ComboBox::from_id_salt("profile")
+                .width(140.0)
+                .selected_text(state.profile.clone())
+                .show_ui(ui, |ui| {
+                    for name in config.profiles.keys() {
+                        ui.selectable_value(&mut state.profile, name.clone(), name);
+                    }
+                });
+        });
+        divider(ui);
+        row(ui, '\u{E710}', "New profile", "A copy of this one", |ui| {
+            let name = state.new.trim().to_owned();
+            let free = !name.is_empty() && !config.profiles.contains_key(&name);
+            if ui.add_enabled(free, egui::Button::new("Add")).clicked() {
+                add = Some(name);
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut state.new)
+                    .hint_text("name")
+                    .desired_width(140.0),
+            );
+        });
+    });
+    if remove {
+        config.profiles.remove(&state.profile);
+        return;
+    }
+    if let Some(name) = add {
+        let copy = config
+            .profiles
+            .get(&state.profile)
+            .cloned()
+            .unwrap_or_default();
+        config.profiles.insert(name.clone(), copy);
+        state.profile = name;
+        state.new.clear();
+    }
+    let Some(mut profile) = config.profiles.get(&state.profile).cloned() else {
+        return;
+    };
+    section(ui, "Closed island", |ui| {
+        slots(ui, config, &mut profile);
+        note(
+            ui,
+            "Drag a widget to a slot, or onto another to go before it.",
+        );
+        if config.scripts.iter().any(|script| script.slot.is_some()) {
+            note(
+                ui,
+                "A script with a slot of its own also joins it on every profile.",
+            );
+        }
+    });
+    section(
+        ui,
+        "Views, in the order the wheel goes through them",
+        |ui| {
+            views(ui, &mut profile);
+        },
+    );
+    config.profiles.insert(state.profile.clone(), profile);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moves_between_slots() {
+        let mut slots = CompactSlots {
+            left: vec!["workspaces".into()],
+            center: vec!["clock".into()],
+            right: vec!["wifi".into(), "battery".into()],
+        };
+        move_widget(&mut slots, "clock", Lane::Right, Some("battery"));
+        assert!(slots.center.is_empty());
+        assert_eq!(slots.right, ["wifi", "clock", "battery"]);
+        move_widget(&mut slots, "wifi", Lane::Right, None);
+        assert_eq!(slots.right, ["clock", "battery", "wifi"]);
+        move_widget(&mut slots, "workspaces", Lane::Unused, None);
+        assert!(slots.left.is_empty());
+        move_widget(&mut slots, "clock", Lane::Right, Some("clock"));
+        assert_eq!(slots.right, ["clock", "battery", "wifi"]);
+    }
+}
