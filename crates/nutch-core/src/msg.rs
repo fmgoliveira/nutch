@@ -33,6 +33,9 @@ pub enum Msg {
     Memory(Memory),
     /// Every adapter, in tile order.
     Gpu(Vec<crate::gpu::Sample>),
+    /// Bytes a second, down and up.
+    Traffic(u64, u64),
+    Disks(Vec<crate::stats::Volume>),
     /// From the fake provider of debug builds.
     Debug(String),
 }

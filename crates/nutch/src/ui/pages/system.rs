@@ -2,21 +2,27 @@
 //! that exist.
 
 use nutch_core::stats::{Level, gigabytes, level};
+use nutch_core::traffic::short;
 use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::Result;
 
 use super::Page;
-use super::tile::{Content, Spark, Tile};
+use super::tile::{Content, Line, Spark, Tile};
 use crate::ui::{Ctx, container, place};
 
 /// `docs/DESIGN.md#expanded-views`: four equal tiles in the first row.
 const COLUMNS: usize = 4;
 /// The height of a tile when there are two rows.
-const SHORT: f32 = 128.0;
+const SHORT: f32 = 140.0;
+/// The speed at the top of the network sparkline when little is moving, so
+/// that idle chatter does not fill it.
+const QUIET: f32 = 128.0 * 1024.0;
 
 const CPU: char = '\u{EEA1}';
 const RAM: char = '\u{EEA0}';
 const GPU: char = '\u{F211}';
+const NETWORK: char = '\u{E8CB}';
+const DISK: char = '\u{EDA2}';
 /// A figure not read yet.
 const UNKNOWN: &str = "\u{2013}";
 
@@ -27,6 +33,8 @@ enum Id {
     Ram,
     /// The adapter at this place in the list: 0 is the Intel one (D21).
     Gpu(usize),
+    Network,
+    Disk,
 }
 
 pub struct System {
@@ -42,7 +50,10 @@ fn rows(ctx: &Ctx) -> [Vec<Id>; 2] {
     if ctx.store.stats.gpus.len() > 1 {
         second.push(Id::Gpu(1));
     }
-    [vec![Id::Cpu, Id::Ram, Id::Gpu(0)], second]
+    if !ctx.config.widgets.stats.disk_volumes.is_empty() {
+        second.push(Id::Disk);
+    }
+    [vec![Id::Cpu, Id::Ram, Id::Gpu(0), Id::Network], second]
 }
 
 /// A percentage with its sparkline.
@@ -69,6 +80,40 @@ fn content(ctx: &Ctx, id: &Id) -> Content {
     match id {
         Id::Cpu => percent(ctx, CPU, &stats.cpu),
         Id::Ram => percent(ctx, RAM, &stats.ram),
+        Id::Network => {
+            let (down, up) = match stats.traffic {
+                Some((down, up)) => (short(down), format!("\u{2191} {}", short(up))),
+                None => (UNKNOWN.to_owned(), String::new()),
+            };
+            Content {
+                icon: NETWORK,
+                caption: up,
+                value: Some((down, Level::Normal)),
+                spark: Some(Spark {
+                    history: stats.download.clone(),
+                    length: ctx.config.widgets.stats.history as usize,
+                    top: stats.download.max().max(QUIET),
+                }),
+                ..Content::default()
+            }
+        }
+        Id::Disk => Content {
+            icon: DISK,
+            lines: stats
+                .volumes
+                .iter()
+                .map(|volume| {
+                    let fraction = (volume.used as f64 / volume.total.max(1) as f64) as f32;
+                    Line {
+                        label: volume.letter.clone(),
+                        value: gigabytes(volume.used, Some(volume.total)),
+                        level: level(fraction * 100.0, &ctx.tokens.color.thresholds),
+                        meter: Some(fraction),
+                    }
+                })
+                .collect(),
+            ..Content::default()
+        },
         Id::Gpu(index) => match stats.gpus.get(*index) {
             Some(gpu) => {
                 let memory = gigabytes(gpu.sample.used, gpu.sample.total);

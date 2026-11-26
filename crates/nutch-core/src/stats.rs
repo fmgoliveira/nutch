@@ -113,6 +113,18 @@ pub struct Stats {
     pub memory: Option<Memory>,
     pub ram: History,
     pub gpus: Vec<crate::gpu::Gpu>,
+    /// Bytes a second, down and up, as last read.
+    pub traffic: Option<(u64, u64)>,
+    pub download: History,
+    pub volumes: Vec<Volume>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Volume {
+    /// Such as `C`.
+    pub letter: String,
+    pub used: u64,
+    pub total: u64,
 }
 
 impl Stats {

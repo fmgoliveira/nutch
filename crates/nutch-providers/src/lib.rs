@@ -4,6 +4,7 @@
 pub mod audio;
 pub mod bluetooth;
 pub mod brightness;
+pub mod disk;
 pub mod glazewm;
 pub mod gpu;
 mod image;
@@ -12,4 +13,5 @@ pub mod network;
 mod poll;
 pub mod power;
 pub mod stats;
+pub mod traffic;
 mod wmi;
