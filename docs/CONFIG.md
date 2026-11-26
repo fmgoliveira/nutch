@@ -8,6 +8,18 @@
 - Every key has a default. A config containing only `{}` is valid.
 - Durations accept `250ms`, `2.5s`, `10m`, `4h`.
 
+## Read so far
+
+Until the config loader exists, only these two overrides are read, once at start-up, and they only show on the debug F2 shape:
+
+- `appearance.tokens` → `size.activity.width` (default 400, 360 to 440): how wide the island grows for a one-line activity.
+- `appearance.tokens` → `size.activity.height_single` (default 44, 36 to 440): how tall.
+
+```yaml
+appearance:
+  tokens: { size.activity.width: 430, size.activity.height_single: 56 }
+```
+
 ## Top-level keys
 
 ```yaml

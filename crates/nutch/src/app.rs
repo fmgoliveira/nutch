@@ -297,6 +297,8 @@ pub fn run() -> Result<()> {
         .ok();
 
     #[cfg(debug_assertions)]
+    let activity = crate::config_file::activity_size();
+    #[cfg(debug_assertions)]
     crate::debug_keys::register(app.controller.hwnd());
     #[cfg(debug_assertions)]
     crate::debug_pipe::serve(app.controller.hwnd());
@@ -349,7 +351,7 @@ pub fn run() -> Result<()> {
         }
         #[cfg(debug_assertions)]
         if message.message == windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY
-            && let Some(key) = crate::debug_keys::from_id(message.wParam.0)
+            && let Some(key) = crate::debug_keys::from_id(message.wParam.0, activity)
         {
             app.apply_debug_key(key);
             continue;
