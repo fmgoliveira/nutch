@@ -7,8 +7,8 @@ use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Host, Provider, ProviderConfig};
 use nutch_core::tokens;
 use nutch_providers::{
-    audio, bluetooth, brightness, claude, disk, glazewm, gpu, media, network, power, stats,
-    traffic, weather,
+    audio, bluetooth, brightness, claude, disk, glazewm, gpu, hooks, media, network, power,
+    scripts, stats, traffic, weather,
 };
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
@@ -38,6 +38,7 @@ pub struct Commands {
     pub media: Option<media::Commands>,
     pub bluetooth: Option<bluetooth::Commands>,
     pub claude: Option<claude::Commands>,
+    pub scripts: Option<scripts::Commands>,
     #[allow(dead_code)] // The Controls view uses these.
     pub audio: Option<audio::Commands>,
     #[allow(dead_code)]
@@ -97,6 +98,15 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         let (provider, handle) = claude::ClaudeProvider::new();
         start(host, Box::new(provider), tx, config);
         commands.claude = Some(handle);
+    }
+    if config.scripts.iter().any(|script| script.command.is_some()) {
+        let (provider, handle) = scripts::ScriptsProvider::new(&config.scripts);
+        start(host, Box::new(provider), tx, config);
+        commands.scripts = Some(handle);
+    }
+    if config.hooks.enabled {
+        let provider = hooks::HookProvider::default();
+        start(host, Box::new(provider), tx, config);
     }
     if has_view(config, View::System) || used(config, "cpu") || used(config, "ram") {
         let provider = stats::StatsProvider::default();

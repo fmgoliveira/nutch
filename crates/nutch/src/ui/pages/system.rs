@@ -3,6 +3,7 @@
 
 use chrono::Utc;
 use nutch_core::claude::until;
+use nutch_core::config::{Render, View};
 use nutch_core::stats::{Level, gigabytes, level};
 use nutch_core::traffic::short;
 use windows::UI::Composition::{ContainerVisual, Visual};
@@ -26,6 +27,8 @@ const GPU: char = '\u{F211}';
 const NETWORK: char = '\u{E8CB}';
 const DISK: char = '\u{EDA2}';
 const CLAUDE: char = '\u{E99A}';
+/// A script tile without an icon of its own.
+const SCRIPT: char = '\u{E756}';
 /// A figure not read yet.
 const UNKNOWN: &str = "\u{2013}";
 
@@ -39,6 +42,7 @@ enum Id {
     Network,
     Disk,
     Claude,
+    Script(String),
 }
 
 pub struct System {
@@ -59,6 +63,11 @@ fn rows(ctx: &Ctx) -> [Vec<Id>; 2] {
     }
     if ctx.store.claude.is_some() {
         second.push(Id::Claude);
+    }
+    for script in &ctx.config.scripts {
+        if script.view == Some(View::System) {
+            second.push(Id::Script(script.id.clone()));
+        }
     }
     [vec![Id::Cpu, Id::Ram, Id::Gpu(0), Id::Network], second]
 }
@@ -105,6 +114,7 @@ fn content(ctx: &Ctx, id: &Id) -> Content {
             }
         }
         Id::Claude => claude(ctx),
+        Id::Script(id) => script(ctx, id),
         Id::Disk => Content {
             icon: DISK,
             lines: stats
@@ -136,6 +146,41 @@ fn content(ctx: &Ctx, id: &Id) -> Content {
             }
             None => percent(ctx, GPU, &Default::default()),
         },
+    }
+}
+
+/// A script's tile: its text or percentage, with the tooltip as the caption.
+fn script(ctx: &Ctx, id: &str) -> Content {
+    let output = ctx.store.scripts.get(id);
+    let render = ctx
+        .config
+        .scripts
+        .iter()
+        .find(|script| script.id == id)
+        .map_or(Render::Text, |script| script.render);
+    let value = output.and_then(|output| output.value);
+    let percent = value.map(|value| format!("{value:.0}%"));
+    let text = output.and_then(|output| output.text.clone());
+    let shown = match render {
+        Render::Text => text.or(percent),
+        Render::Ring => percent.or(text),
+        Render::Icon => None,
+    };
+    let alarm = match (render, value) {
+        (Render::Ring, Some(value)) => level(value, &ctx.tokens.color.thresholds),
+        _ => Level::Normal,
+    };
+    Content {
+        icon: output.and_then(|output| output.icon).unwrap_or(SCRIPT),
+        caption: output
+            .and_then(|output| output.tooltip.clone())
+            .unwrap_or_default(),
+        value: if render == Render::Icon {
+            None
+        } else {
+            Some((shown.unwrap_or_else(|| UNKNOWN.to_owned()), alarm))
+        },
+        ..Content::default()
     }
 }
 

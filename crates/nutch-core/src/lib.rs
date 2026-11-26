@@ -19,6 +19,7 @@ pub mod msg;
 pub mod network;
 pub mod power;
 pub mod provider;
+pub mod script;
 pub mod shape;
 pub mod stats;
 pub mod store;
