@@ -709,6 +709,20 @@ impl Config {
         Ok(tokens)
     }
 
+    /// The profile of a monitor: the one named for its device, else `primary`
+    /// on the primary monitor, else `*`.
+    pub fn profile_for(&self, device: &str, primary: bool) -> Profile {
+        let name = self
+            .monitors
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(device))
+            .map(|(_, profile)| profile)
+            .or_else(|| self.monitors.get(if primary { "primary" } else { "*" }));
+        name.and_then(|name| self.profiles.get(name))
+            .cloned()
+            .unwrap_or_default()
+    }
+
     /// The JSON Schema of the file.
     pub fn schema() -> String {
         let schema = schemars::schema_for!(Config);

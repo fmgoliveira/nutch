@@ -502,6 +502,7 @@ dependencies = [
  "nutch-core",
  "nutch-render",
  "windows",
+ "windows-numerics",
 ]
 
 [[package]]
@@ -528,6 +529,7 @@ dependencies = [
  "log",
  "nutch-core",
  "windows",
+ "windows-collections",
  "windows-core",
  "windows-numerics",
 ]
