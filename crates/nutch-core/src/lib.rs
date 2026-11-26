@@ -2,6 +2,7 @@
 
 pub mod action;
 pub mod activity;
+pub mod clock;
 pub mod config;
 pub mod duration;
 pub mod fullscreen;

@@ -1,6 +1,9 @@
 //! The widgets of the compact slots.
 
+mod clock;
+
 use nutch_core::action::Action;
+use nutch_core::clock::Tick;
 use nutch_core::hit::Button;
 use windows::UI::Composition::ContainerVisual;
 use windows::core::Result;
@@ -20,6 +23,11 @@ pub trait Item {
         false
     }
 
+    /// How often the widget needs an update on its own, if it shows the time.
+    fn tick(&self, _ctx: &Ctx) -> Option<Tick> {
+        None
+    }
+
     /// A button released `x` pixels into the widget. `None` leaves the click to
     /// the island.
     fn click(&mut self, _ctx: &Ctx, _button: Button, _x: f32) -> Option<Action> {
@@ -28,6 +36,12 @@ pub trait Item {
 }
 
 /// The widget of a name used in a profile; `None` for names nothing draws yet.
-pub fn create(_ctx: &Ctx, _name: &str) -> Option<Result<Box<dyn Item>>> {
-    None
+pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
+    fn boxed<W: Item + 'static>(widget: Result<W>) -> Result<Box<dyn Item>> {
+        widget.map(|widget| Box::new(widget) as Box<dyn Item>)
+    }
+    match name {
+        "clock" => Some(boxed(clock::Clock::new(ctx))),
+        _ => None,
+    }
 }

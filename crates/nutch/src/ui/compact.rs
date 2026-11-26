@@ -2,6 +2,7 @@
 //! island's sides as it morphs; the center slot stays centered.
 
 use nutch_core::action::Action;
+use nutch_core::clock::Tick;
 use nutch_core::config::CompactSlots;
 use nutch_core::hit::Button;
 use nutch_render::anim;
@@ -168,6 +169,15 @@ impl Compact {
         let changed = width != self.island_width;
         self.island_width = width;
         Ok(changed)
+    }
+
+    /// The fastest any widget needs updating by itself.
+    pub fn tick(&self, ctx: &Ctx) -> Option<Tick> {
+        self.slots
+            .iter()
+            .flat_map(|slot| &slot.items)
+            .filter_map(|placed| placed.item.tick(ctx))
+            .max()
     }
 
     pub fn island_width(&self) -> f32 {
