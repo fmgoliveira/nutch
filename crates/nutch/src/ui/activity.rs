@@ -1,7 +1,9 @@
 //! The activity layer: one layout per kind of payload.
 
 use nutch_core::activity::{Activity, Kind, Payload};
+use nutch_core::power;
 use nutch_core::text::TypeToken;
+use nutch_render::draw::Ring;
 use nutch_render::text::TextVisual;
 use windows::UI::Composition::{CompositionObject, ContainerVisual};
 use windows::core::Result;
@@ -11,6 +13,8 @@ use super::{Ctx, center_on, container, place};
 
 /// `docs/blueprint.html`: the height of a level bar.
 const HUD_BAR: f32 = 6.0;
+/// `docs/DESIGN.md#components`: the diameter of a meter ring.
+const RING: f32 = 14.0;
 
 pub struct ActivityView {
     root: ContainerVisual,
@@ -73,6 +77,50 @@ impl ActivityView {
         self.root.Children()?.RemoveAll()?;
         let padding = ctx.px(ctx.tokens.island.padding);
         match &activity.payload {
+            Payload::Device {
+                icon,
+                name,
+                battery,
+            } => {
+                let gap = ctx.px(ctx.tokens.island.gap);
+                let side = ctx.px(ctx.tokens.icon.size);
+                let ring = ctx.px(RING);
+                let picture = glyph(ctx, *icon, TypeToken::Icon, ctx.primary())?;
+                let limit = size.X - 2.0 * padding - side - ring - 2.0 * gap;
+                let words = ctx.label(
+                    name,
+                    TypeToken::Body,
+                    ctx.primary(),
+                    Some(limit / ctx.scale),
+                )?;
+                place(picture.visual(), padding, (size.Y - side) / 2.0)?;
+                place(
+                    words.visual(),
+                    padding + side + gap,
+                    (size.Y - words.size().1) / 2.0,
+                )?;
+                let children = self.root.Children()?;
+                children.InsertAtTop(picture.visual())?;
+                children.InsertAtTop(words.visual())?;
+                if let Some(percent) = battery {
+                    let t = &ctx.tokens;
+                    let color = match *percent {
+                        p if p <= power::CRITICAL => t.color.state.crit,
+                        p if p <= power::LOW => t.color.state.warn,
+                        _ => t.color.ink.primary,
+                    };
+                    let track = (t.color.track.color, t.color.track.opacity);
+                    let meter =
+                        Ring::new(ctx.compositor, ring, ctx.px(t.stroke.meter), track, color)?;
+                    meter.set(f32::from(*percent) / 100.0, color)?;
+                    place(
+                        &meter.visual,
+                        size.X - padding - ring,
+                        (size.Y - ring) / 2.0,
+                    )?;
+                    children.InsertAtTop(&meter.visual)?;
+                }
+            }
             Payload::Status { icon, text, color } => {
                 let gap = ctx.px(ctx.tokens.island.gap);
                 let side = ctx.px(ctx.tokens.icon.size);

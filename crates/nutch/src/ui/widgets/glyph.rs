@@ -3,6 +3,7 @@
 //! language are all this.
 
 use nutch_core::action::Action;
+use nutch_core::bluetooth;
 use nutch_core::hit::Button;
 use nutch_core::network;
 use nutch_core::text::TypeToken;
@@ -29,6 +30,7 @@ pub struct Look {
 #[derive(Clone, Copy)]
 pub enum Kind {
     Wifi,
+    Bluetooth,
 }
 
 pub struct Glyph {
@@ -61,6 +63,26 @@ impl Glyph {
                 value: String::new(),
                 color: ctx.secondary(),
             }),
+            Kind::Bluetooth => {
+                let state = ctx.store.bluetooth.as_ref()?;
+                let on = state.radio_on?;
+                let count = state.devices.len();
+                let track = ctx.tokens.color.track;
+                Some(Look {
+                    icon: Some(bluetooth::ICON),
+                    value: if count > 0 {
+                        count.to_string()
+                    } else {
+                        String::new()
+                    },
+                    // Off is faint, on is quiet, connected is bright.
+                    color: match (on, count) {
+                        (false, _) => (track.color, track.opacity),
+                        (true, 0) => ctx.secondary(),
+                        (true, _) => ctx.primary(),
+                    },
+                })
+            }
         }
     }
 }
@@ -107,6 +129,8 @@ impl Item for Glyph {
     fn click(&mut self, _ctx: &Ctx, button: Button, _x: f32) -> Option<Action> {
         match (self.kind, button) {
             (Kind::Wifi, Button::Middle) => Some(Action::Open("ms-settings:network".into())),
+            (Kind::Bluetooth, Button::Left) => Some(Action::ToggleBluetooth),
+            (Kind::Bluetooth, Button::Middle) => Some(Action::Open("ms-settings:bluetooth".into())),
             _ => None,
         }
     }
