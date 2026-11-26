@@ -254,14 +254,14 @@ pub enum View {
     Inbox,
 }
 
-/// The views an island offers right now. While nothing plays, Home shows the
-/// month, so the Calendar view beside it is left out.
-pub fn shown_views(views: &[View], playing: bool) -> Vec<View> {
+/// The views an island offers right now. While no player has anything loaded,
+/// Home shows the month, so the Calendar view beside it is left out.
+pub fn shown_views(views: &[View], media: bool) -> Vec<View> {
     let home = views.contains(&View::Home);
     views
         .iter()
         .copied()
-        .filter(|&view| view != View::Calendar || playing || !home)
+        .filter(|&view| view != View::Calendar || media || !home)
         .collect()
 }
 

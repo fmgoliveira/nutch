@@ -1,7 +1,6 @@
-//! The Home view: in the left of its two columns the media tile while
-//! something plays, else the month; the weather in the right one. A player
-//! paused while the island is open stays until it closes, so that it can be
-//! resumed.
+//! The Home view: in the left of its two columns the media tile while a player
+//! has something loaded, playing or paused, else the month; the weather in the
+//! right one.
 
 use std::sync::Arc;
 
@@ -42,8 +41,7 @@ pub struct Home {
     calendar: Calendar,
     weather: WeatherTile,
     shown: Option<Arc<Media>>,
-    /// The media tile is up and the island has not closed since.
-    held: bool,
+
     /// Where each control is, as (left, top, side) on the page.
     controls: Vec<(f32, f32, f32, Command)>,
     /// The progress bar as (left, middle, width) on the page, and the length of
@@ -67,7 +65,7 @@ impl Home {
             calendar,
             weather,
             shown: None,
-            held: false,
+
             controls: Vec::new(),
             seek: None,
         })
@@ -217,13 +215,7 @@ impl Page for Home {
 
     fn update(&mut self, ctx: &Ctx) -> Result<()> {
         self.weather.update(ctx, Self::weather_rect(ctx))?;
-        // What is already up stays through a pause until the island closes.
-        let media = ctx
-            .store
-            .media
-            .as_ref()
-            .filter(|media| media.playing || self.held);
-        self.held = media.is_some();
+        let media = ctx.store.media.as_ref();
         // The day can change while nothing else does.
         self.calendar.root.SetIsVisible(media.is_none())?;
         if media.is_none() {
@@ -245,7 +237,6 @@ impl Page for Home {
     }
 
     fn rest(&mut self) {
-        self.held = false;
         self.calendar.reset();
         self.weather.reset();
     }
