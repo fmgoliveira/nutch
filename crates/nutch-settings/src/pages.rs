@@ -129,6 +129,22 @@ pub fn appearance(ui: &mut Ui, config: &mut Config) {
             "While something plays",
             &mut a.media_tint,
         );
+        divider(ui);
+        // Shown in percent; written only when moved.
+        let before = (a.tint_amount * 100.0).round();
+        let mut percent = before;
+        number(
+            ui,
+            '\u{E706}',
+            "Tint strength",
+            "How much of the album color the island takes, in percent",
+            &mut percent,
+            0.0..=60.0,
+            1.0,
+        );
+        if percent != before {
+            a.tint_amount = percent / 100.0;
+        }
     });
     section(ui, "Motion", |ui| {
         number(
