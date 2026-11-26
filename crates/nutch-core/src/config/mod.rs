@@ -663,6 +663,14 @@ impl Config {
         for hotkey in [&self.behavior.open_hotkey, &self.behavior.stash_hotkey] {
             Hotkey::parse(hotkey).map_err(ConfigError::new)?;
         }
+        let clock = &self.widgets.clock;
+        for format in [&clock.format, &clock.alt_format] {
+            if !crate::clock::is_valid(format) {
+                return Err(ConfigError::new(format!(
+                    "widgets.clock: {format:?} is not a strftime format"
+                )));
+            }
+        }
         for (monitor, profile) in &self.monitors {
             if !self.profiles.contains_key(profile) {
                 return Err(ConfigError::new(format!(

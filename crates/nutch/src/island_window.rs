@@ -3,6 +3,7 @@
 
 use nutch_core::action::Action;
 use nutch_core::activity::Activity;
+use nutch_core::clock::Tick;
 use nutch_core::config::{Config, Profile};
 use nutch_core::geometry::{Rect, scale_for_dpi, window_rect};
 use nutch_core::hit::{Button, HitShape, hit_shape};
@@ -391,6 +392,12 @@ impl IslandWindow {
                 log::error!("resize failed: {err}");
             }
         }
+    }
+
+    /// How often this island's content changes with the time alone.
+    pub fn tick(&self, shared: &Shared) -> Option<Tick> {
+        let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        self.content.as_ref()?.compact.tick(&ctx)
     }
 
     /// Slides the pager to the view the state machine moved to.
