@@ -63,7 +63,7 @@ impl Glyph {
             Kind::Wifi => ctx.store.network.as_ref().map(|network| Look {
                 icon: Some(network::glyph(network)),
                 value: String::new(),
-                color: ctx.secondary(),
+                color: ctx.primary(),
             }),
             Kind::Bluetooth => {
                 let state = ctx.store.bluetooth.as_ref()?;
