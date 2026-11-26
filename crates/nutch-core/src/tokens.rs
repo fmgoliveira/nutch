@@ -88,7 +88,7 @@ pub mod motion {
     }
 
     pub const MORPH: Spring = spring(0.80, 0.0668);
-    pub const EXPAND: Spring = spring(0.80, 0.0764);
+    pub const EXPAND: Spring = spring(0.70, 0.0764);
     pub const COLLAPSE: Spring = spring(0.92, 0.0573);
 }
 
