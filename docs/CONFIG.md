@@ -13,7 +13,7 @@
 
 Each monitor takes the profile named for its device (`\.\DISPLAY2`), else `primary` if it is the primary monitor, else `*`. Names that no widget or view answers to are ignored. Saving the file re-lays every island.
 
-Compact widget names: `workspaces`, `media`, `active_window`, `clock`, `wifi`, `bluetooth`, `language`, `battery`, and the optional stat rings `cpu` and `ram` (the widget's icon and a ring). CPU and memory are sampled only while the System view is open or a ring is on screen, every `widgets.stats.cpu_interval` and `ram_interval`; sparklines keep the last `widgets.stats.history` samples.
+Compact widget names: `workspaces`, `media`, `active_window`, `clock`, `wifi`, `bluetooth`, `language`, `battery`, and the optional stat rings `cpu` and `ram` (the widget's icon and a ring). CPU and memory are sampled only while the System view is open or a ring is on screen, every `widgets.stats.cpu_interval` and `ram_interval`; sparklines keep the last `widgets.stats.history` samples. The System view's GPU tiles (the Intel adapter first, then the NVIDIA one) are read every `widgets.stats.gpu_interval`, only while that view is open.
 
 ## App rules
 
