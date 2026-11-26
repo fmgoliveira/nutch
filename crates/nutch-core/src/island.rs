@@ -7,6 +7,8 @@ use crate::tokens::{self, Spring};
 
 /// One notch of a classic wheel.
 const WHEEL_DELTA: i32 = 120;
+/// A pause this long ends a swipe, momentum included.
+const SWIPE_GAP_MS: u64 = 200;
 
 /// What the island looks like right now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +62,11 @@ pub struct State {
     last_page_ms: Option<u64>,
     /// Wheel travel not yet worth a notch.
     wheel: i32,
+    /// Sideways travel of the swipe in progress, when it was last felt and
+    /// whether it already moved a view.
+    swipe: i32,
+    swipe_ms: u64,
+    swiped: bool,
 }
 
 impl State {
@@ -81,6 +88,9 @@ impl State {
             ghost: None,
             last_page_ms: None,
             wheel: 0,
+            swipe: 0,
+            swipe_ms: 0,
+            swiped: false,
         }
     }
 
@@ -142,6 +152,10 @@ pub enum Event {
     Escape,
     ClickOutside,
     Wheel {
+        delta: i32,
+        now_ms: u64,
+    },
+    Swipe {
         delta: i32,
         now_ms: u64,
     },
@@ -290,6 +304,7 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
             }
             wheel(&mut next, delta, now_ms, config, &mut effects);
         }
+        Event::Swipe { delta, now_ms } => swipe(&mut next, delta, now_ms, config, &mut effects),
         Event::Activity(kind) => next.activity = kind,
         Event::GhostModifier(down) => next.modifier = down,
         Event::Drag(on) => next.drag = on,
@@ -427,10 +442,7 @@ fn wheel(state: &mut State, delta: i32, now_ms: u64, config: &Config, effects: &
             .is_none_or(|last| now_ms.saturating_sub(last) >= throttle);
         if config.behavior.scroll.expanded == ExpandedScroll::Pages && state.views > 1 && ready {
             state.last_page_ms = Some(now_ms);
-            state.view = match direction {
-                Direction::Next => (state.view + 1) % state.views,
-                Direction::Previous => (state.view + state.views - 1) % state.views,
-            };
+            turn(state, direction);
             effects.push(Effect::Page(direction));
         }
     } else if config.behavior.scroll.compact == CompactScroll::Workspaces {
@@ -444,6 +456,44 @@ fn wheel(state: &mut State, delta: i32, now_ms: u64, config: &Config, effects: &
             effects.push(Effect::Workspace(direction));
         }
     }
+}
+
+/// Moves one view per swipe while expanded. The direction is the touchpad's
+/// own, so `scroll.invert` does not apply.
+fn swipe(state: &mut State, delta: i32, now_ms: u64, config: &Config, effects: &mut Vec<Effect>) {
+    if now_ms.saturating_sub(state.swipe_ms) > SWIPE_GAP_MS
+        || state.swipe.signum() == -delta.signum()
+    {
+        state.swipe = 0;
+        state.swiped = false;
+    }
+    state.swipe_ms = now_ms;
+    let paging = state.base == Base::Expanded
+        && state.ghost.is_none()
+        && state.views > 1
+        && config.behavior.scroll.expanded == ExpandedScroll::Pages;
+    if !paging {
+        return;
+    }
+    state.swipe += delta;
+    if !state.swiped && state.swipe.abs() >= WHEEL_DELTA {
+        state.swiped = true;
+        let direction = if state.swipe > 0 {
+            Direction::Next
+        } else {
+            Direction::Previous
+        };
+        turn(state, direction);
+        effects.push(Effect::Page(direction));
+    }
+}
+
+/// Moves to the neighboring view; the ends wrap around.
+fn turn(state: &mut State, direction: Direction) {
+    state.view = match direction {
+        Direction::Next => (state.view + 1) % state.views,
+        Direction::Previous => (state.view + state.views - 1) % state.views,
+    };
 }
 
 /// The spring of a change of shape, from the motion map of `docs/DESIGN.md`.
