@@ -140,7 +140,7 @@ The state machine is a pure function `(State, Event, Config) -> (State, Vec<Effe
 | Network status | WinRT `NetworkInformation.NetworkStatusChanged` | Push |
 | Traffic | `GetIfTable2` deltas | Poll 1 s, only while visible |
 | Bluetooth | WinRT `DeviceWatcher` on `BluetoothDevice.GetDeviceSelectorFromConnectionStatus(Connected)` and BLE equivalent; radio state via `Radio.GetRadiosAsync` + `StateChanged` | Push |
-| Keyboard language | Foreground thread `GetKeyboardLayout(GetWindowThreadProcessId(fg))` re-read on foreground change and on `EVENT_OBJECT_FOCUS`/language hotkey; list via `GetKeyboardLayoutList` | Push-ish (event triggered reads) |
+| Keyboard language | Foreground thread `GetKeyboardLayout(GetWindowThreadProcessId(fg))` re-read on foreground change, on `EVENT_OBJECT_FOCUS`, on the shell hook and after a modifier release seen by raw input (read-only); list via `GetKeyboardLayoutList` | Push-ish (event triggered reads) |
 | CPU / RAM | `GetSystemTimes`, `GlobalMemoryStatusEx` | Poll 2 s while visible; 5 s background history buffer |
 | GPU | PDH `\GPU Engine(*)\Utilization Percentage` summed per adapter LUID; `\GPU Adapter Memory(*)\Dedicated Usage`; temp via NVML when present | Poll 2 s while visible only |
 | Disk | `GetDiskFreeSpaceExW` for configured volumes | Every 60 s while visible |
