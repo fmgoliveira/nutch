@@ -110,6 +110,15 @@ fn the_schema_accepts_the_example_file() {
 }
 
 #[test]
+fn the_calendar_view_leaves_while_nothing_plays() {
+    let views = [View::Home, View::Calendar, View::System];
+    assert_eq!(shown_views(&views, true), views);
+    assert_eq!(shown_views(&views, false), [View::Home, View::System]);
+    // Without a Home view there is no other calendar.
+    assert_eq!(shown_views(&[View::Calendar], false), [View::Calendar]);
+}
+
+#[test]
 fn scripts_join_their_slot_once() {
     let config = Config::parse(
         "scripts:\n  - { id: build, slot: right }\n  - { id: seen, slot: left, command: x }\n\

@@ -80,6 +80,11 @@ const LANGUAGE_DELAY_MS: u32 = 80;
 const LOCK_TIMER: usize = 6;
 const LOCK_DELAY_MS: u32 = 30;
 const GHOST_CHECK_MS: u32 = 60;
+/// One-shot controller timer that tidies the pages once a closing island's
+/// content has faded.
+const SETTLE_TIMER: usize = 7;
+/// Past the fade itself.
+const SETTLE_AFTER_MS: u64 = 40;
 
 struct App {
     config: Arc<Config>,
@@ -266,8 +271,13 @@ impl App {
         let Some(window) = self.islands.get_mut(island) else {
             return;
         };
+        let was_open = window.expanded();
         for effect in window.handle(event, &self.config) {
             self.effect(island, effect);
+        }
+        if was_open && self.islands.get(island).is_some_and(|w| !w.expanded()) {
+            let wait = tokens::get().motion.content.out_ms + SETTLE_AFTER_MS;
+            self.arm(SETTLE_TIMER, wait as u32);
         }
         self.watch_expanded();
         self.watch_gestures();
@@ -1217,6 +1227,11 @@ impl App {
                 self.refresh();
             }
             GHOST_TIMER => self.check_gestures(),
+            SETTLE_TIMER => {
+                // SAFETY: this countdown fires once.
+                let _ = unsafe { KillTimer(controller, SETTLE_TIMER) };
+                self.refresh();
+            }
             LOCK_TIMER => {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, LOCK_TIMER) };
