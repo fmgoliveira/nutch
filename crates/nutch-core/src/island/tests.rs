@@ -129,6 +129,27 @@ fn wheel_pages_and_wraps_with_a_throttle() {
 }
 
 #[test]
+fn a_swipe_moves_one_view_however_long_it_glides() {
+    let swipe = |delta, now_ms| Swipe { delta, now_ms };
+    let (state, effects) = run(
+        expanded(),
+        &[
+            swipe(50, 1000),
+            swipe(80, 1016),
+            swipe(200, 1032),
+            swipe(90, 1100),
+        ],
+    );
+    assert_eq!(effects, [Effect::Page(Direction::Next)]);
+    // After a pause the next swipe counts, the other way too.
+    let (state, effects) = run(state, &[swipe(-130, 1400)]);
+    assert_eq!(effects, [Effect::Page(Direction::Previous)]);
+    assert_eq!(state.visible(), Visible::Expanded(0));
+    // Closed, it does nothing.
+    assert_eq!(run(State::new(3), &[swipe(500, 0)]).1, []);
+}
+
+#[test]
 fn compact_wheel_switches_workspaces_once_per_notch() {
     let wheel = |delta| Wheel { delta, now_ms: 0 };
     let (state, effects) = run(State::new(3), &[wheel(120)]);

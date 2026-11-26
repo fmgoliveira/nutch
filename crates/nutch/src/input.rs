@@ -15,8 +15,8 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetWindowLongPtrW, LWA_ALPHA, MSG, SetLayeredWindowAttributes, SetWindowLongPtrW,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_RBUTTONDOWN, WM_RBUTTONUP, WS_EX_TRANSPARENT,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WS_EX_TRANSPARENT,
 };
 use windows::core::Result;
 
@@ -117,6 +117,9 @@ impl HitWindow {
             WM_MOUSELEAVE => [self.hover.left(), None],
             // The high word of wParam is the signed wheel distance.
             WM_MOUSEWHEEL => one(PointerEvent::Wheel {
+                delta: i32::from((message.wParam.0 >> 16) as u16 as i16),
+            }),
+            WM_MOUSEHWHEEL => one(PointerEvent::Swipe {
                 delta: i32::from((message.wParam.0 >> 16) as u16 as i16),
             }),
             WM_LBUTTONDOWN => one(PointerEvent::Down(Button::Left)),

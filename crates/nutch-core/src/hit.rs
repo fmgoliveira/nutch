@@ -57,6 +57,10 @@ pub enum PointerEvent {
     Wheel {
         delta: i32,
     },
+    /// A sideways scroll, as a touchpad swipe makes. Positive is to the right.
+    Swipe {
+        delta: i32,
+    },
     Down(Button),
     Up(Button),
 }
