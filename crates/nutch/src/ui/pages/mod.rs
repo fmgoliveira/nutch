@@ -1,5 +1,6 @@
 //! The expanded views. Each is one page of the pager.
 
+mod calendar;
 mod home;
 mod system;
 mod tile;
@@ -23,6 +24,9 @@ pub trait Page {
 
     /// Redraws what changed.
     fn update(&mut self, ctx: &Ctx) -> Result<()>;
+
+    /// The island is no longer expanded.
+    fn rest(&mut self) {}
 
     /// The parts that come in one after another when the island opens.
     fn tiles(&self) -> Vec<Visual>;
