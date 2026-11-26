@@ -54,7 +54,7 @@ One view visible at a time, horizontal pages, mouse wheel to move, **no tabs**. 
 
 | View | Layout (inside 16 px padding, 12 px gaps) |
 |---|---|
-| Home | 2 columns 1.4fr / 1fr. Left: media tile (art 84 px r14, title, artist, progress 4 px, prev/play/next 16 px icons). Right: weather tile (icon, temp `display_lg`, "City · H / L" caption). If no media: calendar tile on the left. |
+| Home | 2 columns 1.4fr / 1fr. Left: media tile (art 144 px r14, and beside it a column as tall: title, artist, progress 4 px, prev/play/next 16 px icons). Right: weather tile (icon, temp `display_lg`, "City · H / L" caption). If no media: calendar tile on the left. |
 | System | 4 equal tiles (CPU, RAM, GPU, NET) in a row; second row for GPU1, disk, Claude when enabled. Tile: icon top-left, value `display_md`, 60-point sparkline 30 px tall at the bottom. |
 | Controls | Row 1: 4 toggle tiles (Wi-Fi, Bluetooth, DND, Mic mute; configurable). Rows 2–3: sliders (volume, brightness) with icon left. Row 4: power buttons (lock, sleep, restart, shutdown) as icon tiles. |
 | Tray | Grid of tray icons 20 px in 36 px cells. |
@@ -64,7 +64,7 @@ The media tile adds shuffle and repeat where the player has them (accent while o
 
 The calendar tile shows the month with today on the accent. Its arrows change the month, and it returns to the current one once the island has closed; the wheel over it still changes view. The week starts on the day the system locale says. A paused player still counts as media, so that it can be resumed.
 
-The weather tile shows the condition, the temperature and "City · high / low". A click swaps in the next six hours (time, condition, temperature line) without changing the island's height, and it goes back once the island has closed. Clear and cloudy use the icon font; fog, drizzle, rain, snow and thunder are drawn in its line style, as it has no glyphs for them.
+The weather tile shows the condition, the temperature and "City · high / low". A click cross-fades (the content transition of the motion map) to the next six hours (time, condition, temperature line) without changing the island's height, and it goes back once the island has closed. Clear and cloudy use the icon font; fog, drizzle, rain, snow and thunder are drawn in its line style, as it has no glyphs for them.
 
 View order, visibility and contents are config (`views:`).
 
