@@ -46,6 +46,7 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
         widget.map(|widget| Box::new(widget) as Box<dyn Item>)
     }
     match name {
+        "language" => Some(boxed(glyph::Glyph::new(ctx, glyph::Kind::Language))),
         "bluetooth" => Some(boxed(glyph::Glyph::new(ctx, glyph::Kind::Bluetooth))),
         "wifi" => Some(boxed(glyph::Glyph::new(ctx, glyph::Kind::Wifi))),
         "battery" => Some(boxed(battery::BatteryItem::new(ctx))),

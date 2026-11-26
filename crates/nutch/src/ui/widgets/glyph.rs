@@ -31,6 +31,7 @@ pub struct Look {
 pub enum Kind {
     Wifi,
     Bluetooth,
+    Language,
 }
 
 pub struct Glyph {
@@ -81,6 +82,18 @@ impl Glyph {
                         (true, 0) => ctx.secondary(),
                         (true, _) => ctx.primary(),
                     },
+                })
+            }
+            Kind::Language => {
+                let language = ctx.store.language.as_ref()?;
+                // Only worth showing when it is not the usual one.
+                if language.is_default() {
+                    return None;
+                }
+                Some(Look {
+                    icon: None,
+                    value: language.layout()?.code.clone(),
+                    color: ctx.primary(),
                 })
             }
         }

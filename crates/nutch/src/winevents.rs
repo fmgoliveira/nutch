@@ -7,9 +7,10 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, GetForegroundWindow, GetWindowThreadProcessId, OBJID_WINDOW,
-    PostMessageW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    EVENT_OBJECT_FOCUS, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, GetForegroundWindow,
+    GetWindowThreadProcessId, OBJID_WINDOW, PostMessageW, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS,
 };
 
 use crate::window::WM_APP_WIN_EVENT;
@@ -18,6 +19,7 @@ use crate::window::WM_APP_WIN_EVENT;
 pub const FOREGROUND: usize = 0;
 pub const MOVED: usize = 1;
 pub const RENAMED: usize = 2;
+pub const FOCUSED: usize = 3;
 
 static TARGET: AtomicIsize = AtomicIsize::new(0);
 
@@ -50,10 +52,14 @@ impl WinEvents {
         if process == 0 {
             return;
         }
-        self.process = [EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE]
-            .into_iter()
-            .filter_map(|event| hook(event, process))
-            .collect();
+        self.process = [
+            EVENT_OBJECT_LOCATIONCHANGE,
+            EVENT_OBJECT_NAMECHANGE,
+            EVENT_OBJECT_FOCUS,
+        ]
+        .into_iter()
+        .filter_map(|event| hook(event, process))
+        .collect();
     }
 }
 
@@ -107,6 +113,8 @@ unsafe extern "system" fn callback(
     let foreground = unsafe { GetForegroundWindow() };
     let kind = match event {
         EVENT_SYSTEM_FOREGROUND | EVENT_SYSTEM_MINIMIZEEND => FOREGROUND,
+        // Focus moving inside the window in front.
+        EVENT_OBJECT_FOCUS => FOCUSED,
         // Only the foreground window itself, not its caret or controls.
         _ if object != OBJID_WINDOW.0 || child != 0 || hwnd != foreground => return,
         EVENT_OBJECT_LOCATIONCHANGE => MOVED,
