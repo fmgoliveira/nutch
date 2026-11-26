@@ -293,10 +293,50 @@ fn the_stash_hotkey_toggles() {
 }
 
 #[test]
-fn the_top_edge_brings_a_stashed_island_back_as_peek() {
-    let state = after(&[StashHotkey, EdgeReveal]);
+fn a_push_against_the_edge_brings_a_stashed_island_out() {
+    let (state, effects) = run(after(&[StashHotkey]), &[EdgeReveal]);
+    assert_eq!(state.visible(), Visible::Stashed);
+    assert!(effects.contains(&Effect::StartRevealTimer));
+    assert!(effects.contains(&Effect::Press(true)));
+    // Further movement along the edge does not restart it.
+    assert_eq!(run(state, &[EdgeReveal]).1, []);
+    let state = run(state, &[RevealElapsed]).0;
     assert_eq!(state.visible(), Visible::Peek);
-    assert_eq!(run(state, &[PointerLeave]).0.visible(), Visible::Compact);
+    // It does not open by itself; a click opens it.
+    assert_eq!(run(state, &[HoverElapsed]).0.visible(), Visible::Peek);
+    assert_eq!(run(state, &[Click]).0.visible(), Visible::Expanded(0));
+}
+
+#[test]
+fn letting_go_early_leaves_it_stashed() {
+    let state = after(&[StashHotkey, EdgeReveal]);
+    let (state, effects) = run(state, &[EdgeRelease]);
+    assert!(effects.contains(&Effect::CancelRevealTimer));
+    assert!(effects.contains(&Effect::Press(false)));
+    assert_eq!(run(state, &[RevealElapsed]).0.visible(), Visible::Stashed);
+}
+
+#[test]
+fn the_pulled_out_island_hides_again_after_the_pointer_leaves() {
+    let state = after(&[StashHotkey, EdgeReveal, RevealElapsed]);
+    let (state, effects) = run(state, &[PointerLeave]);
+    assert_eq!(state.visible(), Visible::Peek);
+    assert!(effects.contains(&Effect::StartCollapseTimer));
+    // Coming back in time keeps it.
+    let (back, effects) = run(state, &[PointerEnter, CollapseElapsed]);
+    assert!(effects.contains(&Effect::CancelCollapseTimer));
+    assert_eq!(back.visible(), Visible::Peek);
+    assert_eq!(run(state, &[CollapseElapsed]).0.visible(), Visible::Stashed);
+    // The stash hotkey brings it back for good.
+    let kept = run(state, &[StashHotkey]).0;
+    assert_eq!(kept.visible(), Visible::Compact);
+}
+
+#[test]
+fn a_pulled_out_island_that_was_opened_goes_back_to_the_stash() {
+    let state = after(&[StashHotkey, EdgeReveal, RevealElapsed, Click]);
+    let state = run(state, &[PointerLeave, CollapseElapsed]).0;
+    assert_eq!(state.visible(), Visible::Stashed);
 }
 
 #[test]

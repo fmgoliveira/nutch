@@ -12,6 +12,7 @@ use windows::Win32::System::Power::POWERBROADCAST_SETTING;
 use windows::Win32::System::SystemServices::{
     GUID_CONSOLE_DISPLAY_STATE, GUID_POWER_SAVING_STATUS,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, IDC_ARROW,
     LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW,
@@ -205,6 +206,20 @@ impl Window {
         // mouse.
         unsafe { SetLayeredWindowAttributes(window.0, COLORREF(0), 1, LWA_ALPHA)? };
         Ok(window)
+    }
+
+    /// Asks for one `WM_MOUSELEAVE` from this window.
+    pub fn track_leave(&self) {
+        let mut track = TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: self.0,
+            dwHoverTime: 0,
+        };
+        // SAFETY: the structure is fully initialized.
+        if let Err(err) = unsafe { TrackMouseEvent(&mut track) } {
+            log::warn!("TrackMouseEvent failed: {err}");
+        }
     }
 
     pub fn show(&self) {

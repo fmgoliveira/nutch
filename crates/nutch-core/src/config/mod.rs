@@ -204,6 +204,9 @@ pub struct Behavior {
     pub stash_hotkey: String,
     pub hide_in_fullscreen: bool,
     pub edge_reveal: bool,
+    /// How long the pointer pushes against the top edge before a stashed island
+    /// comes out.
+    pub reveal_delay: Dur,
     pub app_rules: Vec<AppRule>,
     pub scroll: Scroll,
 }
@@ -220,6 +223,7 @@ impl Default for Behavior {
             stash_hotkey: "Win+Alt+N".to_owned(),
             hide_in_fullscreen: true,
             edge_reveal: true,
+            reveal_delay: Dur::millis(250),
             app_rules: Vec::new(),
             scroll: Scroll::default(),
         }

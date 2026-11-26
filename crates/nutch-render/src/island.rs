@@ -188,7 +188,34 @@ impl Island {
         } else {
             0.0
         };
+        if !stashed {
+            crate::anim::spring(&self.root, "Scale.X", 1.0, t.motion.spring.pop)?;
+        }
         crate::anim::spring(&self.root, "Offset.Y", away, t.motion.spring.morph)
+    }
+
+    /// While the pointer pushes against the screen edge, the lip of a stashed
+    /// island gives way: it comes down a little and widens, over `duration_ms`.
+    /// Without a push it goes back out of sight.
+    pub fn press(&self, pressing: bool, duration_ms: u64) -> Result<()> {
+        // How much of it shows at the end of the push, and how narrow it starts.
+        const LIP: f32 = 10.0;
+        const NARROW: f32 = 0.5;
+        if !pressing {
+            let spring = tokens::get().motion.spring.morph;
+            crate::anim::spring(&self.root, "Scale.X", 1.0, spring)?;
+            return self.set_stashed(true);
+        }
+        let (layout, _) = self.target_layout();
+        self.root.SetCenterPoint(Vector3 {
+            X: self.canvas_width / 2.0,
+            Y: 0.0,
+            Z: 0.0,
+        })?;
+        let hidden = layout.top.max(0.0) + layout.height;
+        let down = (LIP * self.scale).round() - hidden;
+        crate::anim::ease(&self.root, "Offset.Y", Some(-hidden), down, 0, duration_ms)?;
+        crate::anim::ease(&self.root, "Scale.X", Some(NARROW), 1.0, 0, duration_ms)
     }
 
     pub fn visual(&self) -> &ContainerVisual {
