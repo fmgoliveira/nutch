@@ -423,3 +423,37 @@ fn springs_follow_the_motion_map() {
     assert_eq!(spring_for(Compact, Activity(Kind::PowerLow)), springs.morph);
     assert_eq!(spring_for(Compact, Stashed), springs.morph);
 }
+
+#[test]
+fn a_popup_comes_out_of_the_stash_and_goes_back() {
+    let state = after(&[StashHotkey]);
+    let (shown, _) = run(state, &[Activity(Some(Kind::Volume))]);
+    assert_eq!(shown.visible(), Visible::Activity(Kind::Volume));
+    // Hovering it opens nothing.
+    let (hovered, effects) = run(shown, &[PointerEnter]);
+    assert!(!effects.contains(&Effect::StartHoverTimer));
+    assert_eq!(hovered.visible(), Visible::Activity(Kind::Volume));
+    assert_eq!(
+        run(hovered, &[PointerLeave, Activity(None)]).0.visible(),
+        Visible::Stashed
+    );
+    // The hotkeys still work on it: open brings the island back open, and the
+    // stash key brings it back as it is, popup and all.
+    assert_eq!(run(shown, &[OpenHotkey]).0.visible(), Visible::Expanded(0));
+    assert_eq!(
+        run(shown, &[StashHotkey]).0.visible(),
+        Visible::Activity(Kind::Volume)
+    );
+}
+
+#[test]
+fn stashing_puts_away_the_popup_that_is_up() {
+    let state = after(&[Activity(Some(Kind::PowerLow)), StashHotkey]);
+    assert_eq!(state.visible(), Visible::Stashed);
+}
+
+#[test]
+fn a_fullscreen_app_still_hides_popups() {
+    let state = after(&[StashHotkey, Fullscreen(true), Activity(Some(Kind::Volume))]);
+    assert_eq!(state.visible(), Visible::Hidden);
+}

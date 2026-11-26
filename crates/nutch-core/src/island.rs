@@ -95,7 +95,9 @@ impl State {
         if self.fullscreen && !self.revealed {
             Visible::Hidden
         } else if self.stashed && !self.revealed {
-            Visible::Stashed
+            // A popup comes out of the stash and takes the island back in
+            // when it ends.
+            self.activity.map_or(Visible::Stashed, Visible::Activity)
         } else {
             match (self.base, self.activity) {
                 (Base::Expanded, _) => Visible::Expanded(self.view),
@@ -208,7 +210,8 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
     match event {
         Event::PointerEnter => {
             next.pointer_over = true;
-            if next.ghost.is_some() {
+            // On a popup of a stashed island: it is only there to be read.
+            if next.ghost.is_some() || next.stashed && !next.revealed {
                 return (next, effects);
             }
             match next.base {
@@ -276,7 +279,8 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
             }
         }
         Event::Click | Event::OpenHotkey => {
-            let hidden = matches!(next.visible(), Visible::Hidden | Visible::Stashed);
+            // A popup of a stashed island counts as hidden still.
+            let hidden = (next.stashed || next.fullscreen) && !next.revealed;
             // The hotkey also brings back a hidden island; a click cannot
             // reach one.
             if next.ghost.is_none() && next.base != Base::Expanded && next.views > 0 {
@@ -306,11 +310,23 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
             }
             swipe(&mut next, delta, now_ms, config, &mut effects);
         }
-        Event::Activity(kind) => next.activity = kind,
+        Event::Activity(kind) => {
+            next.activity = kind;
+            // The popup takes the place of the bulge being pushed out.
+            if kind.is_some() && next.pressing {
+                next.pressing = false;
+                effects.push(Effect::CancelRevealTimer);
+                effects.push(Effect::Press(false));
+            }
+        }
         Event::GhostModifier(down) => next.modifier = down,
         Event::Drag(on) => next.drag = on,
         Event::StashHotkey => {
             next.stashed = !next.stashed;
+            // Stashing puts away the popup that is up as well.
+            if next.stashed {
+                next.activity = None;
+            }
             if next.pressing {
                 next.pressing = false;
                 effects.push(Effect::CancelRevealTimer);
