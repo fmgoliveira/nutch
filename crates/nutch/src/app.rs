@@ -19,7 +19,7 @@ use nutch_core::media::Media;
 use nutch_core::msg::Msg;
 use nutch_core::provider::Host;
 use nutch_core::shape::{Target, Variant};
-use nutch_core::store::{Pixels, Store};
+use nutch_core::store::{Audio, Pixels, Store};
 use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens::{self, Rgb};
 use windows::System::DispatcherQueueController;
@@ -37,6 +37,7 @@ use windows::core::Result;
 use crate::foreground;
 use crate::gestures::{self, DragWatch};
 use crate::hotkeys::{self, ExpandedInput};
+use crate::hud;
 use crate::island_window::{COLLAPSE_TIMER, HOVER_TIMER, IslandWindow, Look, TIMER_SPAN};
 use crate::monitors;
 use crate::paint::Paint;
@@ -500,6 +501,19 @@ impl App {
                 self.refresh();
             }
             Msg::Media(media) => self.on_media(media),
+            Msg::Audio(audio, switched) => self.on_audio(audio, switched),
+            Msg::Brightness(percent, changed) => {
+                self.store.brightness = Some(percent);
+                if changed {
+                    self.activity(
+                        Kind::Brightness,
+                        Payload::Level {
+                            icon: hud::BRIGHTNESS,
+                            percent,
+                        },
+                    );
+                }
+            }
             Msg::Debug(text) => log::debug!("{text}"),
         }
     }
@@ -520,6 +534,36 @@ impl App {
         {
             // The art often follows the title.
             self.refresh();
+        }
+    }
+
+    /// Shows what the user changed. A switch of device is not a change.
+    fn on_audio(&mut self, audio: Audio, switched: bool) {
+        let before = std::mem::replace(&mut self.store.audio, audio);
+        if switched {
+            return;
+        }
+        if let (Some(old), Some(new)) = (before.output, audio.output)
+            && old != new
+        {
+            self.activity(
+                Kind::Volume,
+                Payload::Level {
+                    icon: hud::volume(new),
+                    percent: if new.muted { 0 } else { new.percent },
+                },
+            );
+        }
+        if let (Some(old), Some(new)) = (before.input, audio.input)
+            && old.muted != new.muted
+        {
+            self.activity(
+                Kind::MicMute,
+                Payload::Level {
+                    icon: hud::microphone(new),
+                    percent: if new.muted { 0 } else { new.percent },
+                },
+            );
         }
     }
 
