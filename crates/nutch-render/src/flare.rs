@@ -210,3 +210,24 @@ pub fn add(
     root.Children()?.InsertAtTop(&holder)?;
     Ok(Flare { fills })
 }
+
+/// A filled polygon through `points`, in pixels.
+pub fn polygon(points: &[Vector2]) -> Result<CompositionPath> {
+    let [first, rest @ ..] = points else {
+        return Err(windows::Win32::Foundation::E_INVALIDARG.into());
+    };
+    // SAFETY: plain geometry construction.
+    unsafe {
+        let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+        let geometry = factory.CreatePathGeometry()?;
+        let sink = geometry.Open()?;
+        sink.BeginFigure(*first, D2D1_FIGURE_BEGIN_FILLED);
+        for point in rest {
+            sink.AddLine(*point);
+        }
+        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+        sink.Close()?;
+        let source: IGeometrySource2D = Source(geometry.cast()?).into();
+        CompositionPath::Create(&source)
+    }
+}

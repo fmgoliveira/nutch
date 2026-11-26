@@ -1,12 +1,13 @@
-//! `battery`: a ring that empties with the charge, or the percentage, with a
-//! charging icon while charging, in the state color at the low thresholds.
+//! `battery`: a ring that empties with the charge, or the percentage, in the
+//! state color at the low thresholds. While charging a bolt shows inside the
+//! ring, or before the percentage.
 
 use nutch_core::config::BatteryStyle;
 use nutch_core::power::{Severity, severity};
 use nutch_core::text::TypeToken;
-use nutch_render::draw::{Ring, v2};
+use nutch_render::draw::{Ring, bolt, v2};
 use nutch_render::text::TextVisual;
-use windows::UI::Composition::ContainerVisual;
+use windows::UI::Composition::{ContainerVisual, ShapeVisual};
 use windows::core::Result;
 
 use super::Item;
@@ -16,13 +17,18 @@ const CHARGING: char = '\u{E945}';
 /// `docs/DESIGN.md#components`: space between an icon and its value, and the
 /// diameter of a meter ring.
 const GAP: f32 = 8.0;
-const RING: f32 = 14.0;
+/// A little larger than other meter rings, to hold the bolt.
+const RING: f32 = 16.0;
+/// The bolt inside the ring.
+const BOLT: (f32, f32) = (7.0, 9.0);
 
 pub struct BatteryItem {
     root: ContainerVisual,
     icon: TextVisual,
     value: TextVisual,
     ring: Option<Ring>,
+    /// The bolt in the ring while charging.
+    bolt: Option<ShapeVisual>,
 }
 
 impl BatteryItem {
@@ -37,6 +43,7 @@ impl BatteryItem {
             icon,
             value,
             ring: None,
+            bolt: None,
         })
     }
 }
@@ -82,8 +89,8 @@ impl Item for BatteryItem {
 
         let height = height.max(side);
         let mut x = 0.0;
-        self.icon.visual().SetIsVisible(battery.charging)?;
-        if battery.charging {
+        self.icon.visual().SetIsVisible(battery.charging && !ring)?;
+        if battery.charging && !ring {
             ctx.set_label(
                 &mut self.icon,
                 &CHARGING.to_string(),
@@ -94,7 +101,25 @@ impl Item for BatteryItem {
             x = side + ctx.px(GAP) / 2.0;
         }
         match &self.ring {
-            Some(ring) => place(&ring.visual, x, (height - width) / 2.0)?,
+            Some(meter) => {
+                let top = (height - width) / 2.0;
+                place(&meter.visual, x, top)?;
+                if self.bolt.is_none() {
+                    let (w, h) = (ctx.px(BOLT.0), ctx.px(BOLT.1));
+                    let created = bolt(ctx.compositor, w, h, t.color.ink.primary)?;
+                    self.root.Children()?.InsertAtTop(&created)?;
+                    self.bolt = Some(created);
+                }
+                if let Some(mark) = &self.bolt {
+                    let size = mark.Size()?;
+                    place(
+                        mark,
+                        x + (width - size.X) / 2.0,
+                        top + (width - size.Y) / 2.0,
+                    )?;
+                    mark.SetIsVisible(battery.charging)?;
+                }
+            }
             None => place(self.value.visual(), x, (height - self.value.size().1) / 2.0)?,
         }
         self.root.SetSize(v2(x + width, height))?;
