@@ -539,6 +539,8 @@ pub struct Updates {
 pub struct Bluetooth {
     /// Device name (or part of it) to icon name.
     pub aliases: BTreeMap<String, String>,
+    /// Leave the widget off the island while nothing is connected.
+    pub only_connected: bool,
 }
 
 impl Default for Bluetooth {
@@ -548,6 +550,7 @@ impl Default for Bluetooth {
                 ("DOQAUS LIFE 4".to_owned(), "headphones".to_owned()),
                 ("Buds".to_owned(), "headphones".to_owned()),
             ]),
+            only_connected: true,
         }
     }
 }
@@ -583,9 +586,34 @@ impl Default for Media {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum BatteryStyle {
+    #[default]
+    Ring,
+    Percent,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Battery {
+    pub style: BatteryStyle,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Language {
+    /// Show the code on the first layout too.
+    pub always_show: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Widgets {
+    /// Widgets left off the closed island, whatever the profiles list.
+    pub hidden: Vec<String>,
+    pub battery: Battery,
+    pub language: Language,
     pub media: Media,
     pub clock: Clock,
     pub workspaces: Workspaces,

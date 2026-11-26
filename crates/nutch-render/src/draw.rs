@@ -85,13 +85,6 @@ impl Ring {
         let center = v2(diameter / 2.0, diameter / 2.0);
         let visual = compositor.CreateShapeVisual()?;
         visual.SetSize(v2(diameter, diameter))?;
-        // Rotated so that trimming starts at the top.
-        visual.SetCenterPoint(windows_numerics::Vector3 {
-            X: center.X,
-            Y: center.Y,
-            Z: 0.0,
-        })?;
-        visual.SetRotationAngleInDegrees(-90.0)?;
         let ellipse = |brush: &CompositionColorBrush| -> Result<_> {
             let geometry = compositor.CreateEllipseGeometry()?;
             geometry.SetCenter(center)?;

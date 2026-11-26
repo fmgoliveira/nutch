@@ -16,12 +16,13 @@ use crate::theme;
 enum Page {
     Appearance,
     Behavior,
+    Widgets,
     Monitors,
     About,
 }
 
 /// Page, name, icon and the line under the title.
-const PAGES: [(Page, &str, char, &str); 4] = [
+const PAGES: [(Page, &str, char, &str); 5] = [
     (
         Page::Appearance,
         "Appearance",
@@ -33,6 +34,12 @@ const PAGES: [(Page, &str, char, &str); 4] = [
         "Behavior",
         '\u{E713}',
         "How it opens and gets out of the way",
+    ),
+    (
+        Page::Widgets,
+        "Widgets",
+        '\u{E71D}',
+        "What the closed island shows",
     ),
     (
         Page::Monitors,
@@ -219,6 +226,7 @@ impl Settings {
             Page::Behavior => {
                 pages::behavior(ui, config, &mut self.capturing, &mut self.autostart);
             }
+            Page::Widgets => pages::widgets(ui, config),
             Page::Monitors => pages::monitors(ui, config, &self.monitors),
             Page::About => pages::about(ui, self.usage),
         }
