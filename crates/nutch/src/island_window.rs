@@ -6,7 +6,7 @@ use nutch_core::activity::Activity;
 use nutch_core::config::{Config, Profile};
 use nutch_core::geometry::{Rect, scale_for_dpi, window_rect};
 use nutch_core::hit::{Button, HitShape, hit_shape};
-use nutch_core::island::{Effect, Event, State, Visible, spring_for, step};
+use nutch_core::island::{Direction, Effect, Event, State, Visible, spring_for, step};
 use nutch_core::shape::{Target, Variant};
 use nutch_core::tokens::{self, Spring};
 use nutch_render::glass;
@@ -23,6 +23,7 @@ use crate::input::HitWindow;
 use crate::monitors::Monitor;
 use crate::ui::activity::ActivityView;
 use crate::ui::compact::Compact;
+use crate::ui::pager::Pager;
 use crate::ui::{Ctx, LayerKind, Shared, layer_for};
 use crate::window::Window;
 
@@ -44,22 +45,25 @@ struct Content {
     expanded_layer: Layer,
     compact: Compact,
     activity: ActivityView,
+    pager: Pager,
 }
 
 impl Content {
-    fn new(ctx: &Ctx, island: &Island, profile: &Profile) -> Result<Self> {
+    fn new(ctx: &Ctx, island: &Island, profile: &Profile, view: usize) -> Result<Self> {
         let body = island.body()?;
         let compact_layer = Layer::new(ctx.compositor, island.content())?;
         let activity_layer = Layer::new(ctx.compositor, island.content())?;
         let expanded_layer = Layer::new(ctx.compositor, island.content())?;
         let compact = Compact::new(ctx, compact_layer.content(), &body, &profile.compact)?;
         let activity = ActivityView::new(ctx, activity_layer.content(), &body)?;
+        let pager = Pager::new(ctx, expanded_layer.content(), &body, &profile.views, view)?;
         Ok(Self {
             compact_layer,
             activity_layer,
             expanded_layer,
             compact,
             activity,
+            pager,
         })
     }
 
@@ -89,9 +93,12 @@ pub struct IslandWindow {
     pub dpi: u32,
     controller: HWND,
     index: usize,
+    /// The height of the current view, in device-independent pixels.
+    expanded_height: f32,
 }
 
 impl IslandWindow {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         compositor: &Compositor,
         monitor: &Monitor,
@@ -100,6 +107,7 @@ impl IslandWindow {
         look: Look,
         config: &Config,
         shared: Option<&Shared>,
+        view: usize,
     ) -> Result<Self> {
         let scale = scale_for_dpi(monitor.dpi);
         let rect = window_rect(monitor.rect, scale);
@@ -133,7 +141,7 @@ impl IslandWindow {
         let profile = config.profile_for(&monitor.device, monitor.primary);
         let content = shared.and_then(|shared| {
             let ctx = Ctx::new(shared, scale, monitor.dpi, &monitor.device);
-            Content::new(&ctx, &island, &profile)
+            Content::new(&ctx, &island, &profile, view)
                 .inspect_err(|err| log::error!("no content: {err}"))
                 .ok()
         });
@@ -152,7 +160,12 @@ impl IslandWindow {
             dpi: monitor.dpi,
             controller: controller.hwnd(),
             index,
+            expanded_height: tokens::get().size.expanded.min_height,
         };
+        if let Some(shared) = shared {
+            created.refresh(shared, None);
+        }
+        created.state.set_view(view);
         if let Some(content) = &mut created.content {
             content.compact_layer.show_now()?;
         }
@@ -195,6 +208,7 @@ impl IslandWindow {
                     );
                 }
                 Effect::CancelCollapseTimer => self.timer(COLLAPSE_TIMER, None),
+                Effect::Page(_) => rest.push(effect),
                 Effect::Show { from, to } => {
                     log::debug!("island {}: {from:?} -> {to:?}", self.index);
                     if let Err(err) = self.show(from, to, config) {
@@ -244,6 +258,10 @@ impl IslandWindow {
             layout.width / 2.0,
             (layout.top.max(0.0) + layout.height) / 2.0,
         );
+        // The layer cross-fades as a whole; the tiles stagger inside it.
+        if let (Some(content), Visible::Expanded(_)) = (&mut self.content, to) {
+            content.pager.enter()?;
+        }
         if let Some(content) = &mut self.content {
             for (kind, layer) in content.layers() {
                 if kind != wanted {
@@ -279,7 +297,7 @@ impl IslandWindow {
             Visible::Activity(_) => {
                 Target::new(t.size.activity.width, t.size.activity.height_single)
             }
-            Visible::Expanded(_) => Target::new(t.size.expanded.width, t.size.expanded.min_height),
+            Visible::Expanded(_) => Target::new(t.size.expanded.width, self.expanded_height),
         }
     }
 
@@ -295,13 +313,20 @@ impl IslandWindow {
         {
             log::warn!("activity: {err}");
         }
-        let resize = content
+        let mut resize = content
             .compact
             .update(&ctx)
             .inspect_err(|err| log::warn!("compact: {err}"))
             .unwrap_or(false);
+        if let Err(err) = content.pager.update(&ctx) {
+            log::warn!("pages: {err}");
+        }
+        let height = content.pager.height(&ctx);
+        let taller = height != self.expanded_height;
+        self.expanded_height = height;
         let visible = self.state.visible();
-        if resize && matches!(visible, Visible::Compact | Visible::Peek) {
+        resize &= matches!(visible, Visible::Compact | Visible::Peek);
+        if resize || taller && matches!(visible, Visible::Expanded(_)) {
             let target = self.target_for(visible, shared.config);
             if let Err(err) = self.morph(target, ctx.tokens.motion.spring.morph) {
                 log::error!("resize failed: {err}");
@@ -309,9 +334,41 @@ impl IslandWindow {
         }
     }
 
+    /// Slides the pager to the view the state machine moved to.
+    pub fn page(&mut self, shared: &Shared, direction: Direction) {
+        let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        let Some(content) = &mut self.content else {
+            return;
+        };
+        if let Err(err) = content.pager.go(&ctx, direction, self.state.view()) {
+            log::warn!("page change: {err}");
+        }
+        self.expanded_height = content.pager.height(&ctx);
+        let target = self.target_for(self.state.visible(), shared.config);
+        if let Err(err) = self.morph(target, ctx.tokens.motion.spring.morph) {
+            log::error!("resize failed: {err}");
+        }
+    }
+
+    /// The wheel over content that takes it for itself.
+    pub fn wheel(&mut self, shared: &Shared, delta: i32) -> Option<Action> {
+        if !self.expanded() {
+            return None;
+        }
+        let shape = self.hit_shape();
+        let (x, y) = self.hit.pointer();
+        let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        self.content.as_mut()?.pager.wheel(
+            &ctx,
+            (x - shape.left) as f32,
+            (y - shape.top) as f32,
+            delta,
+        )
+    }
+
     /// A button released at window position `(x, y)`. Returns what content
     /// wants done, or `None` when no content took it.
-    pub fn click(&mut self, shared: &Shared, button: Button, x: i32, _y: i32) -> Option<Action> {
+    pub fn click(&mut self, shared: &Shared, button: Button, x: i32, y: i32) -> Option<Action> {
         let visible = self.state.visible();
         let shape = self.hit_shape();
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
@@ -322,6 +379,12 @@ impl IslandWindow {
                 button,
                 (x - shape.left) as f32,
                 (shape.right - shape.left) as f32,
+            ),
+            LayerKind::Expanded => content.pager.click(
+                &ctx,
+                button,
+                (x - shape.left) as f32,
+                (y - shape.top) as f32,
             ),
             _ => None,
         }
