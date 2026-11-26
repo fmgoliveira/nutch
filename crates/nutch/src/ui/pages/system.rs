@@ -1,6 +1,8 @@
 //! The System view: a row of four stat tiles, and a second row for the ones
 //! that exist.
 
+use chrono::Utc;
+use nutch_core::claude::until;
 use nutch_core::stats::{Level, gigabytes, level};
 use nutch_core::traffic::short;
 use windows::UI::Composition::{ContainerVisual, Visual};
@@ -23,6 +25,7 @@ const RAM: char = '\u{EEA0}';
 const GPU: char = '\u{F211}';
 const NETWORK: char = '\u{E8CB}';
 const DISK: char = '\u{EDA2}';
+const CLAUDE: char = '\u{E99A}';
 /// A figure not read yet.
 const UNKNOWN: &str = "\u{2013}";
 
@@ -35,6 +38,7 @@ enum Id {
     Gpu(usize),
     Network,
     Disk,
+    Claude,
 }
 
 pub struct System {
@@ -52,6 +56,9 @@ fn rows(ctx: &Ctx) -> [Vec<Id>; 2] {
     }
     if !ctx.config.widgets.stats.disk_volumes.is_empty() {
         second.push(Id::Disk);
+    }
+    if ctx.store.claude.is_some() {
+        second.push(Id::Claude);
     }
     [vec![Id::Cpu, Id::Ram, Id::Gpu(0), Id::Network], second]
 }
@@ -97,6 +104,7 @@ fn content(ctx: &Ctx, id: &Id) -> Content {
                 ..Content::default()
             }
         }
+        Id::Claude => claude(ctx),
         Id::Disk => Content {
             icon: DISK,
             lines: stats
@@ -128,6 +136,45 @@ fn content(ctx: &Ctx, id: &Id) -> Content {
             }
             None => percent(ctx, GPU, &Default::default()),
         },
+    }
+}
+
+/// Every limit with its use and the time until it starts over.
+fn claude(ctx: &Ctx) -> Content {
+    let usage = ctx.store.claude.as_ref();
+    let stale = usage.is_some_and(|usage| usage.stale);
+    let now = Utc::now();
+    let lines = usage
+        .and_then(|usage| usage.record.as_ref())
+        .map(|record| {
+            record
+                .limits()
+                .map(|(name, limit)| {
+                    let percent = format!("{:.0}%", limit.percent);
+                    let value = match until(limit.resets_at.as_deref(), now) {
+                        Some(left) => format!("{percent} \u{b7} {left}"),
+                        None => percent,
+                    };
+                    Line {
+                        label: name.to_owned(),
+                        value,
+                        level: level(limit.percent, &ctx.tokens.color.thresholds),
+                        meter: None,
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Content {
+        icon: CLAUDE,
+        caption: if stale {
+            "stale".to_owned()
+        } else {
+            String::new()
+        },
+        alert: stale,
+        lines,
+        ..Content::default()
     }
 }
 

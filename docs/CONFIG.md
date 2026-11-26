@@ -17,8 +17,11 @@ Compact widget names: `workspaces`, `media`, `active_window`, `clock`, `wifi`, `
 
 ## Weather
 
-The Home view's right tile. With `widgets.weather.location: auto` Windows is asked for a coarse position, at most once per refresh and never more than every 10 minutes (D15); `{ lat, lon, name }` asks for none. Without a position the last known one is used, and with none the tile offers to open settings. The position, its name (D25) and the last forecast are cached in `%LOCALAPPDATA%
-utch\cache`. The forecast is fetched every `interval` (at least 1 minute) while the session is on, and 60 s after a failure.
+The Home view's right tile. With `widgets.weather.location: auto` Windows is asked for a coarse position, at most once per refresh and never more than every 10 minutes (D15); `{ lat, lon, name }` asks for none. Without a position the last known one is used, and with none the tile offers to open settings. The position, its name (D25) and the last forecast are cached in `%LOCALAPPDATA%\nutch\cache`. The forecast is fetched every `interval` (at least 1 minute) while the session is on, and 60 s after a failure.
+
+## Claude usage
+
+The `claude` widget is a ring of the 5-hour or 7-day usage (`widgets.claude.ring`); right-click switches, middle-click fetches now, and a dot marks figures that are stale because Claude Code's token has expired. Nutch reads the token from `%CLAUDE_CONFIG_DIR%` or `~/.claude/.credentials.json`, never renews or logs it, and sends it only to `api.anthropic.com`. It asks every `interval`, unless the cached answer is younger than `cache_ttl`. Without a credentials file the widget and its System view tile are absent. The `claude.threshold` popup fires when the 5-hour, 7-day or a per-model limit goes up past a level of `activities.claude.threshold.at`, or of `widgets.claude.thresholds` when `at` is not set.
 
 ## App rules
 

@@ -4,6 +4,7 @@
 pub mod audio;
 pub mod bluetooth;
 pub mod brightness;
+pub mod claude;
 pub mod disk;
 pub mod glazewm;
 pub mod gpu;

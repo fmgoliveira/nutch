@@ -10,7 +10,6 @@ use nutch_core::provider::{Demand, Result};
 pub(crate) enum Signal {
     Demand(Demand),
     /// Sample now.
-    #[allow(dead_code)] // The Claude provider asks for this.
     Now,
     Stop,
 }
