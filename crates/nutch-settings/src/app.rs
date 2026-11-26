@@ -78,15 +78,16 @@ fn entry(ui: &mut egui::Ui, selected: bool, icon: char, name: &str) -> egui::Res
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let painter = ui.painter();
     if selected || response.hovered() {
-        let fill = if selected { p.control } else { p.card };
-        painter.rect_filled(rect, theme::CONTROL_RADIUS, fill);
+        let fill = if selected { p.tile_hover } else { p.tile };
+        painter.rect_filled(rect, theme::PILL, fill);
     }
     if selected {
+        // The stretched dot of the island's indicator.
         let mark = egui::Rect::from_center_size(
-            egui::pos2(rect.left() + 2.0, rect.center().y),
-            egui::vec2(3.0, 16.0),
+            egui::pos2(rect.right() - 18.0, rect.center().y),
+            egui::vec2(16.0, 6.0),
         );
-        painter.rect_filled(mark, 2.0, p.accent);
+        painter.rect_filled(mark, 3.0, p.active);
     }
     painter.text(
         egui::pos2(rect.left() + 22.0, rect.center().y),
@@ -111,7 +112,7 @@ fn banner(ui: &mut egui::Ui, color: Color32, text: &str, action: &str) -> bool {
     egui::Frame::new()
         .fill(color.gamma_multiply(0.14))
         .stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.5)))
-        .corner_radius(theme::CARD_RADIUS)
+        .corner_radius(theme::card_radius())
         .inner_margin(egui::Margin::symmetric(16, 10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -239,15 +240,20 @@ impl eframe::App for Settings {
         }
         self.sample(&ctx);
 
+        // One sheet of glass: the tint over the blur, and the hairline.
         let p = theme::palette();
+        let sheet = ui.max_rect();
+        ui.painter().rect_filled(sheet, 0.0, p.glass);
+        ui.painter().hline(
+            sheet.x_range(),
+            sheet.top() + 0.5,
+            egui::Stroke::new(1.0, p.stroke),
+        );
         egui::Panel::left("pages")
             .resizable(false)
+            .show_separator_line(false)
             .exact_size(SIDEBAR)
-            .frame(
-                egui::Frame::new()
-                    .fill(p.sidebar)
-                    .inner_margin(egui::Margin::symmetric(10, 16)),
-            )
+            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 16)))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_space(12.0);
@@ -261,9 +267,7 @@ impl eframe::App for Settings {
                     }
                 }
             });
-        let frame = egui::Frame::new()
-            .fill(p.page)
-            .inner_margin(egui::Margin::symmetric(28, 0));
+        let frame = egui::Frame::new().inner_margin(egui::Margin::symmetric(28, 0));
         egui::CentralPanel::default_margins()
             .frame(frame)
             .show(ui, |ui| {

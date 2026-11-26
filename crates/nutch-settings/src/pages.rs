@@ -9,22 +9,18 @@ use crate::controls::{
     card, choice, choice_control, divider, duration, hotkey, number, row, section, switch, toggle,
 };
 use crate::system::{self, Monitor, Usage};
-use crate::theme::{self, CARD_RADIUS, palette};
+use crate::theme::{self, card_radius, palette};
 
 /// A drawing of the island as these settings shape it.
 fn preview(ui: &mut Ui, config: &Config) {
     let p = palette();
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 96.0), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(
-        rect,
-        CornerRadius::same(CARD_RADIUS),
-        p.accent.gamma_multiply(0.22),
-    );
+    painter.rect_filled(rect, CornerRadius::same(card_radius()), p.accent_tile);
     painter.rect_stroke(
         rect,
-        CornerRadius::same(CARD_RADIUS),
-        Stroke::new(1.0, p.card_edge),
+        CornerRadius::same(card_radius()),
+        Stroke::new(1.0, p.stroke),
         StrokeKind::Inside,
     );
     let notch = config.appearance.shape == Shape::Notch;
@@ -58,7 +54,7 @@ fn preview(ui: &mut Ui, config: &Config) {
         painter.rect_filled(
             egui::Rect::from_min_size(egui::pos2(x, y - 3.0), vec2(width, 6.0)),
             3.0,
-            if index == 0 { p.ink } else { p.control_hover },
+            if index == 0 { p.ink } else { p.track },
         );
     }
     painter.text(
