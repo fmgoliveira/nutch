@@ -6,6 +6,31 @@ use std::time::Instant;
 use crate::store::Pixels;
 use crate::tokens::Rgb;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Repeat {
+    Off,
+    Track,
+    All,
+}
+
+impl Repeat {
+    /// The order the button goes through.
+    pub fn next(self) -> Self {
+        match self {
+            Repeat::Off => Repeat::All,
+            Repeat::All => Repeat::Track,
+            Repeat::Track => Repeat::Off,
+        }
+    }
+}
+
+/// Which players to pause: when one that was not playing starts, those that
+/// were. Nothing is paused when none or several start at once.
+pub fn to_pause<'a>(before: &'a [String], now: &[String]) -> &'a [String] {
+    let started = now.iter().filter(|player| !before.contains(player)).count();
+    if started == 1 { before } else { &[] }
+}
+
 /// The session Windows considers current.
 #[derive(Clone, Debug)]
 pub struct Media {
@@ -22,6 +47,11 @@ pub struct Media {
     pub art_large: Option<Arc<Pixels>>,
     /// A color taken from the art that reads well on the island.
     pub tint: Option<Rgb>,
+    /// `None` where the player cannot shuffle or repeat.
+    pub shuffle: Option<bool>,
+    pub repeat: Option<Repeat>,
+    /// Whether the position can be set.
+    pub can_seek: bool,
 }
 
 impl Media {
@@ -52,6 +82,9 @@ impl PartialEq for Media {
             && self.playing == other.playing
             && self.position_ms == other.position_ms
             && self.duration_ms == other.duration_ms
+            && self.shuffle == other.shuffle
+            && self.repeat == other.repeat
+            && self.can_seek == other.can_seek
             && self.art_small == other.art_small
     }
 }
@@ -61,6 +94,10 @@ pub enum Command {
     Previous,
     PlayPause,
     Next,
+    Shuffle(bool),
+    Repeat(Repeat),
+    /// Milliseconds from the start.
+    Seek(u64),
 }
 
 /// Lightness and saturation limits that keep a tint readable on dark glass.
@@ -150,6 +187,21 @@ mod tests {
     }
 
     #[test]
+    fn a_player_that_starts_pauses_the_others() {
+        let list = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let music = list(&["music"]);
+        assert_eq!(to_pause(&music, &list(&["music", "video"])), music);
+        assert!(to_pause(&music, &music).is_empty());
+        assert!(to_pause(&music, &list(&[])).is_empty());
+        assert!(to_pause(&[], &list(&["a", "b"])).is_empty());
+    }
+
+    #[test]
+    fn repeat_cycles() {
+        assert_eq!(Repeat::Off.next().next().next(), Repeat::Off);
+    }
+
+    #[test]
     fn transparent_art_has_no_tint() {
         let clear = Pixels {
             width: 1,
@@ -171,6 +223,9 @@ mod tests {
             art_small: None,
             art_large: None,
             tint: None,
+            shuffle: None,
+            repeat: None,
+            can_seek: false,
         };
         assert_eq!(media.position_now(), 4000);
     }

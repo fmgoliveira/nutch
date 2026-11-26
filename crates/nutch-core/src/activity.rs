@@ -22,6 +22,8 @@ pub enum Kind {
     ClaudeThreshold,
     Notification,
     LanguageChanged,
+    /// Caps Lock, Num Lock or Insert.
+    LockKeys,
     WorkspaceChanged,
     /// Not configurable: the config itself is what failed.
     ConfigError,
@@ -32,6 +34,11 @@ pub enum Kind {
 pub enum Payload {
     Text(String),
     Media(Arc<Media>),
+    /// A lock key and whether it is now on.
+    Lock {
+        name: &'static str,
+        on: bool,
+    },
     /// A volume or brightness bar.
     Level {
         icon: char,
@@ -78,6 +85,7 @@ pub fn rules(kind: Kind, config: &Config) -> Option<(u8, u64)> {
         Kind::ClaudeThreshold => (&a.claude_threshold, true, p.notification, 3000),
         Kind::Notification => (&a.notification, true, p.notification, ms.notification),
         Kind::LanguageChanged => (&a.language_changed, true, p.info, ms.hud),
+        Kind::LockKeys => (&a.keyboard_lock_keys, true, p.hud, 2000),
         Kind::WorkspaceChanged => (&a.workspace_changed, false, p.info, ms.hud),
         Kind::ConfigError => (&none, true, p.warning, ms.notification),
     };
@@ -313,5 +321,6 @@ mod tests {
         assert_eq!(rules(Kind::PowerPlugged, &config), Some((2, 2000)));
         assert_eq!(rules(Kind::PowerLow, &config), Some((5, 4000)));
         assert_eq!(rules(Kind::LanguageChanged, &config), Some((1, 1200)));
+        assert_eq!(rules(Kind::LockKeys, &config), Some((3, 2000)));
     }
 }

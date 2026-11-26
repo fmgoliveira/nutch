@@ -79,9 +79,11 @@ activities:            # per activity kind: enabled, duration, priority
   claude.threshold:    { enabled: true, duration: 3.0s, priority: 4, at: [80, 95] }
   notification:        { enabled: true, duration: 4.0s, priority: 4 }
   language.changed:    { enabled: true, duration: 1.2s, priority: 1 }
+  keyboard.lock_keys:  { enabled: true, duration: 2.0s, priority: 3 }
   workspace.changed:   { enabled: false }
 
 widgets:               # per-widget options; each widget issue defines its block
+  media: { pause_others: true }   # pause the other players when one starts
   clock: { format: "%H:%M", alt_format: "%A, %d %B %Y %H:%M:%S" }
   workspaces: { hide_if_offline: true }
   claude: { interval: 60s, cache_ttl: 120s, ring: five_hour, thresholds: [80, 95] }

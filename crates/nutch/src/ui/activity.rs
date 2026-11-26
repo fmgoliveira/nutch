@@ -13,6 +13,8 @@ use super::{Ctx, center_on, container, place};
 
 /// `docs/blueprint.html`: the height of a level bar.
 const HUD_BAR: f32 = 6.0;
+const LOCKED: char = '\u{E72E}';
+const UNLOCKED: char = '\u{E785}';
 /// `docs/DESIGN.md#components`: the diameter of a meter ring.
 const RING: f32 = 14.0;
 
@@ -128,6 +130,22 @@ impl ActivityView {
                 let picture = glyph(ctx, *icon, TypeToken::Icon, ink)?;
                 let limit = size.X - 2.0 * padding - side - gap;
                 let words = ctx.label(text, TypeToken::Body, ink, Some(limit / ctx.scale))?;
+                let (width, height) = words.size();
+                let x = ((size.X - side - gap - width) / 2.0).round();
+                place(picture.visual(), x, (size.Y - side) / 2.0)?;
+                place(words.visual(), x + side + gap, (size.Y - height) / 2.0)?;
+                let children = self.root.Children()?;
+                children.InsertAtTop(picture.visual())?;
+                children.InsertAtTop(words.visual())?;
+            }
+            Payload::Lock { name, on } => {
+                let gap = ctx.px(ctx.tokens.island.gap);
+                let side = ctx.px(ctx.tokens.icon.size);
+                // Bright when on, quiet when off.
+                let ink = if *on { ctx.primary() } else { ctx.secondary() };
+                let lock = if *on { LOCKED } else { UNLOCKED };
+                let picture = glyph(ctx, lock, TypeToken::Icon, ink)?;
+                let words = ctx.label(name, TypeToken::Body, ink, None)?;
                 let (width, height) = words.size();
                 let x = ((size.X - side - gap - width) / 2.0).round();
                 place(picture.visual(), x, (size.Y - side) / 2.0)?;
