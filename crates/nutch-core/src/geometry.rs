@@ -1,6 +1,6 @@
 //! Placement math. Rectangles are physical pixels in virtual-screen coordinates.
 
-use crate::tokens::{color, island, size};
+use crate::tokens;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
@@ -18,11 +18,11 @@ pub fn scale_for_dpi(dpi: u32) -> f32 {
 /// The island window of a monitor: big enough for the largest expanded island
 /// plus its shadow, centered at the top of the full monitor rectangle.
 pub fn window_rect(monitor: Rect, scale: f32) -> Rect {
-    let width_dip = size::EXPANDED_WIDTH + 2.0 * color::SHADOW_BLUR;
-    let height_dip = island::OFFSET_TOP_FLOATING
-        + size::EXPANDED_MAX_HEIGHT
-        + color::SHADOW_OFFSET_Y
-        + color::SHADOW_BLUR;
+    let t = tokens::get();
+    let shadow = &t.color.glass.shadow;
+    let width_dip = t.size.expanded.width + 2.0 * shadow.blur;
+    let height_dip =
+        t.island.offset_top_floating + t.size.expanded.max_height + shadow.offset_y + shadow.blur;
     let mut width = (width_dip * scale).ceil() as i32;
     // Same parity as the monitor, so the centered window lands on whole pixels.
     if (monitor.width - width) % 2 != 0 {

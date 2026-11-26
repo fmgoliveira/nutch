@@ -11,6 +11,12 @@ pub mod text;
 use nutch_core::tokens::Rgb;
 use windows::UI::Color;
 
+pub(crate) fn with_opacity(rgb: Rgb, opacity: f32) -> Color {
+    let mut color = opaque(rgb);
+    color.A = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+    color
+}
+
 pub(crate) fn opaque(rgb: Rgb) -> Color {
     let (r, g, b) = rgb.channels();
     Color {

@@ -1,0 +1,720 @@
+//! The config file of `docs/CONFIG.md`. Every key has a default, and unknown
+//! keys are errors.
+
+pub mod file;
+
+use std::collections::BTreeMap;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::duration::Dur;
+use crate::hotkey::Hotkey;
+use crate::tokens::{self, Overrides, Rgb, Tokens};
+
+/// The commented default file, written on first run.
+pub const EXAMPLE: &str = include_str!("../../../../docs/examples/config.yaml");
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub appearance: Appearance,
+    pub behavior: Behavior,
+    /// Profile name per monitor: `primary`, `*` or a device name.
+    pub monitors: BTreeMap<String, String>,
+    pub profiles: BTreeMap<String, Profile>,
+    pub activities: Activities,
+    pub widgets: Widgets,
+    /// Script widgets.
+    #[schemars(with = "Vec<serde_json::Value>")]
+    pub scripts: Vec<serde_json::Value>,
+    pub hooks: Hooks,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            appearance: Appearance::default(),
+            behavior: Behavior::default(),
+            monitors: BTreeMap::from([
+                ("primary".to_owned(), "full".to_owned()),
+                ("*".to_owned(), "lite".to_owned()),
+            ]),
+            profiles: default_profiles(),
+            activities: Activities::default(),
+            widgets: Widgets::default(),
+            scripts: Vec::new(),
+            hooks: Hooks::default(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Shape {
+    #[default]
+    Pill,
+    Notch,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Surface {
+    #[default]
+    Auto,
+    Acrylic,
+    Solid,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ReducedMotion {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Appearance {
+    pub shape: Shape,
+    /// 4 to 6 pixels below the top edge; the notch ignores it.
+    pub offset_top: f32,
+    pub surface: Surface,
+    /// `system` or `#RRGGBB`.
+    pub accent: String,
+    pub media_tint: bool,
+    /// 0.5 to 2.0.
+    pub motion_scale: f32,
+    pub reduced_motion: ReducedMotion,
+    /// Overrides of `docs/design/tokens.yaml` by dotted key.
+    #[schemars(with = "BTreeMap<String, serde_json::Value>")]
+    pub tokens: Overrides,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Appearance {
+            shape: Shape::Pill,
+            offset_top: 5.0,
+            surface: Surface::Auto,
+            accent: "system".to_owned(),
+            media_tint: true,
+            motion_scale: 1.0,
+            reduced_motion: ReducedMotion::Auto,
+            tokens: Overrides::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum OpenOn {
+    #[default]
+    Hover,
+    Click,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Modifier {
+    #[default]
+    Alt,
+    Ctrl,
+    Shift,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Ghost {
+    pub enabled: bool,
+    pub modifier: Modifier,
+}
+
+impl Default for Ghost {
+    fn default() -> Self {
+        Ghost {
+            enabled: true,
+            modifier: Modifier::Alt,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AppMode {
+    Strip,
+    Hide,
+    Normal,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AppRule {
+    /// File name of the executable, such as `eldenring.exe`.
+    pub exe: String,
+    pub mode: AppMode,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum CompactScroll {
+    #[default]
+    Workspaces,
+    None,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ExpandedScroll {
+    #[default]
+    Pages,
+    None,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Scroll {
+    pub compact: CompactScroll,
+    pub expanded: ExpandedScroll,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Behavior {
+    pub open_on: OpenOn,
+    pub hover_delay: Dur,
+    pub collapse_delay: Dur,
+    pub open_hotkey: String,
+    pub ghost: Ghost,
+    pub drag_through: bool,
+    pub stash_hotkey: String,
+    pub hide_in_fullscreen: bool,
+    pub edge_reveal: bool,
+    pub app_rules: Vec<AppRule>,
+    pub scroll: Scroll,
+}
+
+impl Default for Behavior {
+    fn default() -> Self {
+        Behavior {
+            open_on: OpenOn::Hover,
+            hover_delay: Dur::millis(250),
+            collapse_delay: Dur::millis(400),
+            open_hotkey: "Win+Alt+Space".to_owned(),
+            ghost: Ghost::default(),
+            drag_through: true,
+            stash_hotkey: "Win+Alt+N".to_owned(),
+            hide_in_fullscreen: true,
+            edge_reveal: true,
+            app_rules: Vec::new(),
+            scroll: Scroll::default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct CompactSlots {
+    pub left: Vec<String>,
+    pub center: Vec<String>,
+    pub right: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum View {
+    Home,
+    System,
+    Controls,
+    Tray,
+    Inbox,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Profile {
+    pub compact: CompactSlots,
+    pub views: Vec<View>,
+}
+
+fn names(list: &[&str]) -> Vec<String> {
+    list.iter().map(|name| (*name).to_owned()).collect()
+}
+
+/// The profiles of `docs/CONFIG.md`.
+pub fn default_profiles() -> BTreeMap<String, Profile> {
+    let full = Profile {
+        compact: CompactSlots {
+            left: names(&["workspaces", "media"]),
+            center: names(&["clock"]),
+            right: names(&[
+                "claude",
+                "wifi",
+                "bluetooth",
+                "language",
+                "battery",
+                "notifications_badge",
+                "updates_badge",
+            ]),
+        },
+        views: vec![
+            View::Home,
+            View::System,
+            View::Controls,
+            View::Tray,
+            View::Inbox,
+        ],
+    };
+    let lite = Profile {
+        compact: CompactSlots {
+            left: names(&["workspaces", "media"]),
+            center: names(&["clock"]),
+            right: names(&["claude", "wifi", "bluetooth", "language", "battery"]),
+        },
+        views: vec![View::Home, View::Controls, View::Tray],
+    };
+    BTreeMap::from([("full".to_owned(), full), ("lite".to_owned(), lite)])
+}
+
+/// What one activity kind may override; missing values keep the kind's default.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ActivityOverride {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration: Option<Dur>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<u8>,
+    /// Levels that trigger it, for the kinds that have them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Activities {
+    #[serde(rename = "media.track_changed")]
+    pub media_track_changed: ActivityOverride,
+    #[serde(rename = "audio.volume")]
+    pub audio_volume: ActivityOverride,
+    #[serde(rename = "audio.mic_mute")]
+    pub audio_mic_mute: ActivityOverride,
+    #[serde(rename = "display.brightness")]
+    pub display_brightness: ActivityOverride,
+    #[serde(rename = "bluetooth.connected")]
+    pub bluetooth_connected: ActivityOverride,
+    #[serde(rename = "power.plugged")]
+    pub power_plugged: ActivityOverride,
+    #[serde(rename = "power.low")]
+    pub power_low: ActivityOverride,
+    #[serde(rename = "claude.threshold")]
+    pub claude_threshold: ActivityOverride,
+    pub notification: ActivityOverride,
+    #[serde(rename = "language.changed")]
+    pub language_changed: ActivityOverride,
+    #[serde(rename = "workspace.changed")]
+    pub workspace_changed: ActivityOverride,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Clock {
+    /// strftime.
+    pub format: String,
+    pub alt_format: String,
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Clock {
+            format: "%H:%M".to_owned(),
+            alt_format: "%A, %d %B %Y %H:%M:%S".to_owned(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Workspaces {
+    pub hide_if_offline: bool,
+}
+
+impl Default for Workspaces {
+    fn default() -> Self {
+        Workspaces {
+            hide_if_offline: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ClaudeRing {
+    #[default]
+    FiveHour,
+    SevenDay,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Claude {
+    pub interval: Dur,
+    pub cache_ttl: Dur,
+    pub ring: ClaudeRing,
+    pub thresholds: Vec<u8>,
+}
+
+impl Default for Claude {
+    fn default() -> Self {
+        Claude {
+            interval: Dur::secs(60),
+            cache_ttl: Dur::secs(120),
+            ring: ClaudeRing::FiveHour,
+            thresholds: vec![80, 95],
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Units {
+    #[default]
+    Metric,
+    Imperial,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Auto {
+    Auto,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Place {
+    pub lat: f64,
+    pub lon: f64,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Location {
+    Auto(Auto),
+    Place(Place),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Weather {
+    pub units: Units,
+    pub interval: Dur,
+    pub location: Location,
+}
+
+impl Default for Weather {
+    fn default() -> Self {
+        Weather {
+            units: Units::Metric,
+            interval: Dur::secs(600),
+            location: Location::Auto(Auto::Auto),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Stats {
+    pub cpu_interval: Dur,
+    pub ram_interval: Dur,
+    pub gpu_interval: Dur,
+    pub history: u32,
+    pub disk_volumes: Vec<String>,
+}
+
+impl Default for Stats {
+    fn default() -> Self {
+        Stats {
+            cpu_interval: Dur::secs(2),
+            ram_interval: Dur::secs(5),
+            gpu_interval: Dur::secs(2),
+            history: 60,
+            disk_volumes: names(&["C", "D", "E", "F"]),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Traffic {
+    pub interval: Dur,
+}
+
+impl Default for Traffic {
+    fn default() -> Self {
+        Traffic {
+            interval: Dur::secs(1),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Winget {
+    pub interval: Dur,
+    pub exclude: Vec<String>,
+}
+
+impl Default for Winget {
+    fn default() -> Self {
+        Winget {
+            interval: Dur::secs(4 * 3600),
+            exclude: names(&["Microsoft.Edge"]),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Scoop {
+    pub interval: Dur,
+}
+
+impl Default for Scoop {
+    fn default() -> Self {
+        Scoop {
+            interval: Dur::secs(4 * 3600),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct WindowsUpdate {
+    pub interval: Dur,
+}
+
+impl Default for WindowsUpdate {
+    fn default() -> Self {
+        WindowsUpdate {
+            interval: Dur::secs(24 * 3600),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Updates {
+    pub winget: Winget,
+    pub scoop: Scoop,
+    pub windows_update: WindowsUpdate,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Bluetooth {
+    /// Device name (or part of it) to icon name.
+    pub aliases: BTreeMap<String, String>,
+}
+
+impl Default for Bluetooth {
+    fn default() -> Self {
+        Bluetooth {
+            aliases: BTreeMap::from([
+                ("DOQAUS LIFE 4".to_owned(), "headphones".to_owned()),
+                ("Buds".to_owned(), "headphones".to_owned()),
+            ]),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Controls {
+    pub toggles: Vec<String>,
+    pub sliders: Vec<String>,
+    pub power: Vec<String>,
+}
+
+impl Default for Controls {
+    fn default() -> Self {
+        Controls {
+            toggles: names(&["wifi", "bluetooth", "dnd", "mic_mute"]),
+            sliders: names(&["volume", "brightness"]),
+            power: names(&["lock", "sleep", "restart", "shutdown"]),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Widgets {
+    pub clock: Clock,
+    pub workspaces: Workspaces,
+    pub claude: Claude,
+    pub weather: Weather,
+    pub stats: Stats,
+    pub traffic: Traffic,
+    pub updates: Updates,
+    pub bluetooth: Bluetooth,
+    pub controls: Controls,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Hooks {
+    pub enabled: bool,
+    pub port: u16,
+}
+
+impl Default for Hooks {
+    fn default() -> Self {
+        Hooks {
+            enabled: false,
+            port: 18923,
+        }
+    }
+}
+
+/// Why a config could not be used. `line` and `column` start at 1 and are 0 when
+/// the place is not known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigError {
+    pub line: usize,
+    pub column: usize,
+    pub message: String,
+}
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.line == 0 {
+            write!(f, "{}", self.message)
+        } else {
+            write!(
+                f,
+                "line {} column {}: {}",
+                self.line, self.column, self.message
+            )
+        }
+    }
+}
+
+impl ConfigError {
+    fn new(message: impl Into<String>) -> Self {
+        ConfigError {
+            line: 0,
+            column: 0,
+            message: message.into(),
+        }
+    }
+}
+
+impl Config {
+    /// Parses and validates a config file. An empty file is the defaults.
+    pub fn parse(yaml: &str) -> Result<Config, ConfigError> {
+        let blank = yaml
+            .lines()
+            .all(|line| line.trim_start().starts_with('#') || line.trim().is_empty());
+        if blank {
+            return Ok(Config::default());
+        }
+        let mut config: Config = serde_yaml_ng::from_str(yaml).map_err(|err| {
+            let at = err.location();
+            ConfigError {
+                line: at.as_ref().map_or(0, |at| at.line()),
+                column: at.as_ref().map_or(0, |at| at.column()),
+                message: err.to_string(),
+            }
+        })?;
+        // The built-in profiles stay available beside the ones in the file.
+        for (name, profile) in default_profiles() {
+            config.profiles.entry(name).or_insert(profile);
+        }
+        config
+            .monitors
+            .entry("primary".into())
+            .or_insert_with(|| "full".into());
+        config
+            .monitors
+            .entry("*".into())
+            .or_insert_with(|| "lite".into());
+        config.validate()?;
+        Ok(config)
+    }
+
+    fn validate(&self) -> Result<(), ConfigError> {
+        let appearance = &self.appearance;
+        if !(4.0..=6.0).contains(&appearance.offset_top) {
+            return Err(ConfigError::new("appearance.offset_top must be 4 to 6"));
+        }
+        if !(0.5..=2.0).contains(&appearance.motion_scale) {
+            return Err(ConfigError::new(
+                "appearance.motion_scale must be 0.5 to 2.0",
+            ));
+        }
+        if appearance.accent != "system" && Rgb::parse(&appearance.accent).is_none() {
+            return Err(ConfigError::new(
+                "appearance.accent must be system or #RRGGBB",
+            ));
+        }
+        for hotkey in [&self.behavior.open_hotkey, &self.behavior.stash_hotkey] {
+            Hotkey::parse(hotkey).map_err(ConfigError::new)?;
+        }
+        for (monitor, profile) in &self.monitors {
+            if !self.profiles.contains_key(profile) {
+                return Err(ConfigError::new(format!(
+                    "monitors.{monitor}: there is no profile {profile:?}"
+                )));
+            }
+        }
+        self.tokens().map(drop)
+    }
+
+    /// The design tokens with this config applied: the overrides, the offset,
+    /// the accent and the motion scale.
+    pub fn tokens(&self) -> Result<Tokens, ConfigError> {
+        let appearance = &self.appearance;
+        let mut tokens = tokens::build(&appearance.tokens).map_err(ConfigError::new)?;
+        if !appearance.tokens.contains_key("island.offset_top_floating") {
+            tokens.island.offset_top_floating = appearance.offset_top;
+        }
+        if appearance.accent != "system" {
+            tokens.color.accent = appearance.accent.clone();
+        }
+        let scale = appearance.motion_scale;
+        let motion = &mut tokens.motion;
+        for spring in [
+            &mut motion.spring.morph,
+            &mut motion.spring.expand,
+            &mut motion.spring.collapse,
+            &mut motion.spring.pop,
+            &mut motion.spring.page,
+        ] {
+            spring.response *= scale;
+            spring.period *= scale;
+        }
+        let ms = |value: &mut u64| *value = (*value as f32 * scale).round() as u64;
+        ms(&mut motion.duration.instant);
+        ms(&mut motion.duration.fast);
+        ms(&mut motion.duration.base);
+        ms(&mut motion.duration.slow);
+        ms(&mut motion.content.out_ms);
+        ms(&mut motion.content.in_delay_ms);
+        ms(&mut motion.content.in_ms);
+        ms(&mut motion.content.stagger_ms);
+        ms(&mut motion.ghost_fade_ms);
+        Ok(tokens)
+    }
+
+    /// The JSON Schema of the file.
+    pub fn schema() -> String {
+        let schema = schemars::schema_for!(Config);
+        serde_json::to_string_pretty(&schema).expect("a schema is valid JSON")
+    }
+}
+
+#[cfg(test)]
+mod tests;

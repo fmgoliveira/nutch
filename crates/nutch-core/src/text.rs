@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::hash::Hash;
 
-use crate::tokens::{icon, type_scale};
+use crate::tokens;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Family {
@@ -33,16 +33,19 @@ pub enum TypeToken {
 impl TypeToken {
     /// Size in device-independent pixels, and weight.
     pub fn size_weight(self) -> (f32, u16) {
+        let t = tokens::get();
+        let scale = &t.text.scale;
+        let style = |s: tokens::TextStyle| (s.size, s.weight);
         match self {
-            TypeToken::DisplayLg => type_scale::DISPLAY_LG,
-            TypeToken::DisplayMd => type_scale::DISPLAY_MD,
-            TypeToken::Title => type_scale::TITLE,
-            TypeToken::Body => type_scale::BODY,
-            TypeToken::Compact => type_scale::COMPACT,
-            TypeToken::Caption => type_scale::CAPTION,
-            TypeToken::Icon => (icon::SIZE, 400),
-            TypeToken::IconToggle => (icon::SIZE_TOGGLE, 400),
-            TypeToken::IconMediaControls => (icon::SIZE_MEDIA_CONTROLS, 400),
+            TypeToken::DisplayLg => style(scale.display_lg),
+            TypeToken::DisplayMd => style(scale.display_md),
+            TypeToken::Title => style(scale.title),
+            TypeToken::Body => style(scale.body),
+            TypeToken::Compact => style(scale.compact),
+            TypeToken::Caption => style(scale.caption),
+            TypeToken::Icon => (t.icon.size, 400),
+            TypeToken::IconToggle => (t.icon.size_toggle, 400),
+            TypeToken::IconMediaControls => (t.icon.size_media_controls, 400),
         }
     }
 

@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 
 use nutch_core::text::{BoundedCache, Family, TypeToken};
-use nutch_core::tokens::{Rgb, type_scale};
+use nutch_core::tokens::{self, Rgb};
 use windows::UI::Composition::{
     CompositionDrawingSurface, CompositionStretch, CompositionSurfaceBrush, Compositor,
     SpriteVisual,
@@ -73,18 +73,19 @@ impl TextEngine {
     fn build(&self, key: &LayoutKey) -> Result<Measured> {
         let (size, weight) = key.token.size_weight();
         let size = size * key.dpi as f32 / 96.0;
-        let family: PCWSTR = match key.token.family() {
-            Family::Display => w!("Segoe UI Variable Display"),
-            Family::Text => w!("Segoe UI Variable Text"),
-            Family::Icons => w!("Segoe Fluent Icons"),
-        };
+        let t = tokens::get();
+        let family = windows::core::HSTRING::from(match key.token.family() {
+            Family::Display => t.text.family.display.as_str(),
+            Family::Text => t.text.family.text.as_str(),
+            Family::Icons => t.text.family.icons.as_str(),
+        });
         let text: Vec<u16> = key.text.encode_utf16().collect();
         let icon = key.token.family() == Family::Icons;
         // SAFETY: all strings are valid for the duration of the calls, and
         // DirectWrite copies what it keeps.
         unsafe {
             let format = self.factory.CreateTextFormat(
-                family,
+                PCWSTR(family.as_ptr()),
                 None,
                 DWRITE_FONT_WEIGHT(i32::from(weight)),
                 DWRITE_FONT_STYLE_NORMAL,
@@ -114,7 +115,7 @@ impl TextEngine {
                     height: side as i32,
                 });
             }
-            if type_scale::TABULAR_NUMERALS {
+            if t.text.numerals == "tabular" {
                 // Affects digits only, so values do not shift as they change.
                 let typography = self.factory.CreateTypography()?;
                 typography.AddFontFeature(DWRITE_FONT_FEATURE {

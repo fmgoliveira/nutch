@@ -4,7 +4,7 @@
 //! of it. It follows the body through expressions and grows out of the corner as
 //! the pill turns into a notch.
 
-use nutch_core::tokens::{color, radius};
+use nutch_core::tokens;
 use windows::Graphics::{IGeometrySource2D, IGeometrySource2D_Impl};
 use windows::UI::Composition::{
     CompositionBrush, CompositionObject, CompositionPath, Compositor, ContainerVisual, SpriteVisual,
@@ -113,7 +113,8 @@ pub fn add(
     side: Side,
     scale: f32,
 ) -> Result<Flare> {
-    let r = (radius::NOTCH_FLARE * scale).round();
+    let t = tokens::get();
+    let r = (t.radius.notch_flare * scale).round();
     let thickness = scale.round().max(1.0);
     // Enough to hide the island's own stroke where the flare takes over.
     let overlap = thickness + 1.0;
@@ -171,8 +172,7 @@ pub fn add(
     let curve = path(side, r, overlap, Some(thickness / 2.0))?;
     let stroke = compositor
         .CreateSpriteShapeWithGeometry(&compositor.CreatePathGeometryWithPath(&curve)?)?;
-    let mut ink = crate::opaque(color::STROKE);
-    ink.A = (color::STROKE_OPACITY * 255.0).round() as u8;
+    let ink = crate::with_opacity(t.color.glass.stroke, t.color.glass.stroke_opacity);
     stroke.SetStrokeBrush(&compositor.CreateColorBrushWithColor(ink)?)?;
     stroke.SetStrokeThickness(thickness)?;
     let edge = compositor.CreateShapeVisual()?;
