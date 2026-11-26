@@ -3,13 +3,17 @@
 use nutch_core::geometry::Rect;
 use windows::Win32::Foundation::{LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
 use windows::core::BOOL;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Monitor {
+    /// Such as `\.\DISPLAY1`.
+    pub device: String,
+    pub primary: bool,
     /// The whole monitor, taskbar included.
     pub rect: Rect,
     pub dpi: u32,
@@ -42,12 +46,10 @@ unsafe extern "system" fn collect(
     // SAFETY: `data` is the vector passed by `enumerate`.
     let monitors = unsafe { &mut *(data.0 as *mut Vec<Monitor>) };
 
-    let mut info = MONITORINFO {
-        cbSize: size_of::<MONITORINFO>() as u32,
-        ..Default::default()
-    };
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
     // SAFETY: `info` has its size set, as the call requires.
-    if !unsafe { GetMonitorInfoW(handle, &mut info) }.as_bool() {
+    if !unsafe { GetMonitorInfoW(handle, (&raw mut info).cast()) }.as_bool() {
         log::warn!("GetMonitorInfoW failed");
         return true.into();
     }
@@ -58,8 +60,11 @@ unsafe extern "system" fn collect(
         log::warn!("GetDpiForMonitor failed: {err}");
     }
 
-    let r = info.rcMonitor;
+    let r = info.monitorInfo.rcMonitor;
+    let end = info.szDevice.iter().position(|&c| c == 0).unwrap_or(0);
     monitors.push(Monitor {
+        device: String::from_utf16_lossy(&info.szDevice[..end]),
+        primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
         rect: Rect {
             x: r.left,
             y: r.top,

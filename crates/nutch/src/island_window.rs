@@ -1,23 +1,29 @@
-//! One monitor's island: its two windows, its state machine and the effects of
-//! its transitions.
+//! One monitor's island: its two windows, its state machine, its content and
+//! the effects of its transitions.
 
-use nutch_core::config::Config;
+use nutch_core::action::Action;
+use nutch_core::activity::Activity;
+use nutch_core::config::{Config, Profile};
 use nutch_core::geometry::{Rect, scale_for_dpi, window_rect};
-use nutch_core::hit::hit_shape;
-use nutch_core::island::{Event, State, Visible, spring_for, step};
+use nutch_core::hit::{Button, HitShape, hit_shape};
+use nutch_core::island::{Effect, Event, State, Visible, spring_for, step};
 use nutch_core::shape::{Target, Variant};
-use nutch_core::tokens;
+use nutch_core::tokens::{self, Spring};
 use nutch_render::glass;
 use nutch_render::island::Island;
+use nutch_render::layer::Layer;
 use windows::UI::Composition::Compositor;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 use windows::core::{Interface, Result};
 
 use crate::input::HitWindow;
 use crate::monitors::Monitor;
-use crate::paint::Paint;
+use crate::ui::activity::ActivityView;
+use crate::ui::compact::Compact;
+use crate::ui::{Ctx, LayerKind, Shared, layer_for};
 use crate::window::Window;
 
 /// Controller timer ids; the island's index is added.
@@ -32,30 +38,68 @@ pub struct Look {
     pub acrylic: bool,
 }
 
+struct Content {
+    compact_layer: Layer,
+    activity_layer: Layer,
+    expanded_layer: Layer,
+    compact: Compact,
+    activity: ActivityView,
+}
+
+impl Content {
+    fn new(ctx: &Ctx, island: &Island, profile: &Profile) -> Result<Self> {
+        let body = island.body()?;
+        let compact_layer = Layer::new(ctx.compositor, island.content())?;
+        let activity_layer = Layer::new(ctx.compositor, island.content())?;
+        let expanded_layer = Layer::new(ctx.compositor, island.content())?;
+        let compact = Compact::new(ctx, compact_layer.content(), &body, &profile.compact)?;
+        let activity = ActivityView::new(ctx, activity_layer.content(), &body)?;
+        Ok(Self {
+            compact_layer,
+            activity_layer,
+            expanded_layer,
+            compact,
+            activity,
+        })
+    }
+
+    fn layers(&mut self) -> [(LayerKind, &mut Layer); 3] {
+        [
+            (LayerKind::Compact, &mut self.compact_layer),
+            (LayerKind::Activity, &mut self.activity_layer),
+            (LayerKind::Expanded, &mut self.expanded_layer),
+        ]
+    }
+}
+
 /// Field order is drop order: the composition target is released before its
 /// window is destroyed.
 pub struct IslandWindow {
     pub island: Island,
+    content: Option<Content>,
     _target: DesktopWindowTarget,
     // Owned by the hit window, so it is dropped first.
     _window: Window,
     pub hit: HitWindow,
     pub state: State,
     pub monitor: Rect,
-    canvas_width: f32,
+    pub device: String,
+    canvas: (f32, f32),
     pub scale: f32,
-    controller: windows::Win32::Foundation::HWND,
+    pub dpi: u32,
+    controller: HWND,
     index: usize,
 }
 
 impl IslandWindow {
     pub fn new(
         compositor: &Compositor,
-        monitor: Monitor,
+        monitor: &Monitor,
         index: usize,
         controller: &Window,
         look: Look,
-        paint: Option<&Paint>,
+        config: &Config,
+        shared: Option<&Shared>,
     ) -> Result<Self> {
         let scale = scale_for_dpi(monitor.dpi);
         let rect = window_rect(monitor.rect, scale);
@@ -67,10 +111,10 @@ impl IslandWindow {
         // field order above).
         let target = unsafe { interop.CreateDesktopWindowTarget(window.hwnd(), true)? };
 
-        let acrylic = paint.and_then(|paint| {
+        let acrylic = shared.and_then(|shared| {
             window
                 .enable_host_backdrop()
-                .and_then(|()| glass::acrylic(compositor, &paint.noise, scale))
+                .and_then(|()| glass::acrylic(compositor, &shared.paint.noise, scale))
                 .inspect_err(|err| log::warn!("acrylic unavailable, using solid: {err}"))
                 .ok()
         });
@@ -79,42 +123,62 @@ impl IslandWindow {
             compositor,
             rect.width as f32,
             scale,
-            compact_target(),
+            compact_target(config),
             look.variant,
             acrylic.as_ref(),
         )?;
         island.set_acrylic(look.acrylic, false)?;
         target.SetRoot(island.visual())?;
 
-        let created = Self {
+        let profile = config.profile_for(&monitor.device, monitor.primary);
+        let content = shared.and_then(|shared| {
+            let ctx = Ctx::new(shared, scale, monitor.dpi, &monitor.device);
+            Content::new(&ctx, &island, &profile)
+                .inspect_err(|err| log::error!("no content: {err}"))
+                .ok()
+        });
+
+        let mut created = Self {
             island,
+            content,
             _target: target,
             _window: window,
             hit,
-            state: State::new(1),
+            state: State::new(profile.views.len()),
             monitor: monitor.rect,
-            canvas_width: rect.width as f32,
+            device: monitor.device.clone(),
+            canvas: (rect.width as f32, rect.height as f32),
             scale,
+            dpi: monitor.dpi,
             controller: controller.hwnd(),
             index,
         };
+        if let Some(content) = &mut created.content {
+            content.compact_layer.show_now()?;
+        }
+        created.island.set_target(
+            created.target_for(Visible::Compact, config),
+            tokens::get().motion.spring.morph,
+        )?;
         created.update_hit_shape()?;
         created.hit.window().show();
         created._window.show();
         Ok(created)
     }
 
+    fn hit_shape(&self) -> HitShape {
+        let (layout, variant) = self.island.target_layout();
+        hit_shape(layout, variant, self.canvas.0, self.scale)
+    }
+
     /// Moves the hit region to the island's target shape. Called when a morph
     /// starts, so the region leads the animation.
     pub fn update_hit_shape(&self) -> Result<()> {
-        let (layout, variant) = self.island.target_layout();
-        self.hit
-            .set_shape(hit_shape(layout, variant, self.canvas_width, self.scale))
+        self.hit.set_shape(self.hit_shape())
     }
 
     /// Runs the state machine and returns what is left for the application.
-    pub fn handle(&mut self, event: Event, config: &Config) -> Vec<nutch_core::island::Effect> {
-        use nutch_core::island::Effect;
+    pub fn handle(&mut self, event: Event, config: &Config) -> Vec<Effect> {
         let (state, effects) = step(self.state, event, config);
         self.state = state;
         let mut rest = Vec::new();
@@ -133,7 +197,7 @@ impl IslandWindow {
                 Effect::CancelCollapseTimer => self.timer(COLLAPSE_TIMER, None),
                 Effect::Show { from, to } => {
                     log::debug!("island {}: {from:?} -> {to:?}", self.index);
-                    if let Err(err) = self.show(from, to) {
+                    if let Err(err) = self.show(from, to, config) {
                         log::error!("transition failed: {err}");
                     }
                     rest.push(effect);
@@ -163,22 +227,49 @@ impl IslandWindow {
         }
     }
 
-    fn show(&mut self, from: Visible, to: Visible) -> Result<()> {
+    /// Morphs to the shape of `to` and cross-fades to its layer.
+    fn show(&mut self, from: Visible, to: Visible, config: &Config) -> Result<()> {
         let shown = !matches!(to, Visible::Hidden | Visible::Stashed);
         self.island.set_shown(shown)?;
         if shown {
-            self.island
-                .set_target(self.target_for(to), spring_for(from, to))?;
-            self.update_hit_shape()?;
+            self.morph(self.target_for(to, config), spring_for(from, to))?;
         } else {
             self.hit.clear_shape();
+        }
+        let wanted = layer_for(to);
+        let canvas = self.canvas;
+        let scale = self.scale;
+        let (layout, _) = self.island.target_layout();
+        let center = (
+            layout.width / 2.0,
+            (layout.top.max(0.0) + layout.height) / 2.0,
+        );
+        if let Some(content) = &mut self.content {
+            for (kind, layer) in content.layers() {
+                if kind != wanted {
+                    layer.hide()?;
+                } else if matches!(from, Visible::Hidden | Visible::Stashed) {
+                    layer.show_now()?;
+                } else {
+                    layer.show(canvas, center, scale)?;
+                }
+            }
         }
         Ok(())
     }
 
-    fn target_for(&self, visible: Visible) -> Target {
+    fn morph(&mut self, target: Target, spring: Spring) -> Result<()> {
+        self.island.set_target(target, spring)?;
+        self.update_hit_shape()
+    }
+
+    fn target_for(&self, visible: Visible, config: &Config) -> Target {
         let t = tokens::get();
-        let compact = compact_target();
+        let width = self
+            .content
+            .as_ref()
+            .map_or(t.size.compact.min_width, |c| c.compact.island_width());
+        let compact = Target::new(width, compact_target(config).height);
         match visible {
             Visible::Hidden | Visible::Stashed | Visible::Compact => compact,
             Visible::Peek => Target::new(
@@ -192,10 +283,53 @@ impl IslandWindow {
         }
     }
 
+    /// Redraws widgets whose data changed, and resizes the island if they need
+    /// a different width.
+    pub fn refresh(&mut self, shared: &Shared, activity: Option<&Activity>) {
+        let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        let Some(content) = &mut self.content else {
+            return;
+        };
+        if let Some(activity) = activity
+            && let Err(err) = content.activity.update(&ctx, activity)
+        {
+            log::warn!("activity: {err}");
+        }
+        let resize = content
+            .compact
+            .update(&ctx)
+            .inspect_err(|err| log::warn!("compact: {err}"))
+            .unwrap_or(false);
+        let visible = self.state.visible();
+        if resize && matches!(visible, Visible::Compact | Visible::Peek) {
+            let target = self.target_for(visible, shared.config);
+            if let Err(err) = self.morph(target, ctx.tokens.motion.spring.morph) {
+                log::error!("resize failed: {err}");
+            }
+        }
+    }
+
+    /// A button released at window position `(x, y)`. Returns what content
+    /// wants done, or `None` when no content took it.
+    pub fn click(&mut self, shared: &Shared, button: Button, x: i32, _y: i32) -> Option<Action> {
+        let visible = self.state.visible();
+        let shape = self.hit_shape();
+        let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        let content = self.content.as_mut()?;
+        match layer_for(visible) {
+            LayerKind::Compact => content.compact.click(
+                &ctx,
+                button,
+                (x - shape.left) as f32,
+                (shape.right - shape.left) as f32,
+            ),
+            _ => None,
+        }
+    }
+
     /// Whether `(x, y)`, in screen pixels, is on the island as it is now.
     pub fn contains(&self, x: i32, y: i32) -> bool {
-        let (layout, variant) = self.island.target_layout();
-        let shape = hit_shape(layout, variant, self.canvas_width, self.scale);
+        let shape = self.hit_shape();
         let window = window_rect(self.monitor, self.scale);
         let (x, y) = (x - window.x, y - window.y);
         x >= shape.left && x < shape.right && y >= shape.top && y < shape.bottom
@@ -206,7 +340,7 @@ impl IslandWindow {
     }
 }
 
-pub fn compact_target() -> Target {
+pub fn compact_target(_config: &Config) -> Target {
     let size = &tokens::get().size.compact;
     Target::new(size.min_width, size.height)
 }

@@ -1,6 +1,8 @@
 //! System state the surface depends on: transparency effects, battery saver and
 //! graphics device removal. All of it is event driven.
 
+use nutch_core::tokens::Rgb;
+use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE};
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Device4};
 use windows::Win32::System::Power::{
@@ -11,8 +13,10 @@ use windows::Win32::System::SystemServices::GUID_POWER_SAVING_STATUS;
 use windows::Win32::System::Threading::{
     CreateEventW, INFINITE, RegisterWaitForSingleObject, UnregisterWaitEx, WT_EXECUTEONLYONCE,
 };
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::DEVICE_NOTIFY_WINDOW_HANDLE;
-use windows::core::{Interface, Result, w};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{HSTRING, Interface, PCWSTR, Result, w};
 
 use crate::window;
 
@@ -34,6 +38,34 @@ pub fn transparency() -> bool {
         )
     };
     status.is_err() || value != 0
+}
+
+/// The Windows accent color, or `None` if it cannot be read.
+pub fn accent() -> Option<Rgb> {
+    let color = UISettings::new()
+        .and_then(|settings| settings.GetColorValue(UIColorType::Accent))
+        .inspect_err(|err| log::warn!("no accent color: {err}"))
+        .ok()?;
+    Some(Rgb(u32::from_be_bytes([0, color.R, color.G, color.B])))
+}
+
+/// Opens an address such as `ms-settings:network` with the shell.
+pub fn open(address: &str) {
+    let address = HSTRING::from(address);
+    // SAFETY: the strings are valid for the call.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &address,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if result.0 as isize <= 32 {
+        log::warn!("cannot open {address}");
+    }
 }
 
 /// Battery saver notifications, delivered to a window as `WM_POWERBROADCAST`.

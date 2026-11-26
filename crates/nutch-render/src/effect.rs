@@ -14,7 +14,8 @@ use windows::Win32::Graphics::Direct2D::{
     CLSID_D2D1GaussianBlur, CLSID_D2D1Opacity,
 };
 use windows::Win32::System::WinRT::Graphics::Direct2D::{
-    GRAPHICS_EFFECT_PROPERTY_MAPPING, IGraphicsEffectD2D1Interop, IGraphicsEffectD2D1Interop_Impl,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING, GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT,
+    IGraphicsEffectD2D1Interop, IGraphicsEffectD2D1Interop_Impl,
 };
 use windows::core::{GUID, HSTRING, Interface, PCWSTR, Result, implement};
 
@@ -30,17 +31,27 @@ enum Property {
 #[implement(IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectD2D1Interop)]
 struct Effect {
     id: GUID,
+    /// Set by `SetName`; property paths such as `blur.BlurAmount` use it.
+    name: std::sync::Mutex<HSTRING>,
+    /// Properties that can be animated by name, as (name, index).
+    animatable: Vec<(&'static str, u32)>,
     properties: Vec<Property>,
     sources: Vec<IGraphicsEffectSource>,
 }
 
 impl IGraphicsEffect_Impl for Effect_Impl {
     fn Name(&self) -> Result<HSTRING> {
-        Ok(HSTRING::new())
+        Ok(self
+            .name
+            .lock()
+            .map(|name| name.clone())
+            .unwrap_or_default())
     }
 
-    // Names are only needed to animate effect properties, which nothing does.
-    fn SetName(&self, _name: &HSTRING) -> Result<()> {
+    fn SetName(&self, name: &HSTRING) -> Result<()> {
+        if let Ok(mut stored) = self.name.lock() {
+            *stored = name.clone();
+        }
         Ok(())
     }
 }
@@ -54,11 +65,22 @@ impl IGraphicsEffectD2D1Interop_Impl for Effect_Impl {
 
     fn GetNamedPropertyMapping(
         &self,
-        _name: &PCWSTR,
-        _index: *mut u32,
-        _mapping: *mut GRAPHICS_EFFECT_PROPERTY_MAPPING,
+        name: &PCWSTR,
+        index: *mut u32,
+        mapping: *mut GRAPHICS_EFFECT_PROPERTY_MAPPING,
     ) -> Result<()> {
-        Err(E_BOUNDS.into())
+        // SAFETY: the caller passes a terminated string and valid out pointers.
+        unsafe {
+            let wanted = name.to_string()?;
+            let found = self
+                .animatable
+                .iter()
+                .find(|(known, _)| *known == wanted)
+                .ok_or(windows::core::Error::from(E_BOUNDS))?;
+            index.write(found.1);
+            mapping.write(GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT);
+        }
+        Ok(())
     }
 
     fn GetPropertyCount(&self) -> Result<u32> {
@@ -96,8 +118,19 @@ fn effect(
     properties: Vec<Property>,
     sources: Vec<IGraphicsEffectSource>,
 ) -> Result<IGraphicsEffectSource> {
+    named(id, properties, sources, Vec::new())
+}
+
+fn named(
+    id: GUID,
+    properties: Vec<Property>,
+    sources: Vec<IGraphicsEffectSource>,
+    animatable: Vec<(&'static str, u32)>,
+) -> Result<IGraphicsEffectSource> {
     let effect: IGraphicsEffect = Effect {
         id,
+        name: Default::default(),
+        animatable,
         properties,
         sources,
     }
@@ -116,6 +149,25 @@ pub fn gaussian_blur(
         Property::Uint(1),
     ];
     effect(CLSID_D2D1GaussianBlur, properties, vec![source])
+}
+
+/// A blur named `blur` whose `BlurAmount` can be animated.
+pub fn animatable_blur(source: IGraphicsEffectSource, deviation: f32) -> Result<IGraphicsEffect> {
+    let properties = vec![
+        Property::Float(deviation),
+        Property::Uint(1),
+        // Soft border: content fades out instead of repeating its edge.
+        Property::Uint(0),
+    ];
+    let blur: IGraphicsEffect = named(
+        CLSID_D2D1GaussianBlur,
+        properties,
+        vec![source],
+        vec![("BlurAmount", 0)],
+    )?
+    .cast()?;
+    blur.SetName(&HSTRING::from("blur"))?;
+    Ok(blur)
 }
 
 pub fn color_matrix(

@@ -18,6 +18,7 @@ mod monitors;
 mod paint;
 mod session;
 mod system;
+mod ui;
 mod window;
 
 fn main() {
