@@ -131,6 +131,13 @@ impl Island {
         })
     }
 
+    /// The shape the island has, or is morphing to.
+    pub fn target_layout(&self) -> (Layout, Variant) {
+        let (target, variant) = self.target.get();
+        let layout = shape::layout(target, variant, self.canvas_width, self.scale);
+        (layout, variant)
+    }
+
     pub fn visual(&self) -> &ContainerVisual {
         &self.root
     }

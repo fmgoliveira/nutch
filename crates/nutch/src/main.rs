@@ -4,6 +4,7 @@
 mod app;
 #[cfg(debug_assertions)]
 mod debug_keys;
+mod input;
 mod logger;
 mod monitors;
 mod system;

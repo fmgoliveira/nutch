@@ -4,6 +4,7 @@
 use nutch_core::geometry::Rect;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmSetWindowAttribute};
+use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::POWERBROADCAST_SETTING;
 use windows::Win32::System::SystemServices::GUID_POWER_SAVING_STATUS;
@@ -12,12 +13,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     LoadCursorW, MA_NOACTIVATE, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW,
     SW_SHOWNOACTIVATE, SetTimer, SetWindowLongPtrW, ShowWindow, WINDOW_EX_STYLE, WM_APP,
     WM_DISPLAYCHANGE, WM_DPICHANGED, WM_MOUSEACTIVATE, WM_POWERBROADCAST, WM_SETTINGCHANGE,
-    WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, Result, w};
 
 const ISLAND_CLASS: PCWSTR = w!("NutchIsland");
+const HIT_CLASS: PCWSTR = w!("NutchHit");
 const CONTROLLER_CLASS: PCWSTR = w!("NutchController");
 
 /// Posted to the controller by an island window whose DPI changed.
@@ -36,17 +38,22 @@ pub fn register_classes() -> Result<()> {
     unsafe {
         let instance = instance()?;
         let cursor = LoadCursorW(None, IDC_ARROW)?;
-        for (name, proc) in [
+        // The hit window is painted black and shown at 1/255 opacity.
+        let black = HBRUSH(GetStockObject(BLACK_BRUSH).0);
+        for (name, proc, background) in [
             (
                 ISLAND_CLASS,
                 island_proc as unsafe extern "system" fn(_, _, _, _) -> _,
+                HBRUSH::default(),
             ),
-            (CONTROLLER_CLASS, controller_proc),
+            (HIT_CLASS, island_proc, black),
+            (CONTROLLER_CLASS, controller_proc, HBRUSH::default()),
         ] {
             let class = WNDCLASSW {
                 lpfnWndProc: Some(proc),
                 hInstance: instance,
                 hCursor: cursor,
+                hbrBackground: background,
                 lpszClassName: name,
                 ..Default::default()
             };
@@ -70,28 +77,54 @@ impl Window {
     /// The hidden top-level window that owns the rebuild timer. It is not a
     /// message-only window because those do not receive `WM_DISPLAYCHANGE`.
     pub fn controller() -> Result<Self> {
+        let empty = Rect {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+        };
         create(
             CONTROLLER_CLASS,
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            Rect {
-                x: 0,
-                y: 0,
-                width: 0,
-                height: 0,
-            },
+            empty,
+            None,
         )
     }
 
-    /// A hidden island window; call [`Window::show`] once its content exists.
-    pub fn island(rect: Rect, controller: &Window) -> Result<Self> {
+    /// A hidden, click-through island window; call [`Window::show`] once its
+    /// content exists. It is owned by `hit`, which keeps it just above the hit
+    /// window in the z-order. Drop it before `hit`.
+    pub fn island(rect: Rect, controller: &Window, hit: &Window) -> Result<Self> {
         let window = create(
             ISLAND_CLASS,
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
+            WS_EX_TOPMOST
+                | WS_EX_TOOLWINDOW
+                | WS_EX_NOACTIVATE
+                | WS_EX_NOREDIRECTIONBITMAP
+                | WS_EX_LAYERED
+                | WS_EX_TRANSPARENT,
             rect,
+            Some(hit.0),
         )?;
-        // SAFETY: stores an integer in our own window.
-        unsafe { SetWindowLongPtrW(window.0, GWLP_USERDATA, controller.0.0 as isize) };
+        window.remember(controller);
         Ok(window)
+    }
+
+    /// The window that catches the mouse for an island; see `input`.
+    pub fn hit(rect: Rect, controller: &Window) -> Result<Self> {
+        let window = create(
+            HIT_CLASS,
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+            rect,
+            None,
+        )?;
+        window.remember(controller);
+        Ok(window)
+    }
+
+    fn remember(&self, controller: &Window) {
+        // SAFETY: stores an integer in our own window.
+        unsafe { SetWindowLongPtrW(self.0, GWLP_USERDATA, controller.0.0 as isize) };
     }
 
     pub fn hwnd(&self) -> HWND {
@@ -128,7 +161,12 @@ impl Drop for Window {
     }
 }
 
-fn create(class: PCWSTR, ex_style: WINDOW_EX_STYLE, rect: Rect) -> Result<Window> {
+fn create(
+    class: PCWSTR,
+    ex_style: WINDOW_EX_STYLE,
+    rect: Rect,
+    owner: Option<HWND>,
+) -> Result<Window> {
     // SAFETY: the class is registered and no creation parameter is passed.
     let hwnd = unsafe {
         CreateWindowExW(
@@ -140,7 +178,7 @@ fn create(class: PCWSTR, ex_style: WINDOW_EX_STYLE, rect: Rect) -> Result<Window
             rect.y,
             rect.width,
             rect.height,
-            None,
+            owner,
             None,
             Some(instance()?),
             None,

@@ -1,6 +1,7 @@
 //! Config types, state store, messages and pure logic. No Windows UI code.
 
 pub mod geometry;
+pub mod hit;
 pub mod shape;
 pub mod surface;
 pub mod tokens;
