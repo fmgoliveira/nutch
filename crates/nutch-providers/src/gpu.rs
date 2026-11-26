@@ -1,6 +1,7 @@
 //! GPU use and dedicated memory from the PDH counters Task Manager reads, the
 //! adapters' names from DXGI, and the NVIDIA temperature and memory size from
-//! NVML. Everything is opened only while the System view is on screen.
+//! an NVML helper process. Everything is opened only while the System view is
+//! on screen.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
@@ -19,6 +20,7 @@ use windows::Win32::System::Performance::{
 };
 use windows::core::{PCWSTR, w};
 
+use crate::nvml::{Helper, Reading};
 use crate::poll::{Poller, Source};
 
 /// The wait before the first figures: a rate needs two readings.
@@ -189,84 +191,24 @@ fn read(counter: PDH_HCOUNTER) -> Vec<(String, f64)> {
     }
 }
 
-/// What only the vendor's library knows.
-#[derive(Default)]
-struct Vendored {
-    temperature: Option<u32>,
-    total: Option<u64>,
-    power: Option<f32>,
-    fan: Option<u32>,
-}
-
-#[cfg(feature = "nvml")]
-mod nvidia {
-    use nvml_wrapper::Nvml;
-    use nvml_wrapper::enum_wrappers::device::TemperatureSensor;
-
-    pub struct Vendor(Nvml);
-
-    impl Vendor {
-        /// `None` without an NVIDIA driver.
-        pub fn load() -> Option<Self> {
-            Nvml::init()
-                .inspect_err(|err| log::info!("no NVML: {err}"))
-                .ok()
-                .map(Vendor)
-        }
-
-        /// The `index`th NVIDIA adapter, or the one called `name`.
-        pub fn read(&self, index: u32, name: &str) -> super::Vendored {
-            let count = self.0.device_count().unwrap_or(0);
-            let named = (0..count).find(|&i| {
-                self.0
-                    .device_by_index(i)
-                    .and_then(|device| device.name())
-                    .is_ok_and(|found| found == name)
-            });
-            let Ok(device) = self.0.device_by_index(named.unwrap_or(index)) else {
-                return super::Vendored::default();
-            };
-            super::Vendored {
-                temperature: device.temperature(TemperatureSensor::Gpu).ok(),
-                total: device.memory_info().ok().map(|memory| memory.total),
-                power: device.power_usage().ok().map(|mw| mw as f32 / 1000.0),
-                fan: device.fan_speed(0).ok(),
-            }
-        }
-    }
-}
-
-#[cfg(not(feature = "nvml"))]
-mod nvidia {
-    pub struct Vendor;
-
-    impl Vendor {
-        pub fn load() -> Option<Self> {
-            None
-        }
-
-        pub fn read(&self, _index: u32, _name: &str) -> super::Vendored {
-            super::Vendored::default()
-        }
-    }
-}
-
 struct Open {
     adapters: Vec<Adapter>,
     query: Query,
-    nvidia: Option<nvidia::Vendor>,
+    nvidia: Option<Helper>,
     /// The first reading of the query was taken.
     primed: bool,
 }
 
 impl Open {
-    fn new() -> Option<Self> {
+    fn new(interval: Duration) -> Option<Self> {
         let adapters = adapters()
             .inspect_err(|err| log::warn!("no GPU list: {err}"))
             .ok()?;
         let query = Query::open()?;
         let has_nvidia = adapters.iter().any(|adapter| rank(adapter.vendor) == 1);
-        let nvidia = has_nvidia.then(nvidia::Vendor::load).flatten();
+        let nvidia = (cfg!(feature = "nvml") && has_nvidia)
+            .then(|| Helper::start(interval))
+            .flatten();
         Some(Open {
             adapters,
             query,
@@ -294,10 +236,10 @@ impl Open {
         self.adapters
             .iter()
             .map(|adapter| {
-                let mut vendor = Vendored::default();
+                let mut vendor = Reading::default();
                 if rank(adapter.vendor) == 1 {
-                    if let Some(nvml) = &self.nvidia {
-                        vendor = nvml.read(nvidia_index, &adapter.name);
+                    if let Some(helper) = &self.nvidia {
+                        vendor = helper.read(nvidia_index, &adapter.name).unwrap_or_default();
                     }
                     nvidia_index += 1;
                 }
@@ -329,7 +271,7 @@ struct Sampler {
 impl Source for Sampler {
     fn sample(&mut self) -> Option<Duration> {
         if self.open.is_none() {
-            self.open = Open::new();
+            self.open = Open::new(self.interval);
         }
         let Some(open) = &mut self.open else {
             return Some(self.interval);
