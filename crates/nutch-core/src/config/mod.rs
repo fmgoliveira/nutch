@@ -254,6 +254,17 @@ pub enum View {
     Inbox,
 }
 
+/// The views an island offers right now. While nothing plays, Home shows the
+/// month, so the Calendar view beside it is left out.
+pub fn shown_views(views: &[View], playing: bool) -> Vec<View> {
+    let home = views.contains(&View::Home);
+    views
+        .iter()
+        .copied()
+        .filter(|&view| view != View::Calendar || playing || !home)
+        .collect()
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Profile {
