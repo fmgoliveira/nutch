@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::config::{Config, ConfigError};
 use crate::media::Media;
+use crate::power::Battery;
 use crate::store::{Audio, WorkspaceMonitor};
 
 #[derive(Clone, Debug)]
@@ -20,6 +21,8 @@ pub enum Msg {
     Audio(Audio, bool),
     /// The panel brightness, and whether it is a change.
     Brightness(u8, bool),
+    /// The battery, or `None` without one.
+    Battery(Option<Battery>),
     /// From the fake provider of debug builds.
     Debug(String),
 }

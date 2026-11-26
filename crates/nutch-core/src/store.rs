@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::media::Media;
+use crate::power::Battery;
 
 /// Premultiplied BGRA pixels, row by row from the top.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +43,8 @@ pub struct Store {
     /// `None` while GlazeWM cannot be reached.
     pub workspaces: Option<Vec<WorkspaceMonitor>>,
     pub audio: Audio,
+    /// `None` without a battery.
+    pub battery: Option<Battery>,
     /// The internal panel, 0 to 100.
     pub brightness: Option<u8>,
     /// `None` when no player has a session.

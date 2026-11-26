@@ -17,6 +17,7 @@ use nutch_core::hit::{Button, PointerEvent};
 use nutch_core::island::{Direction, Effect, Event};
 use nutch_core::media::Media;
 use nutch_core::msg::Msg;
+use nutch_core::power::{self, Battery};
 use nutch_core::provider::Host;
 use nutch_core::shape::{Target, Variant};
 use nutch_core::store::{Audio, Pixels, Store};
@@ -501,6 +502,7 @@ impl App {
                 self.refresh();
             }
             Msg::Media(media) => self.on_media(media),
+            Msg::Battery(battery) => self.on_battery(battery),
             Msg::Audio(audio, switched) => self.on_audio(audio, switched),
             Msg::Brightness(percent, changed) => {
                 self.store.brightness = Some(percent);
@@ -562,6 +564,42 @@ impl App {
                 Payload::Level {
                     icon: hud::microphone(new),
                     percent: if new.muted { 0 } else { new.percent },
+                },
+            );
+        }
+    }
+
+    /// Announces plugging, unplugging and the low levels of the config.
+    fn on_battery(&mut self, battery: Option<Battery>) {
+        let before = std::mem::replace(&mut self.store.battery, battery);
+        self.refresh();
+        let (Some(before), Some(now)) = (before, battery) else {
+            return;
+        };
+        let state = &tokens::get().color.state;
+        if before.on_ac != now.on_ac {
+            self.activity(
+                Kind::PowerPlugged,
+                Payload::Status {
+                    icon: power::glyph(now.percent, now.on_ac),
+                    text: format!("{}%", now.percent),
+                    color: None,
+                },
+            );
+        }
+        let at = self.config.activities.power_low.at.clone();
+        if let Some(level) = power::crossed(&before, &now, &at.unwrap_or(vec![20, 10])) {
+            let color = if level <= power::CRITICAL {
+                state.crit
+            } else {
+                state.warn
+            };
+            self.activity(
+                Kind::PowerLow,
+                Payload::Status {
+                    icon: power::glyph(now.percent, false),
+                    text: format!("{}%", now.percent),
+                    color: Some(color),
                 },
             );
         }

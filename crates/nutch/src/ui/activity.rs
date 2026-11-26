@@ -73,6 +73,21 @@ impl ActivityView {
         self.root.Children()?.RemoveAll()?;
         let padding = ctx.px(ctx.tokens.island.padding);
         match &activity.payload {
+            Payload::Status { icon, text, color } => {
+                let gap = ctx.px(ctx.tokens.island.gap);
+                let side = ctx.px(ctx.tokens.icon.size);
+                let ink = color.map_or(ctx.primary(), |color| (color, 1.0));
+                let picture = glyph(ctx, *icon, TypeToken::Icon, ink)?;
+                let limit = size.X - 2.0 * padding - side - gap;
+                let words = ctx.label(text, TypeToken::Body, ink, Some(limit / ctx.scale))?;
+                let (width, height) = words.size();
+                let x = ((size.X - side - gap - width) / 2.0).round();
+                place(picture.visual(), x, (size.Y - side) / 2.0)?;
+                place(words.visual(), x + side + gap, (size.Y - height) / 2.0)?;
+                let children = self.root.Children()?;
+                children.InsertAtTop(picture.visual())?;
+                children.InsertAtTop(words.visual())?;
+            }
             Payload::Level { icon, percent } => {
                 let gap = ctx.px(ctx.tokens.island.gap);
                 let side = ctx.px(ctx.tokens.icon.size);

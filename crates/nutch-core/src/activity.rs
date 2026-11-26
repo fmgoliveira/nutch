@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::config::{ActivityOverride, Config};
 use crate::media::Media;
-use crate::tokens;
+use crate::tokens::{self, Rgb};
 
 /// Preempted activities with less than this left are not resumed.
 const WORTH_RESUMING_MS: u64 = 300;
@@ -36,6 +36,12 @@ pub enum Payload {
     Level {
         icon: char,
         percent: u8,
+    },
+    /// An icon and a few words, centered, in `color` if it means something.
+    Status {
+        icon: char,
+        text: String,
+        color: Option<Rgb>,
     },
 }
 
