@@ -24,12 +24,21 @@ pub struct Sample {
     pub total: Option<u64>,
     /// Degrees Celsius.
     pub temperature: Option<u32>,
+    /// Shared system memory in use.
+    pub shared: u64,
+    /// All the adapter may share.
+    pub shared_total: u64,
+    /// Watts, where the vendor says.
+    pub power: Option<f32>,
+    /// Percent of full speed.
+    pub fan: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Gpu {
     pub sample: Sample,
     pub history: History,
+    pub temperature: History,
 }
 
 /// The adapter of an instance such as

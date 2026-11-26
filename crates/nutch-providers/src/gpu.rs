@@ -56,6 +56,9 @@ struct Adapter {
     luid: Luid,
     name: String,
     vendor: u32,
+    /// Dedicated memory, and the system memory it may share.
+    dedicated: u64,
+    shared: u64,
 }
 
 /// The hardware adapters, Intel first.
@@ -89,6 +92,8 @@ fn adapters() -> windows::core::Result<Vec<Adapter>> {
                 },
                 name: name.trim_end_matches('\0').to_owned(),
                 vendor: description.VendorId,
+                dedicated: description.DedicatedVideoMemory as u64,
+                shared: description.SharedSystemMemory as u64,
             });
         }
     }
@@ -101,6 +106,7 @@ struct Query {
     query: PDH_HQUERY,
     engines: PDH_HCOUNTER,
     memory: PDH_HCOUNTER,
+    shared: PDH_HCOUNTER,
 }
 
 impl Query {
@@ -119,12 +125,14 @@ impl Query {
         let counters = (
             add(w!("\\GPU Engine(*)\\Utilization Percentage")),
             add(w!("\\GPU Adapter Memory(*)\\Dedicated Usage")),
+            add(w!("\\GPU Adapter Memory(*)\\Shared Usage")),
         );
         match counters {
-            (Some(engines), Some(memory)) => Some(Query {
+            (Some(engines), Some(memory), Some(shared)) => Some(Query {
                 query,
                 engines,
                 memory,
+                shared,
             }),
             _ => {
                 // SAFETY: closes the query just opened.
@@ -181,6 +189,15 @@ fn read(counter: PDH_HCOUNTER) -> Vec<(String, f64)> {
     }
 }
 
+/// What only the vendor's library knows.
+#[derive(Default)]
+struct Vendored {
+    temperature: Option<u32>,
+    total: Option<u64>,
+    power: Option<f32>,
+    fan: Option<u32>,
+}
+
 #[cfg(feature = "nvml")]
 mod nvidia {
     use nvml_wrapper::Nvml;
@@ -197,9 +214,8 @@ mod nvidia {
                 .map(Vendor)
         }
 
-        /// Temperature and memory size of the `index`th NVIDIA adapter, or the
-        /// one called `name`.
-        pub fn read(&self, index: u32, name: &str) -> (Option<u32>, Option<u64>) {
+        /// The `index`th NVIDIA adapter, or the one called `name`.
+        pub fn read(&self, index: u32, name: &str) -> super::Vendored {
             let count = self.0.device_count().unwrap_or(0);
             let named = (0..count).find(|&i| {
                 self.0
@@ -208,12 +224,14 @@ mod nvidia {
                     .is_ok_and(|found| found == name)
             });
             let Ok(device) = self.0.device_by_index(named.unwrap_or(index)) else {
-                return (None, None);
+                return super::Vendored::default();
             };
-            (
-                device.temperature(TemperatureSensor::Gpu).ok(),
-                device.memory_info().ok().map(|memory| memory.total),
-            )
+            super::Vendored {
+                temperature: device.temperature(TemperatureSensor::Gpu).ok(),
+                total: device.memory_info().ok().map(|memory| memory.total),
+                power: device.power_usage().ok().map(|mw| mw as f32 / 1000.0),
+                fan: device.fan_speed(0).ok(),
+            }
         }
     }
 }
@@ -227,8 +245,8 @@ mod nvidia {
             None
         }
 
-        pub fn read(&self, _index: u32, _name: &str) -> (Option<u32>, Option<u64>) {
-            (None, None)
+        pub fn read(&self, _index: u32, _name: &str) -> super::Vendored {
+            super::Vendored::default()
         }
     }
 }
@@ -266,11 +284,17 @@ impl Open {
                 *used.entry(luid).or_default() += value.max(0.0) as u64;
             }
         }
+        let mut shared: HashMap<Luid, u64> = HashMap::new();
+        for (name, value) in read(self.query.shared) {
+            if let Some(luid) = luid_of(&name) {
+                *shared.entry(luid).or_default() += value.max(0.0) as u64;
+            }
+        }
         let mut nvidia_index = 0;
         self.adapters
             .iter()
             .map(|adapter| {
-                let mut vendor = (None, None);
+                let mut vendor = Vendored::default();
                 if rank(adapter.vendor) == 1 {
                     if let Some(nvml) = &self.nvidia {
                         vendor = nvml.read(nvidia_index, &adapter.name);
@@ -282,8 +306,14 @@ impl Open {
                     name: adapter.name.clone(),
                     percent: busy.get(&adapter.luid).copied().unwrap_or(0.0),
                     used: used.get(&adapter.luid).copied().unwrap_or(0),
-                    total: vendor.1,
-                    temperature: vendor.0,
+                    total: vendor
+                        .total
+                        .or_else(|| (adapter.dedicated > 0).then_some(adapter.dedicated)),
+                    temperature: vendor.temperature,
+                    shared: shared.get(&adapter.luid).copied().unwrap_or(0),
+                    shared_total: adapter.shared,
+                    power: vendor.power,
+                    fan: vendor.fan,
                 }
             })
             .collect()

@@ -1,0 +1,278 @@
+//! A stat tile grown to the whole view: its history drawn large over a grid of
+//! figures. It springs out of the tile that was clicked.
+
+use nutch_core::stats::{Level, spark_points};
+use nutch_core::text::TypeToken;
+use nutch_render::anim;
+use nutch_render::draw::{Panel, Sparkline, v2};
+use nutch_render::layer::Layer;
+use windows::UI::Composition::ContainerVisual;
+use windows::core::Result;
+
+use super::tile::{Line, Spark, color};
+use crate::ui::parts::{Bar, glyph};
+use crate::ui::{Ctx, container, place};
+
+/// `docs/DESIGN.md#components`: tile padding.
+const PADDING: f32 = 14.0;
+const HEADER: f32 = 24.0;
+const CHART: f32 = 96.0;
+const FIGURE: f32 = 48.0;
+const ROW: f32 = 30.0;
+const METER: f32 = 4.0;
+/// Between the figures of the grid.
+const BETWEEN: f32 = 8.0;
+const COLUMNS: usize = 3;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chart {
+    pub label: String,
+    pub spark: Spark,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Detail {
+    pub icon: char,
+    pub title: String,
+    /// Side by side.
+    pub charts: Vec<Chart>,
+    /// A label and its figure.
+    pub figures: Vec<(&'static str, String)>,
+    pub lines: Vec<Line>,
+}
+
+impl Detail {
+    /// The height of the grown tile, in device-independent pixels.
+    pub fn height(&self, ctx: &Ctx) -> f32 {
+        let gap = ctx.tokens.island.gap;
+        let mut height = 2.0 * PADDING + HEADER;
+        if !self.charts.is_empty() {
+            height += gap + CHART;
+        }
+        let rows = self.figures.len().div_ceil(COLUMNS) as f32;
+        if rows > 0.0 {
+            height += gap + rows * FIGURE + (rows - 1.0) * BETWEEN;
+        }
+        if !self.lines.is_empty() {
+            height += gap + self.lines.len() as f32 * ROW;
+        }
+        height
+    }
+}
+
+pub struct Grown {
+    pub root: ContainerVisual,
+    back: Panel,
+    content: Layer,
+    width: f32,
+    height: f32,
+    shown: Option<Detail>,
+}
+
+impl Grown {
+    /// Springs from the tile at `from`, as (left, top, width, height) inside
+    /// the area the grown tile takes, to `width` wide.
+    pub fn new(ctx: &Ctx, from: (f32, f32, f32, f32), width: f32, detail: &Detail) -> Result<Self> {
+        let t = &ctx.tokens;
+        let height = ctx.px(detail.height(ctx));
+        let root = container(ctx.compositor, width, height)?;
+        let radius = ctx.px(t.radius.island_max - t.island.padding);
+        let back = Panel::new(
+            ctx.compositor,
+            width,
+            ctx.px(t.size.expanded.max_height),
+            radius,
+            t.color.tile.color,
+            t.color.tile.hover_opacity,
+        )?;
+        let (left, top, wide, tall) = from;
+        let spring = t.motion.spring.morph;
+        back.geometry.SetSize(v2(wide, tall))?;
+        back.visual.SetOffset(anim::center_point(left, top))?;
+        anim::spring2(&back.geometry, "Size", v2(width, height), spring)?;
+        anim::spring(&back.visual, "Offset.X", 0.0, spring)?;
+        anim::spring(&back.visual, "Offset.Y", 0.0, spring)?;
+        root.Children()?.InsertAtTop(&back.visual)?;
+        let content = Layer::new(ctx.compositor, &root)?;
+        let mut grown = Self {
+            root,
+            back,
+            content,
+            width,
+            height,
+            shown: None,
+        };
+        grown.show(ctx, detail)?;
+        grown
+            .content
+            .show((width, height), (width / 2.0, height / 2.0), ctx.scale)?;
+        Ok(grown)
+    }
+
+    /// Redraws what changed.
+    pub fn show(&mut self, ctx: &Ctx, detail: &Detail) -> Result<()> {
+        if self.shown.as_ref() == Some(detail) {
+            return Ok(());
+        }
+        let height = ctx.px(detail.height(ctx));
+        if height != self.height {
+            self.height = height;
+            self.root.SetSize(v2(self.width, height))?;
+            let spring = ctx.tokens.motion.spring.morph;
+            anim::spring2(&self.back.geometry, "Size", v2(self.width, height), spring)?;
+        }
+        self.draw(ctx, detail)?;
+        self.shown = Some(detail.clone());
+        Ok(())
+    }
+
+    fn draw(&self, ctx: &Ctx, detail: &Detail) -> Result<()> {
+        let t = &ctx.tokens;
+        let children = self.content.content().Children()?;
+        children.RemoveAll()?;
+        let padding = ctx.px(PADDING);
+        let (gap, between) = (ctx.px(t.island.gap), ctx.px(BETWEEN));
+        let tight = ctx.px(t.space[0]);
+        let inner = self.width - 2.0 * padding;
+        let header = ctx.px(HEADER);
+
+        let icon = glyph(ctx, detail.icon, TypeToken::Icon, ctx.secondary())?;
+        let side = icon.size().0;
+        place(icon.visual(), padding, padding + (header - side) / 2.0)?;
+        let title = ctx.label(
+            &detail.title,
+            TypeToken::Title,
+            ctx.primary(),
+            Some((inner - side - between) / ctx.scale),
+        )?;
+        place(
+            title.visual(),
+            padding + side + between,
+            padding + (header - title.size().1) / 2.0,
+        )?;
+        children.InsertAtTop(icon.visual())?;
+        children.InsertAtTop(title.visual())?;
+        let mut y = padding + header;
+
+        if !detail.charts.is_empty() {
+            y += gap;
+            let count = detail.charts.len() as f32;
+            let width = ((inner - (count - 1.0) * gap) / count).floor();
+            let height = ctx.px(CHART);
+            for (index, chart) in detail.charts.iter().enumerate() {
+                let x = padding + index as f32 * (width + gap);
+                let name = ctx.label(&chart.label, TypeToken::Caption, ctx.secondary(), None)?;
+                place(name.visual(), x, y)?;
+                children.InsertAtTop(name.visual())?;
+                let below = name.size().1 + tight;
+                let size = (width, height - below);
+                // Faint lines at the top, middle and bottom of the scale.
+                for share in [0.0, 0.5, 1.0] {
+                    let rule = Panel::new(
+                        ctx.compositor,
+                        width,
+                        ctx.px(1.0),
+                        0.0,
+                        t.color.track.color,
+                        t.color.track.opacity / 2.0,
+                    )?;
+                    place(&rule.visual, x, y + below + share * (size.1 - ctx.px(1.0)))?;
+                    children.InsertAtTop(&rule.visual)?;
+                }
+                let line = Sparkline::new(
+                    ctx.compositor,
+                    size,
+                    t.stroke.sparkline * ctx.scale,
+                    ctx.px(3.0),
+                    t.color.ink.primary,
+                )?;
+                let spark = &chart.spark;
+                let points = spark_points(&spark.history, spark.length, spark.top, size.0, size.1);
+                line.set(&points, ctx.px(3.0))?;
+                place(&line.visual, x - line.inset(), y + below - line.inset())?;
+                children.InsertAtTop(&line.visual)?;
+            }
+            y += height;
+        }
+
+        if !detail.figures.is_empty() {
+            y += gap;
+            let columns = COLUMNS as f32;
+            let width = ((inner - (columns - 1.0) * between) / columns).floor();
+            let height = ctx.px(FIGURE);
+            let radius = ctx.px(t.radius.control);
+            for (index, (label, figure)) in detail.figures.iter().enumerate() {
+                let x = padding + (index % COLUMNS) as f32 * (width + between);
+                let top = y + (index / COLUMNS) as f32 * (height + between);
+                let tile = Panel::new(
+                    ctx.compositor,
+                    width,
+                    height,
+                    radius,
+                    t.color.tile.color,
+                    t.color.tile.opacity,
+                )?;
+                place(&tile.visual, x, top)?;
+                let limit = Some((width - 2.0 * between) / ctx.scale);
+                let name = ctx.label(label, TypeToken::Caption, ctx.secondary(), limit)?;
+                let value = ctx.label(figure, TypeToken::Title, ctx.primary(), limit)?;
+                let block = name.size().1 + value.size().1;
+                let start = top + (height - block) / 2.0;
+                place(name.visual(), x + between, start)?;
+                place(value.visual(), x + between, start + name.size().1)?;
+                children.InsertAtTop(&tile.visual)?;
+                children.InsertAtTop(name.visual())?;
+                children.InsertAtTop(value.visual())?;
+            }
+            let rows = detail.figures.len().div_ceil(COLUMNS) as f32;
+            y += rows * height + (rows - 1.0) * between;
+        }
+
+        if !detail.lines.is_empty() {
+            y += gap;
+            for (index, line) in detail.lines.iter().enumerate() {
+                let top = y + index as f32 * ctx.px(ROW);
+                let value = ctx.label(
+                    &line.value,
+                    TypeToken::Body,
+                    color(ctx, line.level, ctx.primary()),
+                    None,
+                )?;
+                let room = (inner - value.size().0 - between).max(0.0);
+                let label = ctx.label(
+                    &line.label,
+                    TypeToken::Body,
+                    ctx.secondary(),
+                    Some(room / ctx.scale),
+                )?;
+                place(label.visual(), padding, top)?;
+                place(value.visual(), self.width - padding - value.size().0, top)?;
+                children.InsertAtTop(label.visual())?;
+                children.InsertAtTop(value.visual())?;
+                if let Some(fraction) = line.meter {
+                    let bar = Bar::new(ctx, inner, ctx.px(METER))?;
+                    bar.set(fraction)?;
+                    if line.level != Level::Normal {
+                        let (rgb, opacity) = color(ctx, line.level, ctx.primary());
+                        bar.fill.set_color(rgb, opacity)?;
+                    }
+                    place(&bar.root, padding, top + value.size().1 + tight / 2.0)?;
+                    children.InsertAtTop(&bar.root)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Fades away; the owner removes it before drawing another.
+    pub fn leave(&mut self, ctx: &Ctx) -> Result<()> {
+        anim::ease(
+            &self.root,
+            "Opacity",
+            None,
+            0.0,
+            0,
+            ctx.tokens.motion.content.out_ms,
+        )
+    }
+}
