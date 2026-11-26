@@ -44,9 +44,9 @@ type:
     caption:    { size: 11.5, weight: 500 } # secondary lines
 
 icon:
-  size: 16
-  size_toggle: 20
-  size_media_controls: 18
+  size: 14
+  size_toggle: 18
+  size_media_controls: 16
   ink_rest: ink.secondary
   ink_active: ink.primary
 
