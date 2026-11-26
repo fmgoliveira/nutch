@@ -503,6 +503,10 @@ impl App {
             }
             Msg::Media(media) => self.on_media(media),
             Msg::Battery(battery) => self.on_battery(battery),
+            Msg::Network(network) => {
+                self.store.network = Some(network);
+                self.refresh();
+            }
             Msg::Audio(audio, switched) => self.on_audio(audio, switched),
             Msg::Brightness(percent, changed) => {
                 self.store.brightness = Some(percent);
