@@ -8,6 +8,9 @@ min/avg/max and writes every sample to perf/<mode>-<timestamp>.csv.
 
 CPU is "\Process(nutch)\% Processor Time" divided by the logical core count.
 
+The machine is kept awake while measuring. If it sleeps anyway (lid, power
+button), the run fails instead of reporting numbers from a suspended process.
+
 -Animate morphs the island the whole time through the debug named pipe, which
 only debug builds have, so it defaults to target\debug\nutch.exe.
 
@@ -45,6 +48,10 @@ $out = Join-Path $root 'perf'
 New-Item -ItemType Directory -Force $out | Out-Null
 $csv = Join-Path $out ("{0}-{1:yyyyMMdd-HHmmss}.csv" -f $Name, (Get-Date))
 
+# ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED, until cleared below.
+$power = Add-Type -Namespace Perf -Name Power -PassThru -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'
+[void]$power::SetThreadExecutionState([uint32]'0x80000003')
+
 $process = Start-Process $Exe -ArgumentList '--config', "`"$Config`"" -PassThru
 $pipe = $null
 $morpher = $null
@@ -76,10 +83,16 @@ try {
     Write-Host "Sampling $count times, once a second, on $cores logical cores..."
     $samples = [System.Collections.Generic.List[object]]::new()
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $previous = Get-Date
     for ($i = 1; $i -le $count; $i++) {
         # Sleeping to the next whole second keeps the cadence from drifting.
         $wait = $i * 1000 - $clock.ElapsedMilliseconds
         if ($wait -gt 0) { Start-Sleep -Milliseconds $wait }
+        $now = Get-Date
+        if (($now - $previous).TotalSeconds -gt 5) {
+            throw "No sample for $([int]($now - $previous).TotalSeconds) s: the machine slept. Run again."
+        }
+        $previous = $now
         $process.Refresh()
         if ($process.HasExited) { throw "nutch exited with code $($process.ExitCode)" }
         $cpu = $counter.NextValue() / $cores
@@ -101,6 +114,7 @@ finally {
     if ($morpher) { Remove-Job $morpher -Force }
     if ($pipe) { $pipe.Dispose() }
     if (-not $process.HasExited) { Stop-Process -Id $process.Id }
+    [void]$power::SetThreadExecutionState([uint32]'0x80000000')
 }
 
 # Invariant culture, so the CSV has decimal points on every locale.
