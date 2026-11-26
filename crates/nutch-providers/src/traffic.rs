@@ -1,0 +1,95 @@
+//! Network speeds from `GetIfTable2` byte counters over every interface that is
+//! up and not the loopback. Read only while the System view is on screen.
+
+use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
+
+use nutch_core::msg::Msg;
+use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
+use nutch_core::traffic::{Counters, speeds};
+use windows::Win32::NetworkManagement::IpHelper::{
+    FreeMibTable, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, MIB_IF_TABLE2,
+};
+use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+
+use crate::poll::{Poller, Source};
+
+/// `InterfaceAndOperStatusFlags.FilterInterface`.
+const FILTER_INTERFACE: u8 = 0b10;
+
+#[derive(Default)]
+pub struct TrafficProvider(Poller);
+
+impl Provider for TrafficProvider {
+    fn id(&self) -> &'static str {
+        "traffic"
+    }
+
+    fn start(&mut self, tx: Sender<Msg>, cfg: &ProviderConfig) -> Result<()> {
+        let interval = Duration::from_millis(cfg.widgets.traffic.interval.as_millis().max(500));
+        self.0.start("traffic", move || {
+            Ok(Sampler {
+                tx,
+                interval,
+                before: None,
+            })
+        })
+    }
+
+    fn set_demand(&mut self, demand: Demand) {
+        self.0.demand(demand);
+    }
+
+    fn stop(&mut self) {
+        self.0.stop();
+    }
+}
+
+fn counters() -> Option<Counters> {
+    let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+    // SAFETY: the table is allocated by the call and freed below.
+    unsafe {
+        if GetIfTable2(&mut table).is_err() || table.is_null() {
+            return None;
+        }
+        let rows =
+            std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
+        let counters = rows
+            .iter()
+            .filter(|row| {
+                // Filter layers repeat the counters of the adapter under them.
+                row.OperStatus == IfOperStatusUp
+                    && row.Type != IF_TYPE_SOFTWARE_LOOPBACK
+                    && row.InterfaceAndOperStatusFlags._bitfield & FILTER_INTERFACE == 0
+            })
+            .map(|row| (row.InterfaceLuid.Value, (row.InOctets, row.OutOctets)))
+            .collect();
+        FreeMibTable(table.cast());
+        Some(counters)
+    }
+}
+
+struct Sampler {
+    tx: Sender<Msg>,
+    interval: Duration,
+    before: Option<(Instant, Counters)>,
+}
+
+impl Source for Sampler {
+    fn sample(&mut self) -> Option<Duration> {
+        let now = Instant::now();
+        let Some(reading) = counters() else {
+            return Some(self.interval);
+        };
+        if let Some((at, before)) = &self.before {
+            let (down, up) = speeds(before, &reading, now - *at);
+            self.tx.send(Msg::Traffic(down, up)).ok()?;
+        }
+        self.before = Some((now, reading));
+        Some(self.interval)
+    }
+
+    fn rest(&mut self) {
+        self.before = None;
+    }
+}

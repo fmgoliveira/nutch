@@ -6,7 +6,9 @@ use nutch_core::config::{Config, View};
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Host, Provider, ProviderConfig};
 use nutch_core::tokens;
-use nutch_providers::{audio, bluetooth, brightness, glazewm, gpu, media, network, power, stats};
+use nutch_providers::{
+    audio, bluetooth, brightness, disk, glazewm, gpu, media, network, power, stats, traffic,
+};
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
 const ART_EXPANDED: f32 = 84.0;
@@ -90,6 +92,12 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
     if has_view(config, View::System) {
         let provider = gpu::GpuProvider::default();
         start_idle(host, Box::new(provider), tx, config);
+        let provider = traffic::TrafficProvider::default();
+        start_idle(host, Box::new(provider), tx, config);
+        if !config.widgets.stats.disk_volumes.is_empty() {
+            let provider = disk::DiskProvider::default();
+            start_idle(host, Box::new(provider), tx, config);
+        }
     }
     let activities = &config.activities;
     if activities.audio_volume.enabled.unwrap_or(true)
