@@ -24,6 +24,27 @@ impl Rgb {
         (r, g, b)
     }
 
+    /// How light it looks, 0 to 1 (Rec. 709 weights on the sRGB values).
+    pub fn lightness(self) -> f32 {
+        let (r, g, b) = self.channels();
+        (0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b)) / 255.0
+    }
+
+    /// The color, mixed towards `light` as far as it takes to be `least`
+    /// light: an accent used for text must stand out from the dark glass.
+    pub fn lifted(self, light: Rgb, least: f32) -> Rgb {
+        let (have, most) = (self.lightness(), light.lightness());
+        if have >= least || most <= have {
+            return self;
+        }
+        let share = ((least - have) / (most - have)).min(1.0);
+        let mix = |from: u8, to: u8| {
+            (f32::from(from) + (f32::from(to) - f32::from(from)) * share).round() as u8
+        };
+        let ((r, g, b), (lr, lg, lb)) = (self.channels(), light.channels());
+        Rgb(u32::from_be_bytes([0, mix(r, lr), mix(g, lg), mix(b, lb)]))
+    }
+
     /// Parses `#RRGGBB`.
     pub fn parse(text: &str) -> Option<Self> {
         let hex = text.strip_prefix('#')?;
@@ -366,6 +387,14 @@ pub fn set(tokens: Tokens) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lifts_a_dull_accent_for_text() {
+        let ink = Rgb(0xF4F6FA);
+        let lifted = Rgb(0x5A6B80).lifted(ink, 0.75);
+        assert!((lifted.lightness() - 0.75).abs() < 0.01, "{lifted:?}");
+        assert_eq!(Rgb(0xFFE080).lifted(ink, 0.75), Rgb(0xFFE080));
+    }
 
     fn overrides(yaml: &str) -> Overrides {
         serde_yaml_ng::from_str(yaml).unwrap()

@@ -247,7 +247,7 @@ impl Calendar {
         let date = self.selected.unwrap_or(frame.today);
         let inside = layout.padding + ctx.px(ctx.tokens.space[1]);
         let limit = Some((layout.panel - 2.0 * ctx.px(ctx.tokens.space[1])) / ctx.scale);
-        let accent = (ctx.accent, 1.0);
+        let accent = ctx.accent_ink();
         let weekday = date.format("%A").to_string();
         let number = date.day().to_string();
         let name = if self.large {
@@ -466,7 +466,7 @@ impl DateCard {
         let weekday = ctx.label(
             &today.format("%A").to_string(),
             TypeToken::Body,
-            (ctx.accent, 1.0),
+            ctx.accent_ink(),
             limit,
         )?;
         let month = ctx.label(
