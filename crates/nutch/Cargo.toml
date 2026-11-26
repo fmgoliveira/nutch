@@ -9,6 +9,7 @@ build = "build.rs"
 log.workspace = true
 chrono.workspace = true
 nutch-core.workspace = true
+nutch-providers.workspace = true
 nutch-render.workspace = true
 windows-numerics.workspace = true
 windows = { workspace = true, features = [
