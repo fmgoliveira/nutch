@@ -74,7 +74,7 @@ View order, visibility and contents are config (`views:`).
 | Slider | Track 6 px `track`, fill `ink.primary`, thumb 14 px appears on hover. Wheel over slider adjusts by 2. |
 | Toggle tile | 20 px icon centered. On: background accent at `accent_tile_opacity`, icon `ink.primary`. Off: `tile`, icon `ink.secondary`. |
 | Media chip (compact) | Art 24 px r7, title (max 20 chars, marquee when longer), 4 equalizer bars 3 px wide animating only while playing (Composition keyframes, not timers). |
-| Activity layouts | Lock key: a closed or open lock with CAPS, NUM or INS, bright when on and dim when off. Media also shows on play and pause. HUD: icon + bar + value. Media: art + title + eq. Notification: app icon 34 px r10 + title + one-line body. BT: device icon + name + battery ring. |
+| Activity layouts | Lock key: a closed or open lock with CAPS, NUM or INS followed by ON or OFF, bright when on and dim when off. Media also shows on play and pause. HUD: icon + bar + value. Media: art + title + eq. Notification: app icon 34 px r10 + title + one-line body. BT: device icon + name + battery ring. |
 | Carousel indicator | Dots `indicator.dot`, gap `indicator.gap`, active `dot_active_width`; width animates with `spring.page`; old dot shrinks while new one grows. Only in Expanded. |
 
 ## Motion map
