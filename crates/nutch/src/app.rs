@@ -37,6 +37,7 @@ struct IslandWindow {
     _window: Window,
     hit: HitWindow,
     canvas_width: f32,
+    scale: f32,
     #[cfg(any(debug_assertions, feature = "demo"))]
     demo: Option<(crate::demo::Demo, u32)>,
 }
@@ -91,6 +92,7 @@ impl IslandWindow {
             _window: window,
             hit,
             canvas_width: rect.width as f32,
+            scale,
             #[cfg(any(debug_assertions, feature = "demo"))]
             demo,
         };
@@ -105,7 +107,7 @@ impl IslandWindow {
     fn update_hit_shape(&self) -> Result<()> {
         let (layout, variant) = self.island.target_layout();
         self.hit
-            .set_shape(hit_shape(layout, variant, self.canvas_width))
+            .set_shape(hit_shape(layout, variant, self.canvas_width, self.scale))
     }
 }
 

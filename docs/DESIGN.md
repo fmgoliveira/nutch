@@ -22,7 +22,7 @@ Values live in `docs/design/tokens.yaml`. This file describes how to use them. T
 | Stashed | Slides up by its height + offset + shadow | — | — |
 | Hidden | Opacity 0, no hit region | — | — |
 
-Floating shape: all four corners rounded, `offset_top_floating` from the top edge. Notch shape (setting): top corners square, offset 0.
+Floating shape: all four corners rounded, `offset_top_floating` from the top edge. Notch shape (setting): offset 0, and the top corners curve outward into the screen edge with radius `radius.notch_flare`, like a hardware notch.
 
 ## Compact layout
 

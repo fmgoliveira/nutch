@@ -1,6 +1,7 @@
 //! The mouse-catching shape of the island and the pointer events it produces.
 
 use crate::shape::{Layout, Variant};
+use crate::tokens::radius;
 
 /// The island's target shape in window pixels. `right` and `bottom` are
 /// exclusive: they are the first column and row outside the island.
@@ -12,11 +13,13 @@ pub struct HitShape {
     pub bottom: i32,
     /// Corner radius of the bottom corners.
     pub radius: i32,
-    /// False for the notch, whose top corners are square.
+    /// False for the notch.
     pub round_top: bool,
+    /// Radius of the notch's outward top corners; 0 for the pill.
+    pub flare: i32,
 }
 
-pub fn hit_shape(layout: Layout, variant: Variant, canvas_width: f32) -> HitShape {
+pub fn hit_shape(layout: Layout, variant: Variant, canvas_width: f32, scale: f32) -> HitShape {
     let left = ((canvas_width - layout.width) / 2.0).round() as i32;
     let top = layout.top.round() as i32;
     HitShape {
@@ -27,6 +30,10 @@ pub fn hit_shape(layout: Layout, variant: Variant, canvas_width: f32) -> HitShap
         bottom: top + layout.height.round() as i32,
         radius: layout.radius.round() as i32,
         round_top: variant == Variant::Pill,
+        flare: match variant {
+            Variant::Pill => 0,
+            Variant::Notch => (radius::NOTCH_FLARE * scale).round() as i32,
+        },
     }
 }
 
@@ -81,7 +88,7 @@ mod tests {
     #[test]
     fn pill_shape_matches_the_drawn_island() {
         let l = layout(Target::COMPACT, Variant::Pill, 704.0, 1.0);
-        let shape = hit_shape(l, Variant::Pill, 704.0);
+        let shape = hit_shape(l, Variant::Pill, 704.0, 1.0);
         assert_eq!(
             shape,
             HitShape {
@@ -90,7 +97,8 @@ mod tests {
                 right: 532,
                 bottom: 41,
                 radius: 18,
-                round_top: true
+                round_top: true,
+                flare: 0
             }
         );
     }
@@ -98,9 +106,10 @@ mod tests {
     #[test]
     fn notch_shape_starts_at_the_screen_edge() {
         let l = layout(Target::COMPACT, Variant::Notch, 704.0, 1.0);
-        let shape = hit_shape(l, Variant::Notch, 704.0);
+        let shape = hit_shape(l, Variant::Notch, 704.0, 1.0);
         assert_eq!((shape.top, shape.bottom), (0, 36));
         assert!(!shape.round_top);
+        assert_eq!(shape.flare, 10);
     }
 
     #[test]

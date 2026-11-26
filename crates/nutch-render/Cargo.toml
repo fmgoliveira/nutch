@@ -8,6 +8,7 @@ publish.workspace = true
 nutch-core.workspace = true
 windows = { workspace = true, features = [
     "Foundation",
+    "Graphics",
     "Graphics_DirectX",
     "Graphics_Effects",
     "UI_Composition",
