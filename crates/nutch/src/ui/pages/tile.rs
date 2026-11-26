@@ -33,6 +33,8 @@ pub struct Spark {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub label: String,
+    /// Said quietly after the label.
+    pub note: String,
     pub value: String,
     pub level: Level,
     /// A meter under the line.
@@ -202,7 +204,8 @@ impl Tile {
         )
     }
 
-    /// Labeled lines spread from `top` to at most `bottom`.
+    /// Rows from `top` to `bottom`: a label with its note, the value on the
+    /// right and a meter under both.
     fn lines(&mut self, ctx: &Ctx, lines: &[Line], top: f32, bottom: f32) -> Result<()> {
         self.body.Children()?.RemoveAll()?;
         if lines.is_empty() {
@@ -212,40 +215,50 @@ impl Tile {
         let padding = ctx.px(PADDING);
         let inner = width - 2.0 * padding;
         let tight = ctx.px(ctx.tokens.space[0]);
+        let meter = ctx.px(METER);
         let row = ((bottom - top) / lines.len() as f32).floor();
         for (index, line) in lines.iter().enumerate() {
-            let y = top + index as f32 * row;
             let value = ctx.label(
                 &line.value,
-                TypeToken::Caption,
+                TypeToken::Compact,
                 color(ctx, line.level, ctx.primary()),
                 None,
             )?;
-            let room = (inner - value.size().0 - tight).max(0.0);
-            let label = ctx.label(
-                &line.label,
-                TypeToken::Caption,
-                ctx.secondary(),
-                Some(room / ctx.scale),
-            )?;
+            let label = ctx.label(&line.label, TypeToken::Caption, ctx.primary(), None)?;
+            let text = value.size().1;
+            let block = text + tight + meter;
+            let y = top + index as f32 * row + ((row - block) / 2.0).max(0.0).floor();
             // Too many lines for the tile: stop at the last that fits.
-            if y + value.size().1 > bottom + tight {
+            if y + block > bottom + tight {
                 break;
             }
-            place(label.visual(), padding, y)?;
+            let baseline = y + text - label.size().1;
+            place(label.visual(), padding, baseline)?;
             place(value.visual(), width - padding - value.size().0, y)?;
             let children = self.body.Children()?;
             children.InsertAtTop(label.visual())?;
             children.InsertAtTop(value.visual())?;
+            let after = padding + label.size().0 + tight;
+            let room = width - padding - value.size().0 - tight - after;
+            if !line.note.is_empty() && room > 0.0 {
+                let note = ctx.label(
+                    &line.note,
+                    TypeToken::Caption,
+                    ctx.secondary(),
+                    Some(room / ctx.scale),
+                )?;
+                place(note.visual(), after, baseline)?;
+                children.InsertAtTop(note.visual())?;
+            }
             if let Some(fraction) = line.meter {
-                let bar = Bar::new(ctx, inner, ctx.px(METER))?;
+                let bar = Bar::new(ctx, inner, meter)?;
                 bar.set(fraction)?;
                 if line.level != Level::Normal {
                     let (rgb, opacity) = color(ctx, line.level, ctx.primary());
                     bar.fill.set_color(rgb, opacity)?;
                 }
-                place(&bar.root, padding, y + value.size().1 + tight / 2.0)?;
-                self.body.Children()?.InsertAtTop(&bar.root)?;
+                place(&bar.root, padding, y + text + tight)?;
+                children.InsertAtTop(&bar.root)?;
             }
         }
         self.body.SetSize(v2(width, self.size.1))

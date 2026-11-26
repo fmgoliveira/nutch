@@ -1,5 +1,6 @@
 //! A stat tile grown to the whole view: its history drawn large over a grid of
-//! figures. It springs out of the tile that was clicked.
+//! figures, or a card per limit. It springs out of the tile that was clicked
+//! and always fills the view.
 
 use nutch_core::stats::{Level, spark_points};
 use nutch_core::text::TypeToken;
@@ -9,7 +10,7 @@ use nutch_render::layer::Layer;
 use windows::UI::Composition::ContainerVisual;
 use windows::core::Result;
 
-use super::tile::{Line, Spark, color};
+use super::tile::{Spark, color};
 use crate::ui::parts::{Bar, glyph};
 use crate::ui::{Ctx, container, place};
 
@@ -18,8 +19,8 @@ const PADDING: f32 = 14.0;
 const HEADER: f32 = 24.0;
 const CHART: f32 = 96.0;
 const FIGURE: f32 = 48.0;
-const ROW: f32 = 30.0;
-const METER: f32 = 4.0;
+const METER: f32 = 6.0;
+const COLUMNS_OF_GAUGES: usize = 4;
 /// Between the figures of the grid.
 const BETWEEN: f32 = 8.0;
 const COLUMNS: usize = 3;
@@ -30,6 +31,17 @@ pub struct Chart {
     pub spark: Spark,
 }
 
+/// How much of something is used.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gauge {
+    pub label: String,
+    /// The large figure.
+    pub figure: String,
+    pub caption: String,
+    pub level: Level,
+    pub fraction: f32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Detail {
     pub icon: char,
@@ -38,13 +50,16 @@ pub struct Detail {
     pub charts: Vec<Chart>,
     /// A label and its figure.
     pub figures: Vec<(&'static str, String)>,
-    pub lines: Vec<Line>,
+    pub gauges: Vec<Gauge>,
 }
 
 impl Detail {
-    /// The height of the grown tile, in device-independent pixels.
+    /// The height of the grown tile, in device-independent pixels: at least
+    /// that of the shortest view, so that it never leaves part of it empty.
     pub fn height(&self, ctx: &Ctx) -> f32 {
-        let gap = ctx.tokens.island.gap;
+        let t = &ctx.tokens;
+        let gap = t.island.gap;
+        let fill = t.size.expanded.min_height - t.island.padding - 2.0 * gap - t.indicator.dot;
         let mut height = 2.0 * PADDING + HEADER;
         if !self.charts.is_empty() {
             height += gap + CHART;
@@ -53,10 +68,11 @@ impl Detail {
         if rows > 0.0 {
             height += gap + rows * FIGURE + (rows - 1.0) * BETWEEN;
         }
-        if !self.lines.is_empty() {
-            height += gap + self.lines.len() as f32 * ROW;
+        // The cards share what is left, so a second row of them needs room.
+        if self.gauges.len() > COLUMNS_OF_GAUGES {
+            return fill + CHART + gap;
         }
-        height
+        height.max(fill)
     }
 }
 
@@ -228,38 +244,67 @@ impl Grown {
             y += rows * height + (rows - 1.0) * between;
         }
 
-        if !detail.lines.is_empty() {
+        if !detail.gauges.is_empty() {
             y += gap;
-            for (index, line) in detail.lines.iter().enumerate() {
-                let top = y + index as f32 * ctx.px(ROW);
-                let value = ctx.label(
-                    &line.value,
-                    TypeToken::Body,
-                    color(ctx, line.level, ctx.primary()),
-                    None,
-                )?;
-                let room = (inner - value.size().0 - between).max(0.0);
-                let label = ctx.label(
-                    &line.label,
-                    TypeToken::Body,
-                    ctx.secondary(),
-                    Some(room / ctx.scale),
-                )?;
-                place(label.visual(), padding, top)?;
-                place(value.visual(), self.width - padding - value.size().0, top)?;
-                children.InsertAtTop(label.visual())?;
-                children.InsertAtTop(value.visual())?;
-                if let Some(fraction) = line.meter {
-                    let bar = Bar::new(ctx, inner, ctx.px(METER))?;
-                    bar.set(fraction)?;
-                    if line.level != Level::Normal {
-                        let (rgb, opacity) = color(ctx, line.level, ctx.primary());
-                        bar.fill.set_color(rgb, opacity)?;
-                    }
-                    place(&bar.root, padding, top + value.size().1 + tight / 2.0)?;
-                    children.InsertAtTop(&bar.root)?;
-                }
+            self.gauges(ctx, &detail.gauges, y)?;
+        }
+        Ok(())
+    }
+
+    /// Cards side by side from `top` to the bottom of the tile.
+    fn gauges(&self, ctx: &Ctx, gauges: &[Gauge], top: f32) -> Result<()> {
+        let t = &ctx.tokens;
+        let children = self.content.content().Children()?;
+        let padding = ctx.px(PADDING);
+        let between = ctx.px(BETWEEN);
+        let tight = ctx.px(t.space[0]);
+        let columns = gauges.len().min(COLUMNS_OF_GAUGES);
+        let rows = gauges.len().div_ceil(COLUMNS_OF_GAUGES);
+        let inner = self.width - 2.0 * padding;
+        let width = ((inner - (columns - 1) as f32 * between) / columns as f32).floor();
+        let height =
+            ((self.height - padding - top - (rows - 1) as f32 * between) / rows as f32).floor();
+        let radius = ctx.px(t.radius.control);
+        for (index, gauge) in gauges.iter().enumerate() {
+            let x = padding + (index % COLUMNS_OF_GAUGES) as f32 * (width + between);
+            let y = top + (index / COLUMNS_OF_GAUGES) as f32 * (height + between);
+            let card = Panel::new(
+                ctx.compositor,
+                width,
+                height,
+                radius,
+                t.color.tile.color,
+                t.color.tile.opacity,
+            )?;
+            place(&card.visual, x, y)?;
+            children.InsertAtTop(&card.visual)?;
+            let room = width - 2.0 * padding;
+            let limit = Some(room / ctx.scale);
+            let label = ctx.label(&gauge.label, TypeToken::Body, ctx.secondary(), limit)?;
+            let ink = color(ctx, gauge.level, ctx.primary());
+            let figure = ctx.label(&gauge.figure, TypeToken::DisplayLg, ink, None)?;
+            let caption = ctx.label(&gauge.caption, TypeToken::Caption, ctx.secondary(), limit)?;
+            // The label on top, the caption at the bottom, the figure and its
+            // meter in the middle of what is between.
+            let inside = x + padding;
+            let upper = y + padding.min(between * 1.5);
+            let lower = y + height - padding.min(between * 1.5) - caption.size().1;
+            place(label.visual(), inside, upper)?;
+            place(caption.visual(), inside, lower)?;
+            let meter = ctx.px(METER);
+            let block = figure.size().1 + tight + meter;
+            let middle = ((upper + label.size().1 + lower - block) / 2.0).round();
+            place(figure.visual(), inside, middle)?;
+            let bar = Bar::new(ctx, room, meter)?;
+            bar.set(gauge.fraction)?;
+            if gauge.level != Level::Normal {
+                bar.fill.set_color(ink.0, ink.1)?;
             }
+            place(&bar.root, inside, middle + figure.size().1 + tight)?;
+            for visual in [label.visual(), figure.visual(), caption.visual()] {
+                children.InsertAtTop(visual)?;
+            }
+            children.InsertAtTop(&bar.root)?;
         }
         Ok(())
     }
