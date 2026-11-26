@@ -9,6 +9,10 @@
 - `appearance.tokens` takes dotted keys of `docs/design/tokens.yaml`; an unknown key is an error.
 - Durations accept `250ms`, `2.5s`, `10m`, `4h`.
 
+## Monitor profiles
+
+Each monitor takes the profile named for its device (`\.\DISPLAY2`), else `primary` if it is the primary monitor, else `*`. Names that no widget or view answers to are ignored. Saving the file re-lays every island.
+
 ## App rules
 
 While a listed executable is in front: `hide` hides the island on that monitor; `normal` keeps it even when the app is fullscreen; `strip` behaves like `normal` until the strip look exists (T42).
