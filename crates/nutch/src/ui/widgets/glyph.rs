@@ -139,6 +139,10 @@ impl Item for Glyph {
         Ok(width)
     }
 
+    fn holds_open(&self) -> bool {
+        matches!(self.kind, Kind::Wifi | Kind::Bluetooth)
+    }
+
     fn click(&mut self, _ctx: &Ctx, button: Button, _x: f32) -> Option<Action> {
         match (self.kind, button) {
             (Kind::Wifi, Button::Middle) => Some(Action::Open("ms-settings:network".into())),
