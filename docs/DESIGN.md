@@ -62,6 +62,8 @@ One view visible at a time, horizontal pages, mouse wheel to move, **no tabs**. 
 
 The media tile adds shuffle and repeat where the player has them (accent while on), and a click on the progress bar seeks.
 
+The calendar tile shows the month with today on the accent. Its arrows change the month, and it returns to the current one once the island has closed; the wheel over it still changes view. The week starts on the day the system locale says. A paused player still counts as media, so that it can be resumed.
+
 View order, visibility and contents are config (`views:`).
 
 ## Components
