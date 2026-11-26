@@ -17,8 +17,7 @@ Compact widget names: `workspaces`, `media`, `active_window`, `clock`, `wifi`, `
 
 ## Weather
 
-The Home view's right tile. With `widgets.weather.location: auto` Windows is asked for a coarse position, at most once per refresh and never more than every 10 minutes (D15); `{ lat, lon, name }` asks for none. Without a position the last known one is used, and with none the tile offers to open settings. The position, its name (D25) and the last forecast are cached in `%LOCALAPPDATA%
-utch\cache`. The forecast is fetched every `interval` (at least 1 minute) while the session is on, and 60 s after a failure.
+The Home view's right tile. With `widgets.weather.location: auto` Windows is asked for a coarse position, at most once per refresh and never more than every 10 minutes (D15); `{ lat, lon, name }` asks for none. Without a position the last known one is used, and with none the tile offers to open settings. The position, its name (D25) and the last forecast are cached in `%LOCALAPPDATA%\nutch\cache`. The forecast is fetched every `interval` (at least 1 minute) while the session is on, and 60 s after a failure.
 
 ## App rules
 
