@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
+use nutch_core::stats::Traffic;
 use nutch_core::traffic::{Counters, speeds};
 use windows::Win32::NetworkManagement::IpHelper::{
     FreeMibTable, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, MIB_IF_TABLE2,
@@ -83,7 +84,18 @@ impl Source for Sampler {
         };
         if let Some((at, before)) = &self.before {
             let (down, up) = speeds(before, &reading, now - *at);
-            self.tx.send(Msg::Traffic(down, up)).ok()?;
+            let (received, sent) = reading
+                .values()
+                .fold((0u64, 0u64), |(r, s), &(received, sent)| {
+                    (r.saturating_add(received), s.saturating_add(sent))
+                });
+            let traffic = Traffic {
+                down,
+                up,
+                received,
+                sent,
+            };
+            self.tx.send(Msg::Traffic(traffic)).ok()?;
         }
         self.before = Some((now, reading));
         Some(self.interval)

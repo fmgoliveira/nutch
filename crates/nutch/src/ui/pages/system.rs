@@ -1,15 +1,21 @@
 //! The System view: a row of four stat tiles, and a second row for the ones
-//! that exist.
+//! that exist. A click grows a tile into its details; another click puts it
+//! back.
 
 use chrono::Utc;
+use nutch_core::action::Action;
 use nutch_core::claude::until;
 use nutch_core::config::{Render, View};
-use nutch_core::stats::{Level, gigabytes, level};
+use nutch_core::hit::Button;
+use nutch_core::network::Link;
+use nutch_core::stats::{History, Level, bytes, gigabytes, level};
 use nutch_core::traffic::short;
+use nutch_render::anim;
 use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::Result;
 
 use super::Page;
+use super::detail::{Chart, Detail, Grown};
 use super::tile::{Content, Line, Spark, Tile};
 use crate::ui::{Ctx, container, place};
 
@@ -45,11 +51,206 @@ enum Id {
     Script(String),
 }
 
+/// Left, top, width and height on the page.
+type Rect = (f32, f32, f32, f32);
+
 pub struct System {
     root: ContainerVisual,
+    /// Holds the tiles, which fade while one is grown.
+    grid: ContainerVisual,
     /// The tiles of each row, as last laid out.
     rows: [Vec<Id>; 2],
-    tiles: Vec<(Id, Tile)>,
+    tiles: Vec<(Id, Tile, Rect)>,
+    /// The tile that was clicked, and its details once drawn.
+    open: Option<(Id, Rect)>,
+    grown: Option<Grown>,
+    /// A grown tile on its way out, removed before the next one.
+    leaving: Option<Grown>,
+    /// The height the open details need, in device-independent pixels.
+    grown_height: f32,
+}
+
+/// What a tile shows when grown; `None` for one with nothing more to say.
+fn detail(ctx: &Ctx, id: &Id) -> Option<Detail> {
+    let stats = &ctx.store.stats;
+    let length = ctx.config.widgets.stats.history as usize;
+    let chart = |label: &str, history: &History, top: f32| Chart {
+        label: label.to_owned(),
+        spark: Spark {
+            history: history.clone(),
+            length,
+            top,
+        },
+    };
+    let percent = |history: &History| {
+        history
+            .last()
+            .map_or_else(|| UNKNOWN.to_owned(), |value| format!("{value:.0}%"))
+    };
+    let unknown = || UNKNOWN.to_owned();
+    match id {
+        Id::Cpu => {
+            let processor = stats.processor.unwrap_or_default();
+            let clock = if processor.base_mhz == 0 {
+                unknown()
+            } else {
+                format!("{} MHz", processor.base_mhz)
+            };
+            Some(Detail {
+                icon: CPU,
+                title: "Processor".to_owned(),
+                charts: vec![chart("Utilization", &stats.cpu, 100.0)],
+                figures: vec![
+                    ("Usage", percent(&stats.cpu)),
+                    (
+                        "Cores (physical / logical)",
+                        format!("{} / {}", processor.cores, processor.threads),
+                    ),
+                    ("Base frequency", clock),
+                ],
+                ..Detail::default()
+            })
+        }
+        Id::Ram => {
+            let memory = stats.memory?;
+            Some(Detail {
+                icon: RAM,
+                title: "Memory".to_owned(),
+                charts: vec![chart("Utilization", &stats.ram, 100.0)],
+                figures: vec![
+                    ("In use", bytes(memory.used)),
+                    ("All memory", bytes(memory.total)),
+                    ("Utilization", percent(&stats.ram)),
+                    ("Available", bytes(memory.total.saturating_sub(memory.used))),
+                    ("Cached", bytes(memory.cached)),
+                    ("Swap used", bytes(memory.swap_used)),
+                ],
+                ..Detail::default()
+            })
+        }
+        Id::Gpu(index) => {
+            let gpu = stats.gpus.get(*index)?;
+            let sample = &gpu.sample;
+            let share = |used: u64, total: Option<u64>| match total {
+                Some(total) if total > 0 => format!("{} / {}", bytes(used), bytes(total)),
+                _ => bytes(used),
+            };
+            let mut charts = vec![chart("Utilization", &gpu.history, 100.0)];
+            let mut figures = vec![
+                ("Usage", percent(&gpu.history)),
+                ("Memory", share(sample.used, sample.total)),
+                (
+                    "Shared memory",
+                    share(sample.shared, Some(sample.shared_total)),
+                ),
+            ];
+            // Only what the vendor reports.
+            if let Some(degrees) = sample.temperature {
+                charts.push(chart("Temperature", &gpu.temperature, 100.0));
+                figures.push(("Temperature", format!("{degrees}\u{b0}C")));
+            }
+            if let Some(watts) = sample.power {
+                figures.push(("Power draw", format!("{watts:.1} W")));
+            }
+            if let Some(fan) = sample.fan {
+                figures.push(("Fan speed", format!("{fan}%")));
+            }
+            Some(Detail {
+                icon: GPU,
+                title: sample.name.clone(),
+                charts,
+                figures,
+                ..Detail::default()
+            })
+        }
+        Id::Network => {
+            let traffic = stats.traffic?;
+            let speed = |value: u64| format!("{}/s", bytes(value));
+            let top = |history: &History| history.max().max(QUIET);
+            let network = ctx.store.network.as_ref();
+            let connection = match network.map(|n| (n.link, &n.ssid)) {
+                Some((Link::Wifi, ssid)) => ssid.clone(),
+                Some((Link::Ethernet, _)) => "Ethernet".to_owned(),
+                Some((Link::Offline, _)) => "Offline".to_owned(),
+                None => unknown(),
+            };
+            let address = network
+                .map(|n| n.ip.clone())
+                .filter(|ip| !ip.is_empty())
+                .unwrap_or_else(unknown);
+            Some(Detail {
+                icon: NETWORK,
+                title: "Network".to_owned(),
+                charts: vec![
+                    chart("Download", &stats.download, top(&stats.download)),
+                    chart("Upload", &stats.upload, top(&stats.upload)),
+                ],
+                figures: vec![
+                    ("Download", speed(traffic.down)),
+                    ("Upload", speed(traffic.up)),
+                    ("Connection", connection),
+                    ("Received since start", bytes(traffic.received)),
+                    ("Sent since start", bytes(traffic.sent)),
+                    ("Address", address),
+                ],
+                ..Detail::default()
+            })
+        }
+        Id::Disk => Some(Detail {
+            icon: DISK,
+            title: "Disks".to_owned(),
+            lines: stats
+                .volumes
+                .iter()
+                .map(|volume| {
+                    let fraction = (volume.used as f64 / volume.total.max(1) as f64) as f32;
+                    let free = bytes(volume.total.saturating_sub(volume.used));
+                    Line {
+                        label: format!("{}:", volume.letter),
+                        value: format!(
+                            "{} \u{b7} {free} free",
+                            gigabytes(volume.used, Some(volume.total))
+                        ),
+                        level: level(fraction * 100.0, &ctx.tokens.color.thresholds),
+                        meter: Some(fraction),
+                    }
+                })
+                .collect(),
+            ..Detail::default()
+        }),
+        Id::Claude => {
+            let usage = ctx.store.claude.as_ref()?;
+            let record = usage.record.as_ref()?;
+            let now = Utc::now();
+            let lines = record
+                .limits()
+                .map(|(name, limit)| {
+                    let used = format!("{:.0}%", limit.percent);
+                    let value = match until(limit.resets_at.as_deref(), now) {
+                        Some(left) => format!("{used} \u{b7} resets in {left}"),
+                        None => used,
+                    };
+                    Line {
+                        label: name.to_owned(),
+                        value,
+                        level: level(limit.percent, &ctx.tokens.color.thresholds),
+                        meter: Some(limit.percent / 100.0),
+                    }
+                })
+                .collect();
+            Some(Detail {
+                icon: CLAUDE,
+                title: if usage.stale {
+                    "Claude usage (stale)".to_owned()
+                } else {
+                    "Claude usage".to_owned()
+                },
+                lines,
+                ..Detail::default()
+            })
+        }
+        Id::Script(_) => None,
+    }
 }
 
 /// The tiles to show, by row.
@@ -98,7 +299,10 @@ fn content(ctx: &Ctx, id: &Id) -> Content {
         Id::Ram => percent(ctx, RAM, &stats.ram),
         Id::Network => {
             let (down, up) = match stats.traffic {
-                Some((down, up)) => (short(down), format!("\u{2191} {}", short(up))),
+                Some(traffic) => (
+                    short(traffic.down),
+                    format!("\u{2191} {}", short(traffic.up)),
+                ),
                 None => (UNKNOWN.to_owned(), String::new()),
             };
             Content {
@@ -134,7 +338,9 @@ fn content(ctx: &Ctx, id: &Id) -> Content {
         },
         Id::Gpu(index) => match stats.gpus.get(*index) {
             Some(gpu) => {
-                let memory = gigabytes(gpu.sample.used, gpu.sample.total);
+                // An integrated adapter's few dedicated megabytes say nothing.
+                let total = gpu.sample.total.filter(|&total| total >= 1 << 30);
+                let memory = gigabytes(gpu.sample.used, total);
                 let caption = match gpu.sample.temperature {
                     Some(degrees) => format!("{degrees}\u{b0} \u{b7} {memory}"),
                     None => memory,
@@ -227,17 +433,73 @@ impl System {
     pub fn new(ctx: &Ctx) -> Result<Self> {
         let size = &ctx.tokens.size.expanded;
         let root = container(ctx.compositor, ctx.px(size.width), ctx.px(size.max_height))?;
+        let grid = container(ctx.compositor, ctx.px(size.width), ctx.px(size.max_height))?;
+        root.Children()?.InsertAtTop(&grid)?;
         let mut page = Self {
             root,
+            grid,
             rows: Default::default(),
             tiles: Vec::new(),
+            open: None,
+            grown: None,
+            leaving: None,
+            grown_height: 0.0,
         };
         page.update(ctx)?;
         Ok(page)
     }
 
+    /// Draws, redraws or puts away the grown tile.
+    fn grow(&mut self, ctx: &Ctx) -> Result<()> {
+        let wanted = self
+            .open
+            .as_ref()
+            .and_then(|(id, from)| Some((detail(ctx, id)?, *from)));
+        let Some((detail, from)) = wanted else {
+            // Clicked away, or what it showed is gone.
+            self.open = None;
+            if let Some(mut grown) = self.grown.take() {
+                grown.leave(ctx)?;
+                self.leaving = Some(grown);
+                anim::ease(
+                    &self.grid,
+                    "Opacity",
+                    None,
+                    1.0,
+                    0,
+                    ctx.tokens.motion.content.in_ms,
+                )?;
+            }
+            return Ok(());
+        };
+        self.grown_height = detail.height(ctx);
+        if let Some(grown) = &mut self.grown {
+            return grown.show(ctx, &detail);
+        }
+        if let Some(old) = self.leaving.take() {
+            self.root.Children()?.Remove(&old.root)?;
+        }
+        let padding = ctx.px(ctx.tokens.island.padding);
+        let width = ctx.px(ctx.tokens.size.expanded.width) - 2.0 * padding;
+        let (left, top, wide, tall) = from;
+        let from = (left - padding, top - padding, wide, tall);
+        let grown = Grown::new(ctx, from, width, &detail)?;
+        place(&grown.root, padding, padding)?;
+        self.root.Children()?.InsertAtTop(&grown.root)?;
+        anim::ease(
+            &self.grid,
+            "Opacity",
+            None,
+            0.0,
+            0,
+            ctx.tokens.motion.content.out_ms,
+        )?;
+        self.grown = Some(grown);
+        Ok(())
+    }
+
     fn lay_out(&mut self, ctx: &Ctx, rows: [Vec<Id>; 2]) -> Result<()> {
-        self.root.Children()?.RemoveAll()?;
+        self.grid.Children()?.RemoveAll()?;
         self.tiles.clear();
         let t = &ctx.tokens;
         let (padding, gap) = (ctx.px(t.island.padding), ctx.px(t.island.gap));
@@ -257,13 +519,11 @@ impl System {
             let width = ((inner - (columns - 1) as f32 * gap) / columns as f32).floor();
             for (column, id) in ids.iter().enumerate() {
                 let tile = Tile::new(ctx, width, tall)?;
-                place(
-                    &tile.root,
-                    padding + column as f32 * (width + gap),
-                    padding + line as f32 * (tall + gap),
-                )?;
-                self.root.Children()?.InsertAtTop(&tile.root)?;
-                self.tiles.push((id.clone(), tile));
+                let x = padding + column as f32 * (width + gap);
+                let y = padding + line as f32 * (tall + gap);
+                place(&tile.root, x, y)?;
+                self.grid.Children()?.InsertAtTop(&tile.root)?;
+                self.tiles.push((id.clone(), tile, (x, y, width, tall)));
             }
         }
         self.rows = rows;
@@ -278,10 +538,15 @@ impl Page for System {
 
     fn height(&self, ctx: &Ctx) -> f32 {
         let t = &ctx.tokens;
+        // The indicator takes a gap, its dots and a gap below the content.
+        let around = t.island.padding + 2.0 * t.island.gap + t.indicator.dot;
+        if self.grown.is_some() {
+            return around + self.grown_height;
+        }
         if self.rows[1].is_empty() {
             return t.size.expanded.min_height;
         }
-        t.island.padding + 2.0 * SHORT + 3.0 * t.island.gap + t.indicator.dot
+        around + 2.0 * SHORT + t.island.gap
     }
 
     fn update(&mut self, ctx: &Ctx) -> Result<()> {
@@ -289,17 +554,57 @@ impl Page for System {
         if wanted != self.rows {
             self.lay_out(ctx, wanted)?;
         }
-        for (id, tile) in &mut self.tiles {
+        for (id, tile, _) in &mut self.tiles {
             let content = content(ctx, id);
             tile.show(ctx, content)?;
         }
-        Ok(())
+        self.grow(ctx)
+    }
+
+    fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {
+        if button != Button::Left {
+            return None;
+        }
+        if self.open.take().is_some() {
+            return Some(Action::Redraw);
+        }
+        let (id, _, rect) = self
+            .tiles
+            .iter()
+            .find(|(_, _, (left, top, width, height))| {
+                x >= *left && x < left + width && y >= *top && y < top + height
+            })?;
+        detail(ctx, id)?;
+        self.open = Some((id.clone(), *rect));
+        Some(Action::Redraw)
+    }
+
+    fn rest(&mut self) {
+        self.open = None;
+        // Gone at once: nobody sees it leave.
+        for grown in [self.grown.take(), self.leaving.take()]
+            .into_iter()
+            .flatten()
+        {
+            if let Err(err) = self
+                .root
+                .Children()
+                .and_then(|children| children.Remove(&grown.root))
+            {
+                log::warn!("detail: {err}");
+            }
+            if let Err(err) =
+                anim::stop(&self.grid, "Opacity").and_then(|()| self.grid.SetOpacity(1.0))
+            {
+                log::warn!("detail: {err}");
+            }
+        }
     }
 
     fn tiles(&self) -> Vec<Visual> {
         self.tiles
             .iter()
-            .filter_map(|(_, tile)| tile.visual().ok())
+            .filter_map(|(_, tile, _)| tile.visual().ok())
             .collect()
     }
 }

@@ -1,6 +1,7 @@
 //! The expanded views. Each is one page of the pager.
 
 mod calendar;
+mod detail;
 mod home;
 mod system;
 mod tile;

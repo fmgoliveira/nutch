@@ -695,9 +695,10 @@ impl App {
                     );
                 }
             }
-            Msg::Cpu(percent) => {
+            Msg::Cpu(percent, processor) => {
                 let length = self.config.widgets.stats.history as usize;
                 self.store.stats.cpu.push(percent, length);
+                self.store.stats.processor = Some(processor);
                 self.refresh();
             }
             Msg::Memory(memory) => {
@@ -711,10 +712,11 @@ impl App {
                 self.store.stats.set_gpus(samples, length);
                 self.refresh();
             }
-            Msg::Traffic(down, up) => {
+            Msg::Traffic(traffic) => {
                 let length = self.config.widgets.stats.history as usize;
-                self.store.stats.traffic = Some((down, up));
-                self.store.stats.download.push(down as f32, length);
+                self.store.stats.traffic = Some(traffic);
+                self.store.stats.download.push(traffic.down as f32, length);
+                self.store.stats.upload.push(traffic.up as f32, length);
                 self.refresh();
             }
             Msg::Disks(volumes) => {
