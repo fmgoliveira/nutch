@@ -13,7 +13,7 @@ use nutch_core::clock::{self, Tick};
 use nutch_core::config::{Config, Shape};
 use nutch_core::fullscreen;
 use nutch_core::hit::{Button, PointerEvent};
-use nutch_core::island::{Effect, Event};
+use nutch_core::island::{Direction, Effect, Event};
 use nutch_core::msg::Msg;
 use nutch_core::provider::Host;
 use nutch_core::shape::{Target, Variant};
@@ -37,6 +37,7 @@ use crate::hotkeys::{self, ExpandedInput};
 use crate::island_window::{COLLAPSE_TIMER, HOVER_TIMER, IslandWindow, Look, TIMER_SPAN};
 use crate::monitors;
 use crate::paint::Paint;
+use crate::providers::{self, Commands};
 use crate::system;
 use crate::ui::Shared;
 use crate::window::{self, REBUILD_TIMER, Window, session_event};
@@ -54,6 +55,9 @@ struct App {
     locked: bool,
     display_off: bool,
     providers: Host,
+    commands: Commands,
+    /// Where providers send; set once the bus is up.
+    bus: Option<Sender<Msg>>,
     scheduler: Scheduler,
     expanded_input: Option<ExpandedInput>,
     win_events: Option<WinEvents>,
@@ -172,6 +176,7 @@ impl App {
     fn act(&mut self, action: Action) {
         match action {
             Action::Redraw => self.refresh(),
+            Action::Workspace(command) => self.workspace(command),
             Action::Open(address) => system::open(&address),
         }
     }
@@ -252,10 +257,17 @@ impl App {
         true
     }
 
+    fn workspace(&self, command: impl Into<String>) {
+        if let Some(glazewm) = &self.commands.glazewm {
+            glazewm.run(command);
+        }
+    }
+
     fn effect(&mut self, island: usize, effect: Effect) {
         match effect {
-            // GlazeWM and ghost mode are later tasks.
-            Effect::Workspace(direction) => log::debug!("island {island}: workspace {direction:?}"),
+            // Ghost mode is a later task.
+            Effect::Workspace(Direction::Next) => self.workspace("focus --next-workspace"),
+            Effect::Workspace(Direction::Previous) => self.workspace("focus --prev-workspace"),
             Effect::Page(direction) => {
                 let Some(paint) = &self.paint else { return };
                 let shared = Shared {
@@ -360,6 +372,10 @@ impl App {
                     Payload::Text(format!("Config error: {err}")),
                 );
             }
+            Msg::Workspaces(workspaces) => {
+                self.store.workspaces = workspaces;
+                self.refresh();
+            }
             Msg::Debug(text) => log::debug!("{text}"),
         }
     }
@@ -375,6 +391,9 @@ impl App {
         log::info!("config applied");
         self.config = config;
         self.register_hotkeys();
+        if let Some(tx) = &self.bus {
+            self.commands = providers::restart(&mut self.providers, tx, &self.config);
+        }
         self.look = Look {
             variant: variant(self.config.appearance.shape),
             acrylic: wants_acrylic(
@@ -653,6 +672,8 @@ pub fn run(config: Config) -> Result<()> {
         locked: false,
         display_off: false,
         providers: Host::default(),
+        commands: Commands::default(),
+        bus: None,
         store: Store::default(),
         accent: tokens::get().color.ink.primary,
         views: HashMap::new(),
@@ -671,15 +692,8 @@ pub fn run(config: Config) -> Result<()> {
 
     let tx = crate::bus::start(deliver)?;
     let _watcher = watch_config(&app.config, tx.clone());
-    #[cfg(debug_assertions)]
-    {
-        use nutch_core::provider::Demand;
-        let provider = Box::new(crate::debug_provider::DebugProvider);
-        match app.providers.start(provider, tx.clone(), &app.config) {
-            Ok(()) => app.providers.set_demand("debug", Demand::Visible),
-            Err(err) => log::warn!("debug provider: {err}"),
-        }
-    }
+    app.commands = providers::restart(&mut app.providers, &tx, &app.config);
+    app.bus = Some(tx);
     APP.with_borrow_mut(|slot| *slot = Some(app));
 
     // Reports the current battery saver state right away, then every change.

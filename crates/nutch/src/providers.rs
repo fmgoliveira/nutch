@@ -1,0 +1,53 @@
+//! Which providers run, given the config, and the handles for their commands.
+
+use std::sync::mpsc::Sender;
+
+use nutch_core::config::Config;
+use nutch_core::msg::Msg;
+use nutch_core::provider::{Demand, Host, Provider, ProviderConfig};
+use nutch_providers::glazewm;
+
+/// Whether any profile puts the widget in a compact slot.
+fn used(config: &Config, widget: &str) -> bool {
+    config.profiles.values().any(|profile| {
+        let slots = &profile.compact;
+        [&slots.left, &slots.center, &slots.right]
+            .into_iter()
+            .any(|slot| slot.iter().any(|name| name == widget))
+    })
+}
+
+/// How to ask providers to do things. `None` while one is not running.
+#[derive(Default)]
+pub struct Commands {
+    pub glazewm: Option<glazewm::Commands>,
+}
+
+fn start(host: &mut Host, provider: Box<dyn Provider>, tx: &Sender<Msg>, cfg: &ProviderConfig) {
+    let id = provider.id();
+    match host.start(provider, tx.clone(), cfg) {
+        // Everything so far is pushed by the system, so it is always wanted.
+        Ok(()) => host.set_demand(id, Demand::Visible),
+        Err(err) => log::warn!("provider {id}: {err}"),
+    }
+}
+
+/// Stops what runs and starts what `config` needs.
+pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig) -> Commands {
+    host.stop_all();
+    let mut commands = Commands::default();
+    let wheel = config.behavior.scroll.compact == nutch_core::config::CompactScroll::Workspaces;
+    if used(config, "workspaces") || wheel {
+        let (provider, handle) = glazewm::GlazeWm::new();
+        start(host, Box::new(provider), tx, config);
+        commands.glazewm = Some(handle);
+    }
+    #[cfg(debug_assertions)]
+    start(
+        host,
+        Box::new(crate::debug_provider::DebugProvider),
+        tx,
+        config,
+    );
+    commands
+}
