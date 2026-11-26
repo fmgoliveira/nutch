@@ -66,6 +66,7 @@ pub struct Colors {
     /// `system` or `#RRGGBB`.
     pub accent: String,
     pub accent_tile_opacity: f32,
+    pub media_tint_opacity: f32,
     pub state: StateColors,
     pub thresholds: Thresholds,
     pub ghost_opacity: f32,
