@@ -869,6 +869,10 @@ impl App {
                     now_ms: self.now_ms(),
                 }
             }
+            PointerEvent::Swipe { delta } => Event::Swipe {
+                delta,
+                now_ms: self.now_ms(),
+            },
             PointerEvent::Up(button) => {
                 let (x, y) = self.islands[island].hit.pointer();
                 let action = self.paint.as_ref().and_then(|paint| {
