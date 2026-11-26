@@ -7,6 +7,7 @@
 //! ├── body             Size and Offset.Y are sprung; Offset.X follows Size
 //! │   ├── surface      solid fill, clipped by the sprung rounded rectangle
 //! │   ├── acrylic      the same, cross-faded over the solid fill
+//! │   ├── tint         a wash of color over either, clear unless set
 //! │   ├── edges        1 px inset stroke and top highlight
 //! │   └── content      same clip
 //! └── flares           the notch's outward top corners; see `flare`
@@ -19,12 +20,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use nutch_core::shape::{self, Layout, Target, Variant};
-use nutch_core::tokens::{self, Spring};
+use nutch_core::tokens::{self, Rgb, Spring};
 use windows::Foundation::{IReference, PropertyValue, TimeSpan, TypedEventHandler};
 use windows::UI::Composition::{
-    CompositionAnimation, CompositionBatchTypes, CompositionBrush, CompositionGeometry,
-    CompositionMappingMode, CompositionObject, CompositionRoundedRectangleGeometry, Compositor,
-    ContainerVisual, SpringScalarNaturalMotionAnimation, SpriteVisual, Visual,
+    CompositionAnimation, CompositionBatchTypes, CompositionBrush, CompositionColorBrush,
+    CompositionGeometry, CompositionMappingMode, CompositionObject,
+    CompositionRoundedRectangleGeometry, Compositor, ContainerVisual,
+    SpringScalarNaturalMotionAnimation, SpriteVisual, Visual,
 };
 use windows::core::{HSTRING, IInspectable, Interface, Result, h};
 use windows_numerics::{Vector2, Vector3};
@@ -41,6 +43,7 @@ pub struct Island {
     /// Cross-faded over the solid fill: the body's sprite and the flares'.
     /// Empty when the effect could not be built.
     acrylic: Vec<SpriteVisual>,
+    tint: CompositionColorBrush,
     /// `Size.X`, `Size.Y` and `Offset.Y` of the body, then both channels of
     /// the clip's corner radius. Each animation object is reused: restarting it
     /// on the same property keeps the current value and velocity.
@@ -110,15 +113,22 @@ impl Island {
             children.InsertAtTop(&sprite)?;
             acrylic.push(sprite);
         }
+        // One brush for the body and the flares, so they change together.
+        let tint = compositor.CreateColorBrushWithColor(windows::UI::Color::default())?;
+        let tint_brush: CompositionBrush = tint.cast()?;
+        children.InsertAtTop(&clipped_sprite(compositor, &clip_geometry, &tint_brush)?)?;
         children.InsertAtTop(&edges)?;
         children.InsertAtTop(&content)?;
 
-        let brushes: Vec<&CompositionBrush> = std::iter::once(&fill).chain(acrylic_brush).collect();
+        let brushes: Vec<&CompositionBrush> = std::iter::once(&fill)
+            .chain(acrylic_brush)
+            .chain(std::iter::once(&tint_brush))
+            .collect();
         for side in [flare::Side::Left, flare::Side::Right] {
             let mut flare = flare::add(compositor, &root, &body, &brushes, side, scale)?;
-            if acrylic_brush.is_some()
-                && let Some(sprite) = flare.fills.pop()
-            {
+            // The acrylic is the second fill, between the solid and the tint.
+            if acrylic_brush.is_some() && flare.fills.len() > 1 {
+                let sprite = flare.fills.remove(1);
                 sprite.SetOpacity(0.0)?;
                 acrylic.push(sprite);
             }
@@ -144,6 +154,7 @@ impl Island {
             pushes: Arc::default(),
             clip_geometry,
             acrylic,
+            tint,
             springs,
             canvas_width,
             scale,
@@ -271,6 +282,25 @@ impl Island {
 
     pub fn visual(&self) -> &ContainerVisual {
         &self.root
+    }
+
+    /// Washes the glass with a color, or clears it, easing from what shows.
+    pub fn set_tint(&self, color: Option<(Rgb, f32)>) -> Result<()> {
+        let color = match color {
+            Some((rgb, opacity)) => crate::with_opacity(rgb, opacity),
+            None => windows::UI::Color::default(),
+        };
+        let compositor = self.compositor()?;
+        let animation = compositor.CreateColorKeyFrameAnimation()?;
+        animation.InsertKeyFrameWithEasingFunction(
+            1.0,
+            color,
+            &crate::anim::standard(&compositor)?,
+        )?;
+        animation.SetDuration(TimeSpan {
+            Duration: tokens::get().motion.duration.slow as i64 * 10_000,
+        })?;
+        self.tint.StartAnimation(h!("Color"), &animation)
     }
 
     /// Shows the acrylic or the solid surface. Without an acrylic brush the
