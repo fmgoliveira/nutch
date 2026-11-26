@@ -1,7 +1,7 @@
 //! The System view: a row of four stat tiles, and a second row for the ones
 //! that exist.
 
-use nutch_core::stats::{Level, level};
+use nutch_core::stats::{Level, gigabytes, level};
 use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::Result;
 
@@ -16,6 +16,7 @@ const SHORT: f32 = 128.0;
 
 const CPU: char = '\u{EEA1}';
 const RAM: char = '\u{EEA0}';
+const GPU: char = '\u{F211}';
 /// A figure not read yet.
 const UNKNOWN: &str = "\u{2013}";
 
@@ -24,6 +25,8 @@ const UNKNOWN: &str = "\u{2013}";
 enum Id {
     Cpu,
     Ram,
+    /// The adapter at this place in the list: 0 is the Intel one (D21).
+    Gpu(usize),
 }
 
 pub struct System {
@@ -34,8 +37,12 @@ pub struct System {
 }
 
 /// The tiles to show, by row.
-fn rows(_ctx: &Ctx) -> [Vec<Id>; 2] {
-    [vec![Id::Cpu, Id::Ram], Vec::new()]
+fn rows(ctx: &Ctx) -> [Vec<Id>; 2] {
+    let mut second = Vec::new();
+    if ctx.store.stats.gpus.len() > 1 {
+        second.push(Id::Gpu(1));
+    }
+    [vec![Id::Cpu, Id::Ram, Id::Gpu(0)], second]
 }
 
 /// A percentage with its sparkline.
@@ -62,6 +69,20 @@ fn content(ctx: &Ctx, id: &Id) -> Content {
     match id {
         Id::Cpu => percent(ctx, CPU, &stats.cpu),
         Id::Ram => percent(ctx, RAM, &stats.ram),
+        Id::Gpu(index) => match stats.gpus.get(*index) {
+            Some(gpu) => {
+                let memory = gigabytes(gpu.sample.used, gpu.sample.total);
+                let caption = match gpu.sample.temperature {
+                    Some(degrees) => format!("{degrees}\u{b0} \u{b7} {memory}"),
+                    None => memory,
+                };
+                Content {
+                    caption,
+                    ..percent(ctx, GPU, &gpu.history)
+                }
+            }
+            None => percent(ctx, GPU, &Default::default()),
+        },
     }
 }
 

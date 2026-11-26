@@ -504,6 +504,7 @@ impl App {
             .iter()
             .any(|w| w.shows_widget(&self.config, "cpu") || w.shows_widget(&self.config, "ram"));
         self.providers.set_demand("stats", wanted(system || ring));
+        self.providers.set_demand("gpu", wanted(system));
     }
 
     /// Esc and outside clicks are watched only while an island is expanded.
@@ -669,6 +670,11 @@ impl App {
                 let length = self.config.widgets.stats.history as usize;
                 self.store.stats.memory = Some(memory);
                 self.store.stats.ram.push(memory.percent(), length);
+                self.refresh();
+            }
+            Msg::Gpu(samples) => {
+                let length = self.config.widgets.stats.history as usize;
+                self.store.stats.set_gpus(samples, length);
                 self.refresh();
             }
             Msg::Debug(text) => log::debug!("{text}"),

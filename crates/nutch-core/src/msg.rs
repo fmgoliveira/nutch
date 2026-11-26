@@ -31,6 +31,8 @@ pub enum Msg {
     /// CPU use in percent.
     Cpu(f32),
     Memory(Memory),
+    /// Every adapter, in tile order.
+    Gpu(Vec<crate::gpu::Sample>),
     /// From the fake provider of debug builds.
     Debug(String),
 }
