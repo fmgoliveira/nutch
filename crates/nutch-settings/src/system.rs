@@ -9,7 +9,7 @@ use windows::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, FILETIME, GetLastError, HANDLE, HWND, LPARAM, RECT,
 };
 use windows::Win32::Graphics::Dwm::{
-    DWMSBT_MAINWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
     DwmExtendFrameIntoClientArea, DwmGetColorizationColor, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
@@ -61,7 +61,7 @@ pub fn claim_instance(title: &str) -> Option<Instance> {
     None
 }
 
-/// Mica behind a dark window.
+/// Acrylic, the blur the island sits on, behind a dark window.
 pub fn apply_backdrop(context: &CreationContext) {
     let Ok(handle) = context.window_handle() else {
         return;
@@ -71,7 +71,7 @@ pub fn apply_backdrop(context: &CreationContext) {
     };
     let window = HWND(handle.hwnd.get() as *mut _);
     let dark = BOOL::from(true);
-    let backdrop = DWMSBT_MAINWINDOW;
+    let backdrop = DWMSBT_TRANSIENTWINDOW;
     let margins = windows::Win32::UI::Controls::MARGINS {
         cxLeftWidth: -1,
         cxRightWidth: -1,

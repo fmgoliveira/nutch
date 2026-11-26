@@ -14,24 +14,34 @@ use crate::system;
 const SEMIBOLD: &str = "semibold";
 const ICONS: &str = "icons";
 
-/// Corner radius of cards and of controls.
-pub const CARD_RADIUS: u8 = 10;
-pub const CONTROL_RADIUS: u8 = 6;
+/// Cards are the island's tiles, so their radius is the concentric one.
+pub fn card_radius() -> u8 {
+    let t = tokens::get();
+    (t.radius.island_max - t.island.padding).round() as u8
+}
+
+/// Controls are pills, as everything on the island is.
+pub const PILL: u8 = 255;
 
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub ink: Color32,
     pub dim: Color32,
-    pub accent: Color32,
-    /// Text and knobs on top of the accent.
-    pub on_accent: Color32,
-    pub card: Color32,
-    pub card_edge: Color32,
-    pub control: Color32,
-    pub control_hover: Color32,
-    /// The page behind the cards.
-    pub page: Color32,
-    pub sidebar: Color32,
+    /// What is on or selected: the white of the island's active dot.
+    pub active: Color32,
+    /// Text and knobs on top of `active`.
+    pub on_active: Color32,
+    /// The accent as the island's "on" toggle tiles use it.
+    pub accent_tile: Color32,
+    pub tile: Color32,
+    pub tile_hover: Color32,
+    pub track: Color32,
+    pub stroke: Color32,
+    pub highlight: Color32,
+    /// The tint over the blurred backdrop.
+    pub glass: Color32,
+    /// Where nothing blurred is behind, as in menus.
+    pub solid: Color32,
 }
 
 fn color(rgb: Rgb, opacity: f32) -> Color32 {
@@ -41,27 +51,21 @@ fn color(rgb: Rgb, opacity: f32) -> Color32 {
 
 pub fn palette() -> Palette {
     let t = tokens::get();
-    let ink = t.color.ink.primary;
-    let accent = system::accent().unwrap_or(Rgb(0x4CC2FF));
-    let (r, g, b) = accent.channels();
-    // Dark text on light accents, light text on dark ones.
-    let luminance = 0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b);
+    let c = &t.color;
+    let accent = system::accent().unwrap_or(c.ink.primary);
     Palette {
-        ink: color(ink, 1.0),
-        dim: color(ink, t.color.ink.secondary.opacity),
-        accent: color(accent, 1.0),
-        on_accent: if luminance > 140.0 {
-            Color32::from_rgb(16, 18, 22)
-        } else {
-            Color32::WHITE
-        },
-        card: color(t.color.tile.color, 0.045),
-        card_edge: color(t.color.tile.color, t.color.tile.opacity),
-        control: color(t.color.tile.color, t.color.tile.hover_opacity),
-        control_hover: color(t.color.tile.color, t.color.track.opacity),
-        // Mostly opaque, so text stays readable over the backdrop.
-        page: color(t.color.glass.fallback, 0.82),
-        sidebar: color(t.color.glass.tint, 0.45),
+        ink: color(c.ink.primary, 1.0),
+        dim: color(c.ink.secondary.color, c.ink.secondary.opacity),
+        active: color(c.ink.primary, 1.0),
+        on_active: color(c.glass.tint, 1.0),
+        accent_tile: color(accent, c.accent_tile_opacity),
+        tile: color(c.tile.color, c.tile.opacity),
+        tile_hover: color(c.tile.color, c.tile.hover_opacity),
+        track: color(c.track.color, c.track.opacity),
+        stroke: color(c.glass.stroke, c.glass.stroke_opacity),
+        highlight: color(c.glass.highlight, c.glass.highlight_opacity),
+        glass: color(c.glass.tint, c.glass.tint_opacity),
+        solid: color(c.glass.fallback, 1.0),
     }
 }
 
@@ -111,32 +115,30 @@ fn fonts() -> FontDefinitions {
 pub fn apply(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
     let p = palette();
-    let t = tokens::get();
-    let solid = color(t.color.glass.fallback, 1.0);
 
     let mut visuals = egui::Visuals::dark();
     visuals.override_text_color = Some(p.ink);
     visuals.panel_fill = Color32::TRANSPARENT;
-    visuals.window_fill = solid;
-    visuals.extreme_bg_color = Color32::from_black_alpha(60);
-    visuals.selection.bg_fill = p.accent;
-    visuals.selection.stroke = Stroke::new(1.0, p.on_accent);
-    visuals.slider_trailing_fill = true;
-    visuals.menu_corner_radius = CornerRadius::same(CARD_RADIUS);
+    visuals.window_fill = p.solid;
+    visuals.window_stroke = Stroke::new(1.0, p.stroke);
+    visuals.extreme_bg_color = p.tile;
+    visuals.selection.bg_fill = p.accent_tile;
+    visuals.selection.stroke = Stroke::new(1.0, p.ink);
+    visuals.menu_corner_radius = CornerRadius::same(card_radius());
     let widgets = &mut visuals.widgets;
     for (style, fill) in [
-        (&mut widgets.noninteractive, p.control),
-        (&mut widgets.inactive, p.control),
-        (&mut widgets.hovered, p.control_hover),
-        (&mut widgets.active, p.control_hover),
-        (&mut widgets.open, p.control_hover),
+        (&mut widgets.noninteractive, p.tile),
+        (&mut widgets.inactive, p.tile_hover),
+        (&mut widgets.hovered, p.track),
+        (&mut widgets.active, p.track),
+        (&mut widgets.open, p.track),
     ] {
-        style.corner_radius = CornerRadius::same(CONTROL_RADIUS);
+        style.corner_radius = CornerRadius::same(PILL);
         style.bg_fill = fill;
         style.weak_bg_fill = fill;
         style.bg_stroke = Stroke::NONE;
     }
-    widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.card_edge);
+    widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.stroke);
     ctx.set_visuals(visuals);
 
     ctx.all_styles_mut(|style| {
@@ -151,8 +153,6 @@ pub fn apply(ctx: &egui::Context) {
         style.spacing.item_spacing = egui::vec2(8.0, 8.0);
         style.spacing.button_padding = egui::vec2(12.0, 6.0);
         style.spacing.interact_size.y = 28.0;
-        style.spacing.slider_width = 160.0;
-        style.spacing.slider_rail_height = 4.0;
         style.spacing.combo_width = 140.0;
     });
 }
