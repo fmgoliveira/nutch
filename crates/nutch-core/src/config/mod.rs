@@ -173,11 +173,23 @@ pub enum ExpandedScroll {
     None,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Scroll {
     pub compact: CompactScroll,
     pub expanded: ExpandedScroll,
+    /// Turning the wheel towards you goes to the next page or workspace.
+    pub invert: bool,
+}
+
+impl Default for Scroll {
+    fn default() -> Self {
+        Scroll {
+            compact: CompactScroll::default(),
+            expanded: ExpandedScroll::default(),
+            invert: true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
