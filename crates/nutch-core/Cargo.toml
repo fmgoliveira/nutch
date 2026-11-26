@@ -11,6 +11,7 @@ serde_yaml_ng.workspace = true
 schemars.workspace = true
 notify.workspace = true
 log.workspace = true
+chrono.workspace = true
 
 [dev-dependencies]
 jsonschema = { version = "0.63", default-features = false }

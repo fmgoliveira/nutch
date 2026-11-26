@@ -23,6 +23,7 @@ serde_yaml_ng = "0.10"
 schemars = "1"
 notify = "9"
 log = { version = "0.4", features = ["std"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Pinned. Each crate enables only the features it needs.
 # windows-numerics is the part of windows-rs that holds Vector2/Vector3.
 windows-numerics = "0.3"

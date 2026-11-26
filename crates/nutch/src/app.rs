@@ -6,8 +6,10 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
+use chrono::{Local, Timelike};
 use nutch_core::action::Action;
 use nutch_core::activity::{Kind, Payload, Scheduler};
+use nutch_core::clock::{self, Tick};
 use nutch_core::config::{Config, Shape};
 use nutch_core::fullscreen;
 use nutch_core::hit::{Button, PointerEvent};
@@ -42,6 +44,8 @@ use crate::winevents::{self, WinEvents};
 
 /// Controller timer for the next activity change.
 const ACTIVITY_TIMER: usize = 3;
+/// Controller timer for the next change of a clock.
+const CLOCK_TIMER: usize = 2;
 
 struct App {
     config: Arc<Config>,
@@ -134,6 +138,34 @@ impl App {
         };
         for island in &mut self.islands {
             island.refresh(&shared, self.scheduler.current());
+        }
+        let tick = self
+            .islands
+            .iter()
+            .filter_map(|island| island.tick(&shared))
+            .max();
+        self.schedule_clock(tick);
+    }
+
+    /// Arms a one-shot timer for the start of the next minute (or second, if a
+    /// clock shows seconds). Nothing ticks while nobody can see it.
+    fn schedule_clock(&self, tick: Option<Tick>) {
+        let window = Some(self.controller.hwnd());
+        match tick.filter(|_| !self.providers.paused()) {
+            Some(tick) => {
+                let now = Local::now();
+                // A little past the boundary, so an early timer cannot miss it.
+                let wait = clock::until_next(tick, now.second(), now.nanosecond() / 1_000_000) + 5;
+                // SAFETY: a timer on our own window.
+                if unsafe { SetTimer(window, CLOCK_TIMER, wait, None) } == 0 {
+                    log::warn!("SetTimer failed; the clock will not advance");
+                }
+            }
+            // Fails when the timer is not set, which is fine.
+            None => {
+                // SAFETY: our own window.
+                let _ = unsafe { KillTimer(window, CLOCK_TIMER) };
+            }
         }
     }
 
@@ -396,6 +428,8 @@ impl App {
         if paused != self.providers.paused() {
             log::info!("providers {}", if paused { "paused" } else { "resumed" });
             self.providers.set_paused(paused);
+            // Catches the clocks up, and stops or restarts their timer.
+            self.refresh();
         }
     }
 
@@ -501,6 +535,8 @@ impl App {
                 }
                 window::WM_APP_SETTINGS_CHANGED => {
                     self.update_surface();
+                    // The time or the time zone may have changed.
+                    self.refresh();
                     return true;
                 }
                 window::WM_APP_SESSION => {
@@ -543,6 +579,10 @@ impl App {
                     log::warn!("KillTimer failed: {err}");
                 }
                 self.rebuild();
+            }
+            CLOCK_TIMER => {
+                // Replaces this timer with one for the next boundary.
+                self.refresh();
             }
             ACTIVITY_TIMER => {
                 let now = self.now_ms();
