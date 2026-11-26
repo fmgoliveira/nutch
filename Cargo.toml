@@ -1,0 +1,27 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/nutch",
+    "crates/nutch-core",
+    "crates/nutch-providers",
+    "crates/nutch-render",
+    "crates/nutch-settings",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+embed-resource = "3.0.12"
+log = { version = "0.4", features = ["std"] }
+# Pinned. Each crate enables only the features it needs.
+windows = { version = "=0.62.2", default-features = false, features = ["std"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,11 @@
+[package]
+name = "nutch-settings"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[dependencies]
+
+[build-dependencies]
+embed-resource.workspace = true

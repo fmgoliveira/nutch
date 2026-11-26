@@ -1,0 +1,35 @@
+//! The island process.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod logger;
+
+fn main() {
+    if std::env::args().skip(1).any(|a| a == "--version") {
+        attach_parent_console();
+        println!("nutch {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+
+    // A missing log file must not stop the island from starting.
+    if let Err(err) = logger::init() {
+        eprintln!("nutch: logging disabled: {err}");
+    }
+    log::info!("nutch {} starting", env!("CARGO_PKG_VERSION"));
+}
+
+/// A release build has no console of its own. Borrow the caller's so `--version`
+/// is visible in a terminal. Redirected output already has a handle and is kept.
+fn attach_parent_console() {
+    use windows::Win32::System::Console::{
+        ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
+    };
+    // SAFETY: neither call takes a pointer and both are valid at any time.
+    unsafe {
+        let has_stdout =
+            GetStdHandle(STD_OUTPUT_HANDLE).is_ok_and(|h| !h.is_invalid() && !h.0.is_null());
+        if !has_stdout {
+            // Fails when there is no parent console; there is nowhere to print then.
+            let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
