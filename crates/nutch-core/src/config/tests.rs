@@ -34,6 +34,7 @@ fn rejects_values_out_of_range() {
         "widgets: { clock: { format: '%Q' } }",
         "appearance: { motion_scale: 3 }",
         "appearance: { tint_amount: 0.7 }",
+        "appearance: { spacing: 40 }",
         "appearance: { accent: blue }",
         "behavior: { open_hotkey: A }",
         "behavior: { hover_delay: 3 }",

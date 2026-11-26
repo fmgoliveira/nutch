@@ -43,7 +43,7 @@ Laid out like Windows 11 Settings: a page list with icons on the left, then a ti
 ```
 
 - To keep the right side quiet, Bluetooth shows only while something is connected, the battery is a meter ring (state colors at the thresholds, a bolt inside it while charging) and the keyboard code shows only off the first layout; each is a setting, and `widgets.hidden` leaves any widget off.
-- Slots are configured per monitor profile (`docs/CONFIG.md`). Empty slots take 0 width; island width = padding + slots + gaps, clamped to min/max, animated with `spring.morph`.
+- Slots are configured per monitor profile (`docs/CONFIG.md`). Empty slots take 0 width; island width = padding + slots + gaps (`appearance.spacing` between items), clamped to min/max, animated with `spring.morph`.
 - Center slot is centered on the island, not between neighbors.
 - While media is playing, equalizer bars join the left slot after the workspace dots, which always stay.
 - While media is playing and `appearance.media_tint` is on, the glass takes the album color at `appearance.tint_amount` (`color.media_tint_opacity`), as do the bars.
