@@ -72,6 +72,9 @@ impl Compact {
             layer.Children()?.InsertAtTop(&visual)?;
             let mut items = Vec::new();
             for name in names {
+                if ctx.config.widgets.hidden.contains(name) {
+                    continue;
+                }
                 let Some(created) = widgets::create(ctx, name) else {
                     continue;
                 };

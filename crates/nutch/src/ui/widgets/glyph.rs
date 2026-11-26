@@ -68,6 +68,9 @@ impl Glyph {
                 let state = ctx.store.bluetooth.as_ref()?;
                 let on = state.radio_on?;
                 let count = state.devices.len();
+                if count == 0 && ctx.config.widgets.bluetooth.only_connected {
+                    return None;
+                }
                 let track = ctx.tokens.color.track;
                 Some(Look {
                     icon: Some(bluetooth::ICON),
@@ -86,8 +89,8 @@ impl Glyph {
             }
             Kind::Language => {
                 let language = ctx.store.language.as_ref()?;
-                // Only worth showing when it is not the usual one.
-                if language.is_default() {
+                // Only worth showing when it is not the usual one, unless asked.
+                if language.is_default() && !ctx.config.widgets.language.always_show {
                     return None;
                 }
                 Some(Look {
