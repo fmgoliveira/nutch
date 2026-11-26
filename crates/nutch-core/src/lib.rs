@@ -8,6 +8,7 @@ pub mod config;
 pub mod duration;
 pub mod fullscreen;
 pub mod geometry;
+pub mod gpu;
 pub mod hit;
 pub mod hotkey;
 pub mod island;
