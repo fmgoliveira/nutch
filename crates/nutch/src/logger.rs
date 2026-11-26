@@ -124,7 +124,7 @@ pub fn init() -> io::Result<()> {
     fs::create_dir_all(&dir)?;
     let file = RotatingFile::open(dir.join(FILE_NAME), MAX_BYTES)?;
     log::set_boxed_logger(Box::new(FileLogger(Mutex::new(file)))).map_err(io::Error::other)?;
-    log::set_max_level(if cfg!(debug_assertions) {
+    log::set_max_level(if cfg!(any(debug_assertions, feature = "demo")) {
         LevelFilter::Debug
     } else {
         LevelFilter::Info

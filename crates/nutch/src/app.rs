@@ -37,6 +37,8 @@ struct IslandWindow {
     _window: Window,
     hit: HitWindow,
     canvas_width: f32,
+    #[cfg(any(debug_assertions, feature = "demo"))]
+    demo: Option<(crate::demo::Demo, u32)>,
 }
 
 impl IslandWindow {
@@ -75,12 +77,22 @@ impl IslandWindow {
         )?;
         island.set_acrylic(look.acrylic, false)?;
         target.SetRoot(island.visual())?;
+        #[cfg(any(debug_assertions, feature = "demo"))]
+        let demo = paint.and_then(|paint| {
+            crate::demo::Demo::new(&island, &paint.graphics, &paint.text, monitor.dpi)
+                .inspect_err(|err| log::warn!("no demo content: {err}"))
+                .ok()
+                .map(|demo| (demo, monitor.dpi))
+        });
+
         let created = Self {
             island,
             _target: target,
             _window: window,
             hit,
             canvas_width: rect.width as f32,
+            #[cfg(any(debug_assertions, feature = "demo"))]
+            demo,
         };
         created.update_hit_shape()?;
         created.hit.window().show();
@@ -110,7 +122,10 @@ struct Look {
 struct Paint {
     noise: CompositionDrawingSurface,
     _device_watch: Option<DeviceWatch>,
-    _graphics: Graphics,
+    #[cfg_attr(not(any(debug_assertions, feature = "demo")), allow(dead_code))]
+    graphics: Graphics,
+    #[cfg(any(debug_assertions, feature = "demo"))]
+    text: nutch_render::text::TextEngine,
 }
 
 impl Paint {
@@ -130,7 +145,9 @@ impl Paint {
         Ok(Self {
             noise,
             _device_watch: device_watch,
-            _graphics: graphics,
+            graphics,
+            #[cfg(any(debug_assertions, feature = "demo"))]
+            text: nutch_render::text::TextEngine::new()?,
         })
     }
 }
@@ -181,6 +198,19 @@ impl App {
         for window in &self.islands {
             if let Err(err) = window.island.set_acrylic(acrylic, true) {
                 log::error!("surface cross-fade failed: {err}");
+            }
+        }
+    }
+
+    /// A minute passed: redraw the demo clocks.
+    #[cfg(any(debug_assertions, feature = "demo"))]
+    fn tick(&mut self) {
+        let Some(paint) = &self.paint else { return };
+        for window in &mut self.islands {
+            if let Some((demo, dpi)) = &mut window.demo
+                && let Err(err) = demo.tick(&paint.graphics, &paint.text, *dpi)
+            {
+                log::warn!("demo clock: {err}");
             }
         }
     }
@@ -266,6 +296,9 @@ pub fn run() -> Result<()> {
     #[cfg(debug_assertions)]
     crate::debug_keys::register(app.controller.hwnd());
 
+    #[cfg(any(debug_assertions, feature = "demo"))]
+    crate::demo::schedule_tick(app.controller.hwnd());
+
     let mut message = MSG::default();
     loop {
         // SAFETY: `message` is a valid out pointer.
@@ -283,6 +316,16 @@ pub fn run() -> Result<()> {
                 log::warn!("KillTimer failed: {err}");
             }
             app.rebuild();
+            continue;
+        }
+        #[cfg(any(debug_assertions, feature = "demo"))]
+        if message.message == WM_TIMER
+            && message.hwnd == app.controller.hwnd()
+            && message.wParam.0 == crate::demo::CLOCK_TIMER
+        {
+            app.tick();
+            // Replaces the timer with one for the next minute.
+            crate::demo::schedule_tick(message.hwnd);
             continue;
         }
         if message.hwnd == app.controller.hwnd() {
