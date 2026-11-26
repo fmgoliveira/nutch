@@ -6,5 +6,6 @@ pub mod brightness;
 pub mod glazewm;
 mod image;
 pub mod media;
+pub mod network;
 pub mod power;
 mod wmi;

@@ -3,6 +3,7 @@
 mod active_window;
 mod battery;
 mod clock;
+mod glyph;
 mod media;
 mod workspaces;
 
@@ -45,6 +46,7 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
         widget.map(|widget| Box::new(widget) as Box<dyn Item>)
     }
     match name {
+        "wifi" => Some(boxed(glyph::Glyph::new(ctx, glyph::Kind::Wifi))),
         "battery" => Some(boxed(battery::BatteryItem::new(ctx))),
         "media" => Some(boxed(media::Chip::new(ctx))),
         "active_window" => Some(boxed(active_window::Window::new(ctx))),

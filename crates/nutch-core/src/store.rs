@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::media::Media;
+use crate::network::Network;
 use crate::power::Battery;
 
 /// Premultiplied BGRA pixels, row by row from the top.
@@ -43,6 +44,8 @@ pub struct Store {
     /// `None` while GlazeWM cannot be reached.
     pub workspaces: Option<Vec<WorkspaceMonitor>>,
     pub audio: Audio,
+    /// `None` until first read.
+    pub network: Option<Network>,
     /// `None` without a battery.
     pub battery: Option<Battery>,
     /// The internal panel, 0 to 100.
