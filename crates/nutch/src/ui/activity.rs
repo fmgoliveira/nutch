@@ -2,15 +2,27 @@
 
 use nutch_core::activity::{Activity, Kind, Payload};
 use nutch_core::text::TypeToken;
+use nutch_render::text::TextVisual;
 use windows::UI::Composition::{CompositionObject, ContainerVisual};
 use windows::core::Result;
 
-use super::parts::{Equalizer, art, media_color};
+use super::parts::{Bar, Equalizer, art, glyph, media_color};
 use super::{Ctx, center_on, container, place};
+
+/// `docs/blueprint.html`: the height of a level bar.
+const HUD_BAR: f32 = 6.0;
 
 pub struct ActivityView {
     root: ContainerVisual,
     shown: Option<(Kind, Payload)>,
+    /// The parts of a level bar that retargets in place.
+    level: Option<LevelView>,
+}
+
+struct LevelView {
+    icon: TextVisual,
+    bar: Bar,
+    value: TextVisual,
 }
 
 impl ActivityView {
@@ -23,7 +35,11 @@ impl ActivityView {
         )?;
         center_on(&root, body, 0.0)?;
         layer.Children()?.InsertAtTop(&root)?;
-        Ok(Self { root, shown: None })
+        Ok(Self {
+            root,
+            shown: None,
+            level: None,
+        })
     }
 
     /// Shows `activity`, rebuilding only when it changed.
@@ -32,10 +48,67 @@ impl ActivityView {
         if self.shown.as_ref() == Some(&wanted) {
             return Ok(());
         }
-        self.root.Children()?.RemoveAll()?;
         let size = self.root.Size()?;
+        // A bar that is already up moves to the new value without flicker.
+        if let (Payload::Level { icon, percent }, Some(view)) = (&activity.payload, &mut self.level)
+        {
+            ctx.set_label(
+                &mut view.icon,
+                &icon.to_string(),
+                TypeToken::Icon,
+                ctx.primary(),
+            )?;
+            ctx.set_label(
+                &mut view.value,
+                &percent.to_string(),
+                TypeToken::Compact,
+                ctx.primary(),
+            )?;
+            view.bar
+                .spring_to(f32::from(*percent) / 100.0, ctx.tokens.motion.spring.morph)?;
+            self.shown = Some(wanted);
+            return Ok(());
+        }
+        self.level = None;
+        self.root.Children()?.RemoveAll()?;
         let padding = ctx.px(ctx.tokens.island.padding);
         match &activity.payload {
+            Payload::Level { icon, percent } => {
+                let gap = ctx.px(ctx.tokens.island.gap);
+                let side = ctx.px(ctx.tokens.icon.size);
+                // Room for three digits, so the bar does not move.
+                let digits = ctx.label("100", TypeToken::Compact, ctx.primary(), None)?;
+                let room = digits.size().0;
+                let width = size.X - 2.0 * padding - side - room - 2.0 * gap;
+                let height = ctx.px(HUD_BAR);
+                let view = LevelView {
+                    icon: glyph(ctx, *icon, TypeToken::Icon, ctx.primary())?,
+                    bar: Bar::new(ctx, width, height)?,
+                    value: ctx.label(
+                        &percent.to_string(),
+                        TypeToken::Compact,
+                        ctx.primary(),
+                        None,
+                    )?,
+                };
+                place(view.icon.visual(), padding, (size.Y - side) / 2.0)?;
+                place(
+                    &view.bar.root,
+                    padding + side + gap,
+                    (size.Y - height) / 2.0,
+                )?;
+                place(
+                    view.value.visual(),
+                    size.X - padding - room,
+                    (size.Y - view.value.size().1) / 2.0,
+                )?;
+                view.bar.set(f32::from(*percent) / 100.0)?;
+                let children = self.root.Children()?;
+                children.InsertAtTop(view.icon.visual())?;
+                children.InsertAtTop(&view.bar.root)?;
+                children.InsertAtTop(view.value.visual())?;
+                self.level = Some(view);
+            }
             Payload::Media(media) => {
                 let side = ctx.px(ctx.tokens.size.compact.height - ctx.tokens.island.gap);
                 let cover = art(

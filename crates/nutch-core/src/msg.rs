@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::config::{Config, ConfigError};
 use crate::media::Media;
-use crate::store::WorkspaceMonitor;
+use crate::store::{Audio, WorkspaceMonitor};
 
 #[derive(Clone, Debug)]
 pub enum Msg {
@@ -16,6 +16,10 @@ pub enum Msg {
     Workspaces(Option<Vec<WorkspaceMonitor>>),
     /// What is playing, or `None`.
     Media(Option<Arc<Media>>),
+    /// Volumes, and whether they come from a switch of device.
+    Audio(Audio, bool),
+    /// The panel brightness, and whether it is a change.
+    Brightness(u8, bool),
     /// From the fake provider of debug builds.
     Debug(String),
 }

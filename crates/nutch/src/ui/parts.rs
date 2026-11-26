@@ -169,7 +169,6 @@ impl Bar {
     }
 
     /// Springs to a new value, retargeting one already moving.
-    #[allow(dead_code)] // The HUD uses it.
     pub fn spring_to(&self, fraction: f32, spring: nutch_core::tokens::Spring) -> Result<()> {
         anim::spring(&self.fill.geometry, "Size.X", self.length(fraction), spring)
     }
