@@ -36,6 +36,7 @@ pub enum Msg {
     /// Bytes a second, down and up.
     Traffic(u64, u64),
     Disks(Vec<crate::stats::Volume>),
+    Weather(crate::weather::Weather),
     /// From the fake provider of debug builds.
     Debug(String),
 }

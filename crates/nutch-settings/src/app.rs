@@ -148,10 +148,16 @@ impl Settings {
             repaint.request_repaint();
         })
         .ok();
-        // Debug builds can start on a given page, to look at it.
-        let wanted = cfg!(debug_assertions)
-            .then(|| std::env::var("NUTCH_SETTINGS_PAGE").ok())
-            .flatten();
+        // The island opens on a given page; debug builds can also be told by
+        // the environment, to look at one.
+        let wanted = std::env::args()
+            .skip_while(|arg| arg != "--page")
+            .nth(1)
+            .or_else(|| {
+                cfg!(debug_assertions)
+                    .then(|| std::env::var("NUTCH_SETTINGS_PAGE").ok())
+                    .flatten()
+            });
         let page = PAGES
             .into_iter()
             .find(|(_, name, ..)| Some(*name) == wanted.as_deref())

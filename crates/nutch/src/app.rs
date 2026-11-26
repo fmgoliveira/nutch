@@ -249,6 +249,7 @@ impl App {
                 }
             }
             Action::Open(address) => system::open(&address),
+            Action::Settings(page) => open_settings(Some(page)),
         }
     }
 
@@ -533,7 +534,7 @@ impl App {
     fn command(&mut self, command: tray::Command) {
         use tray::Command;
         match command {
-            Command::Settings => open_settings(),
+            Command::Settings => open_settings(None),
             Command::TogglePause => {
                 self.hidden = !self.hidden;
                 self.rebuild();
@@ -687,6 +688,10 @@ impl App {
             }
             Msg::Disks(volumes) => {
                 self.store.stats.volumes = volumes;
+                self.refresh();
+            }
+            Msg::Weather(weather) => {
+                self.store.weather = Some(weather);
                 self.refresh();
             }
             Msg::Debug(text) => log::debug!("{text}"),
@@ -1023,7 +1028,7 @@ impl App {
                     return true;
                 }
                 window::WM_APP_SECOND_LAUNCH => {
-                    open_settings();
+                    open_settings(None);
                     return true;
                 }
                 window::WM_APP_TASKBAR => {
@@ -1278,13 +1283,16 @@ fn message_loop() -> Result<()> {
 }
 
 /// Starts the settings app next to this executable, on the same config.
-fn open_settings() {
+fn open_settings(page: Option<&str>) {
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
     let mut command = std::process::Command::new(exe.with_file_name("nutch-settings.exe"));
     if let Some(path) = file::path() {
         command.arg("--config").arg(path);
+    }
+    if let Some(page) = page {
+        command.arg("--page").arg(page);
     }
     if let Err(err) = command.spawn() {
         log::warn!("cannot start the settings app: {err}");

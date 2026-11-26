@@ -91,6 +91,8 @@ pub struct Store {
     pub window: Option<ActiveWindow>,
     /// What the System view and the stat rings show.
     pub stats: Stats,
+    /// `None` until first heard.
+    pub weather: Option<crate::weather::Weather>,
 }
 
 /// The GlazeWM workspaces of one monitor.
