@@ -145,7 +145,7 @@ impl ActivityView {
                 let ink = if *on { ctx.primary() } else { ctx.secondary() };
                 let lock = if *on { LOCKED } else { UNLOCKED };
                 let picture = glyph(ctx, lock, TypeToken::Icon, ink)?;
-                let state = if *on { "ON" } else { "OFF" };
+                let state = if *on { "on" } else { "off" };
                 let text = format!("{name} {state}");
                 let words = ctx.label(&text, TypeToken::Body, ink, None)?;
                 let (width, height) = words.size();
