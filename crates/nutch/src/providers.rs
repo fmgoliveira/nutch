@@ -8,7 +8,7 @@ use nutch_core::provider::{Demand, Host, Provider, ProviderConfig};
 use nutch_providers::glazewm;
 
 /// Whether any profile puts the widget in a compact slot.
-fn used(config: &Config, widget: &str) -> bool {
+pub fn used(config: &Config, widget: &str) -> bool {
     config.profiles.values().any(|profile| {
         let slots = &profile.compact;
         [&slots.left, &slots.center, &slots.right]

@@ -1,10 +1,32 @@
 //! The latest of everything the providers reported.
 
+use std::sync::Arc;
+
+/// Premultiplied BGRA pixels, row by row from the top.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pixels {
+    pub width: u32,
+    pub height: u32,
+    pub data: Vec<u8>,
+}
+
+/// The window in front.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActiveWindow {
+    pub title: String,
+    pub exe: String,
+    pub class: String,
+    pub handle: isize,
+    pub icon: Option<Arc<Pixels>>,
+}
+
 /// Each widget task adds its own part.
 #[derive(Clone, Debug, Default)]
 pub struct Store {
     /// `None` while GlazeWM cannot be reached.
     pub workspaces: Option<Vec<WorkspaceMonitor>>,
+    /// `None` over the desktop.
+    pub window: Option<ActiveWindow>,
 }
 
 /// The GlazeWM workspaces of one monitor.

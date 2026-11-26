@@ -1,7 +1,11 @@
 //! Facts about the window in front.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use nutch_core::fullscreen::WindowInfo;
 use nutch_core::geometry::Rect;
+use nutch_core::store::{ActiveWindow, Pixels};
 use windows::Win32::Foundation::{CloseHandle, HWND, RECT};
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
@@ -10,10 +14,45 @@ use windows::Win32::UI::Shell::{
     QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetForegroundWindow, GetShellWindow, GetWindowRect, GetWindowThreadProcessId,
-    IsIconic, IsWindowVisible,
+    GetClassNameW, GetForegroundWindow, GetShellWindow, GetWindowRect, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible,
 };
 use windows::core::PWSTR;
+
+use crate::icon;
+
+/// The title, class and executable of the window in front, for the widget.
+/// `icons` caches one icon per executable path.
+pub fn active(icons: &mut HashMap<String, Option<Arc<Pixels>>>) -> Option<ActiveWindow> {
+    // SAFETY: each call accepts any window handle; the buffers are sized by
+    // their slices.
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() || hwnd == GetShellWindow() {
+            return None;
+        }
+        let mut title = [0u16; 256];
+        let length = GetWindowTextW(hwnd, &mut title).max(0) as usize;
+        let mut class = [0u16; 64];
+        let class_length = GetClassNameW(hwnd, &mut class).max(0) as usize;
+        let class = String::from_utf16_lossy(&class[..class_length]);
+        if class == "Progman" || class == "WorkerW" || class == "Shell_TrayWnd" {
+            return None;
+        }
+        let path = path_of(hwnd);
+        let icon = icons
+            .entry(path.clone())
+            .or_insert_with(|| icon::of_exe(&path).map(Arc::new))
+            .clone();
+        Some(ActiveWindow {
+            title: String::from_utf16_lossy(&title[..length]),
+            exe: path.rsplit('\\').next().unwrap_or_default().to_owned(),
+            class,
+            handle: hwnd.0 as isize,
+            icon,
+        })
+    }
+}
 
 /// The window in front, unless there is none.
 pub fn window() -> Option<WindowInfo> {

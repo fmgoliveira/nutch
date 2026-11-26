@@ -12,6 +12,7 @@ mod debug_pipe;
 mod debug_provider;
 mod foreground;
 mod hotkeys;
+mod icon;
 mod input;
 mod island_window;
 mod logger;
