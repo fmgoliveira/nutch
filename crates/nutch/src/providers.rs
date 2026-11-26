@@ -6,7 +6,7 @@ use nutch_core::config::{Config, View};
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Host, Provider, ProviderConfig};
 use nutch_core::tokens;
-use nutch_providers::{audio, brightness, glazewm, media, power};
+use nutch_providers::{audio, brightness, glazewm, media, network, power};
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
 const ART_EXPANDED: f32 = 84.0;
@@ -84,6 +84,10 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         || activities.power_low.enabled.unwrap_or(true)
     {
         let provider = power::PowerProvider::default();
+        start(host, Box::new(provider), tx, config);
+    }
+    if used(config, "wifi") {
+        let provider = network::NetworkProvider::default();
         start(host, Box::new(provider), tx, config);
     }
     #[cfg(debug_assertions)]

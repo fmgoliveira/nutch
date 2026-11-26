@@ -12,6 +12,7 @@ pub mod hotkey;
 pub mod island;
 pub mod media;
 pub mod msg;
+pub mod network;
 pub mod power;
 pub mod provider;
 pub mod shape;

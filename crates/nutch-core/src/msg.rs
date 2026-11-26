@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::config::{Config, ConfigError};
 use crate::media::Media;
+use crate::network::Network;
 use crate::power::Battery;
 use crate::store::{Audio, WorkspaceMonitor};
 
@@ -23,6 +24,7 @@ pub enum Msg {
     Brightness(u8, bool),
     /// The battery, or `None` without one.
     Battery(Option<Battery>),
+    Network(Network),
     /// From the fake provider of debug builds.
     Debug(String),
 }
