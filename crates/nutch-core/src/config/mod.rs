@@ -223,7 +223,7 @@ impl Default for Behavior {
             stash_hotkey: "Win+Alt+N".to_owned(),
             hide_in_fullscreen: true,
             edge_reveal: true,
-            reveal_delay: Dur::millis(250),
+            reveal_delay: Dur::millis(450),
             app_rules: Vec::new(),
             scroll: Scroll::default(),
         }

@@ -1,5 +1,6 @@
 //! Debug builds only: `\\.\pipe\nutch-debug` accepts the lines `f1` to `f4`,
-//! which act like the debug hotkeys, and `open`, which opens every island. `tools/perf.ps1 -Animate` uses it.
+//! which act like the debug hotkeys, `open`, which opens every island, `stash`, and `push`, which stands for the
+//! pointer reaching the top edge. `tools/perf.ps1 -Animate` uses it.
 
 use std::fs::File;
 use std::io::{BufRead, BufReader};
@@ -31,7 +32,7 @@ pub fn serve(controller: HWND) {
 
 /// The hotkey id (see `debug_keys`) a command stands for.
 fn hotkey_id(command: &str) -> Option<usize> {
-    ["f1", "f2", "f3", "f4", "open"]
+    ["f1", "f2", "f3", "f4", "open", "stash", "push"]
         .iter()
         .position(|name| *name == command.trim())
 }

@@ -908,8 +908,14 @@ impl App {
     fn apply_debug_key(&mut self, key: crate::debug_keys::Key) {
         use crate::debug_keys::Key;
         log::debug!("debug key");
-        if matches!(key, Key::OpenAll) {
-            self.broadcast(Event::OpenHotkey);
+        let event = match key {
+            Key::OpenAll => Some(Event::OpenHotkey),
+            Key::Stash => Some(Event::StashHotkey),
+            Key::Push => Some(Event::EdgeReveal),
+            _ => None,
+        };
+        if let Some(event) = event {
+            self.broadcast(event);
             return;
         }
         if matches!(key, Key::ToggleShape) {
@@ -918,7 +924,7 @@ impl App {
         for window in &self.islands {
             let result = match key {
                 Key::Size(target, spring) => window.island.set_target(target, spring),
-                Key::OpenAll => Ok(()),
+                Key::OpenAll | Key::Stash | Key::Push => Ok(()),
                 Key::ToggleShape => window
                     .island
                     .set_variant(self.look.variant, tokens::get().motion.spring.morph),
