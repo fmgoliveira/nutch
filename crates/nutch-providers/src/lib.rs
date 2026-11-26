@@ -8,5 +8,7 @@ pub mod glazewm;
 mod image;
 pub mod media;
 pub mod network;
+mod poll;
 pub mod power;
+pub mod stats;
 mod wmi;

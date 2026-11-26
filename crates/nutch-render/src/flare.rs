@@ -12,8 +12,8 @@ use windows::UI::Composition::{
     CompositionBrush, CompositionObject, CompositionPath, Compositor, ContainerVisual, SpriteVisual,
 };
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D_SIZE_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED,
-    D2D1_FIGURE_END_OPEN,
+    D2D_SIZE_F, D2D1_FIGURE_BEGIN, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW,
+    D2D1_FIGURE_END, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL, D2D1_FACTORY_TYPE_SINGLE_THREADED,
@@ -217,8 +217,21 @@ pub fn add(
     Ok(Flare { fills, holder })
 }
 
+/// An open line through `points`, in pixels, to be stroked.
+pub fn polyline(points: &[Vector2]) -> Result<CompositionPath> {
+    path_through(points, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_OPEN)
+}
+
 /// A filled polygon through `points`, in pixels.
 pub fn polygon(points: &[Vector2]) -> Result<CompositionPath> {
+    path_through(points, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED)
+}
+
+fn path_through(
+    points: &[Vector2],
+    begin: D2D1_FIGURE_BEGIN,
+    end: D2D1_FIGURE_END,
+) -> Result<CompositionPath> {
     let [first, rest @ ..] = points else {
         return Err(windows::Win32::Foundation::E_INVALIDARG.into());
     };
@@ -227,11 +240,11 @@ pub fn polygon(points: &[Vector2]) -> Result<CompositionPath> {
         let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
         let geometry = factory.CreatePathGeometry()?;
         let sink = geometry.Open()?;
-        sink.BeginFigure(*first, D2D1_FIGURE_BEGIN_FILLED);
+        sink.BeginFigure(*first, begin);
         for point in rest {
             sink.AddLine(*point);
         }
-        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+        sink.EndFigure(end);
         sink.Close()?;
         let source: IGeometrySource2D = Source(geometry.cast()?).into();
         CompositionPath::Create(&source)

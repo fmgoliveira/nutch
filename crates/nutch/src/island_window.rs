@@ -4,7 +4,7 @@
 use nutch_core::action::Action;
 use nutch_core::activity::Activity;
 use nutch_core::clock::Tick;
-use nutch_core::config::{Config, Profile};
+use nutch_core::config::{Config, Profile, View};
 use nutch_core::geometry::{Rect, scale_for_dpi, window_rect};
 use nutch_core::hit::{Button, HitShape, hit_shape};
 use nutch_core::island::{Direction, Effect, Event, State, Visible, spring_for, step};
@@ -90,6 +90,8 @@ pub struct IslandWindow {
     pub state: State,
     pub monitor: Rect,
     pub device: String,
+    /// What this monitor's island is made of.
+    profile: Profile,
     canvas: (f32, f32),
     pub scale: f32,
     pub dpi: u32,
@@ -165,6 +167,7 @@ impl IslandWindow {
             state: State::new(profile.views.len()),
             monitor: monitor.rect,
             device: monitor.device.clone(),
+            profile,
             canvas: (rect.width as f32, rect.height as f32),
             scale,
             dpi: monitor.dpi,
@@ -552,6 +555,24 @@ impl IslandWindow {
         let window = window_rect(self.monitor, self.scale);
         let (x, y) = (x - window.x, y - window.y);
         x >= shape.left && x < shape.right && y >= shape.top && y < shape.bottom
+    }
+
+    /// Whether `view` is the one on screen.
+    pub fn showing(&self, view: View) -> bool {
+        match self.state.visible() {
+            Visible::Expanded(index) => self.profile.views.get(index) == Some(&view),
+            _ => false,
+        }
+    }
+
+    /// Whether the island is on screen with this widget in a compact slot.
+    pub fn shows_widget(&self, config: &Config, name: &str) -> bool {
+        let slots = &self.profile.compact;
+        !matches!(self.state.visible(), Visible::Hidden | Visible::Stashed)
+            && !config.widgets.hidden.iter().any(|hidden| hidden == name)
+            && [&slots.left, &slots.center, &slots.right]
+                .into_iter()
+                .any(|slot| slot.iter().any(|widget| widget == name))
     }
 
     pub fn expanded(&self) -> bool {

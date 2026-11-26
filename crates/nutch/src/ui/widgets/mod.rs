@@ -5,6 +5,7 @@ mod battery;
 mod clock;
 mod glyph;
 mod media;
+mod stat;
 mod workspaces;
 
 use nutch_core::action::Action;
@@ -57,6 +58,8 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
         "wifi" => Some(boxed(glyph::Glyph::new(ctx, glyph::Kind::Wifi))),
         "battery" => Some(boxed(battery::BatteryItem::new(ctx))),
         "media" => Some(boxed(media::Bars::new(ctx))),
+        "cpu" => Some(boxed(stat::Stat::new(ctx, stat::Kind::Cpu))),
+        "ram" => Some(boxed(stat::Stat::new(ctx, stat::Kind::Ram))),
         "active_window" => Some(boxed(active_window::Window::new(ctx))),
         "clock" => Some(boxed(clock::Clock::new(ctx))),
         "workspaces" => Some(boxed(workspaces::Workspaces::new(ctx))),
