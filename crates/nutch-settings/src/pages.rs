@@ -95,7 +95,8 @@ pub fn appearance(ui: &mut Ui, config: &mut Config) {
             "Distance from the top",
             "For the floating pill, in pixels",
             &mut a.offset_top,
-            4.0..=6.0,
+            0.0..=32.0,
+            1.0,
         );
         divider(ui);
         choice(
@@ -141,6 +142,7 @@ pub fn appearance(ui: &mut Ui, config: &mut Config) {
             "Higher is slower",
             &mut a.motion_scale,
             0.5..=2.0,
+            0.1,
         );
         divider(ui);
         choice(
