@@ -315,6 +315,8 @@ pub struct Activities {
     pub notification: ActivityOverride,
     #[serde(rename = "language.changed")]
     pub language_changed: ActivityOverride,
+    #[serde(rename = "keyboard.lock_keys")]
+    pub keyboard_lock_keys: ActivityOverride,
     #[serde(rename = "workspace.changed")]
     pub workspace_changed: ActivityOverride,
 }
@@ -549,9 +551,23 @@ impl Default for Controls {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Media {
+    /// Pause the other players when one starts.
+    pub pause_others: bool,
+}
+
+impl Default for Media {
+    fn default() -> Self {
+        Media { pause_others: true }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Widgets {
+    pub media: Media,
     pub clock: Clock,
     pub workspaces: Workspaces,
     pub claude: Claude,

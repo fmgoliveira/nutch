@@ -20,6 +20,7 @@ mod instance;
 mod island_window;
 mod keys;
 mod language;
+mod lock_keys;
 mod logger;
 mod monitors;
 mod paint;

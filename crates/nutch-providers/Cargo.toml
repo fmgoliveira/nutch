@@ -20,6 +20,7 @@ windows = { workspace = true, features = [
     "Foundation_Collections",
     "Networking",
     "Networking_Connectivity",
+    "Media",
     "Media_Control",
     "Storage_Streams",
     "Win32_Graphics_Imaging",
