@@ -1,4 +1,4 @@
-//! The Appearance, Behavior, Monitors and About pages.
+//! The Appearance, Behavior, Widgets, Monitors and About pages.
 
 use eframe::egui::{
     self, Align2, ComboBox, CornerRadius, RichText, Sense, Stroke, StrokeKind, Ui, vec2,
@@ -353,6 +353,62 @@ pub fn behavior(
                     });
                 }
             },
+        );
+    });
+}
+
+/// The widgets that can be left off the closed island.
+const WIDGETS: [(&str, &str, char); 7] = [
+    ("workspaces", "Workspaces", '\u{E8A9}'),
+    ("media", "Media bars", '\u{E8D6}'),
+    ("clock", "Clock", '\u{E916}'),
+    ("wifi", "Wi-Fi", '\u{E701}'),
+    ("bluetooth", "Bluetooth", '\u{E702}'),
+    ("language", "Keyboard language", '\u{E765}'),
+    ("battery", "Battery", '\u{E83F}'),
+];
+
+pub fn widgets(ui: &mut Ui, config: &mut Config) {
+    let w = &mut config.widgets;
+    section(ui, "On the closed island", |ui| {
+        for (index, (name, label, icon)) in WIDGETS.into_iter().enumerate() {
+            if index > 0 {
+                divider(ui);
+            }
+            row(ui, icon, label, "", |ui| {
+                let mut shown = !w.hidden.iter().any(|hidden| hidden == name);
+                if switch(ui, &mut shown).changed() {
+                    w.hidden.retain(|hidden| hidden != name);
+                    if !shown {
+                        w.hidden.push(name.to_owned());
+                    }
+                }
+            });
+        }
+    });
+    section(ui, "When they show, and how", |ui| {
+        toggle(
+            ui,
+            '\u{E702}',
+            "Bluetooth only when connected",
+            "A click on it turns the radio off, so it leaves too",
+            &mut w.bluetooth.only_connected,
+        );
+        divider(ui);
+        choice(
+            ui,
+            '\u{E83F}',
+            "Battery",
+            "A ring, or the percentage",
+            &mut w.battery.style,
+        );
+        divider(ui);
+        toggle(
+            ui,
+            '\u{E765}',
+            "Always show the keyboard code",
+            "Off, it shows only away from your first layout",
+            &mut w.language.always_show,
         );
     });
 }

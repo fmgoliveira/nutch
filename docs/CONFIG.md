@@ -94,7 +94,10 @@ widgets:               # per-widget options; each widget issue defines its block
   stats: { cpu_interval: 2s, ram_interval: 5s, gpu_interval: 2s, history: 60, disk_volumes: [C, D, E, F] }
   traffic: { interval: 1s }
   updates: { winget: { interval: 4h, exclude: [Microsoft.Edge] }, scoop: { interval: 4h }, windows_update: { interval: 24h } }
-  bluetooth: { aliases: { "DOQAUS LIFE 4": headphones, "Buds": headphones } }
+  bluetooth: { aliases: { "DOQAUS LIFE 4": headphones, "Buds": headphones }, only_connected: true }
+  hidden: []                     # widgets left off the closed island, e.g. [wifi]
+  battery: { style: ring }       # ring | percent
+  language: { always_show: false }   # show the code on the first layout too
   controls:
     toggles: [wifi, bluetooth, dnd, mic_mute]
     sliders: [volume, brightness]
