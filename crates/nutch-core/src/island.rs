@@ -100,6 +100,11 @@ impl State {
         self.view
     }
 
+    /// Opens this view next, as when it was open last.
+    pub fn set_view(&mut self, view: usize) {
+        self.view = view.min(self.views.saturating_sub(1));
+    }
+
     /// Sets the number of views, keeping the current one in range.
     pub fn set_views(&mut self, views: usize) {
         self.views = views;
