@@ -51,6 +51,7 @@ use crate::language;
 use crate::lock_keys::{self, Locks};
 use crate::logger;
 use crate::monitors;
+use crate::open_app;
 use crate::paint::Paint;
 use crate::providers::{self, Commands};
 use crate::system;
@@ -277,6 +278,7 @@ impl App {
                 }
             }
             Action::Open(address) => system::open(&address),
+            Action::OpenApp(id) => open_app::open(&id),
             Action::RefreshClaude => {
                 if let Some(claude) = &self.commands.claude {
                     claude.refresh();
