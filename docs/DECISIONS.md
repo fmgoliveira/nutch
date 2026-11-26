@@ -9,7 +9,7 @@ Status: **Decided** is final. **Pending** must not be implemented until resolved
 | D3 | Language and rendering | Decided | Rust, `windows` crate (windows-rs), `Windows.UI.Composition` visual layer driven from Win32. Text and icons drawn with Direct2D/DirectWrite into `CompositionDrawingSurface`s only when content changes. |
 | D4 | Look | Decided | Acrylic glass (live blur of what's behind), comfortable spacing, clean. References: Venu (venu.nakulsrivastava.com) and NotchPixel (notchpixel.com). The YASB slate palette is **not** used. Accent = Windows accent color. |
 | D5 | Overlay | Decided | The island sits in front of other windows. It does **not** reserve screen space (no app bar). |
-| D6 | Top offset | Decided | Floating island sits **4–6 px** below the top edge, default 5 px, configurable. |
+| D6 | Top offset | Decided | Floating island sits below the top edge, **0–32 px**, default 5 px, configurable. |
 | D7 | Getting out of the way | Decided | Clicks beside the island pass through. Ghost (modifier held over island → 12% opacity, click-through), drag-through (auto ghost while dragging), stash (hotkey `Win+Alt+N`), per-app rules, fullscreen hide. |
 | D8 | Opening | Decided | **Hover** opens: pointer rests on the island for `hover_delay` (default 250 ms) → expanded. Collapses `collapse_delay` (default 400 ms) after the pointer leaves, or on Esc. Click and hotkey also open. During the delay the island is in Peek (grows 4–6 px). |
 | D9 | Expanded navigation | Decided | **Mouse scroll** switches views. **No tab icons.** Only a small animated carousel indicator (dots, active dot stretches), like Venu. Scrolling wraps; one view per 380 ms of wheel input. |

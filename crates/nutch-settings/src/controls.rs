@@ -250,9 +250,16 @@ pub fn number(
     help: &str,
     value: &mut f32,
     range: std::ops::RangeInclusive<f32>,
+    step: f64,
 ) {
+    // Whole steps need no decimals.
+    let decimals = if step < 1.0 { 1 } else { 0 };
     row(ui, icon, name, help, |ui| {
-        ui.add(Slider::new(value, range).fixed_decimals(1).step_by(0.1));
+        ui.add(
+            Slider::new(value, range)
+                .fixed_decimals(decimals)
+                .step_by(step),
+        );
     });
 }
 
