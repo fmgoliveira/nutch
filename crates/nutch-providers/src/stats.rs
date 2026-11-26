@@ -1,5 +1,6 @@
-//! CPU and memory use, from `GetSystemTimes` and `GlobalMemoryStatusEx`.
-//! Sampled only while something shows them.
+//! CPU and memory use, from `GetSystemTimes` and `GlobalMemoryStatusEx`. At
+//! the configured intervals while something shows them, else every 5 s so
+//! that the sparklines are full when the System view opens.
 
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -24,6 +25,8 @@ use crate::poll::{Poller, Source};
 
 /// The wait before the first CPU figure, which needs two readings.
 const FIRST: Duration = Duration::from_millis(500);
+/// Between readings nobody sees (`docs/ARCHITECTURE.md#data-sources`).
+const SLOW: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub struct StatsProvider(Poller);
@@ -46,6 +49,7 @@ impl Provider for StatsProvider {
                 before: None,
                 cpu_due: None,
                 ram_due: None,
+                slow: false,
             })
         })
     }
@@ -67,6 +71,7 @@ struct Sampler {
     before: Option<(u64, u64, u64)>,
     cpu_due: Option<Instant>,
     ram_due: Option<Instant>,
+    slow: bool,
 }
 
 fn times() -> Option<(u64, u64, u64)> {
@@ -172,11 +177,11 @@ impl Source for Sampler {
             if let Some(memory) = memory() {
                 self.tx.send(Msg::Memory(memory)).ok()?;
             }
-            self.ram_due = Some(now + self.ram);
+            self.ram_due = Some(now + if self.slow { SLOW } else { self.ram });
         }
         if self.cpu_due.is_none_or(|due| due <= now) {
             let reading = times();
-            let mut wait = self.cpu;
+            let mut wait = if self.slow { SLOW } else { self.cpu };
             match (self.before, reading) {
                 (Some(before), Some(reading)) => {
                     if let Some(percent) = cpu_percent(before, reading) {
@@ -190,6 +195,16 @@ impl Source for Sampler {
         }
         let due = self.cpu_due.into_iter().chain(self.ram_due).min()?;
         Some(due.saturating_duration_since(Instant::now()))
+    }
+
+    fn background(&mut self, slow: bool) {
+        if self.slow == slow {
+            return;
+        }
+        self.slow = slow;
+        // The new pace starts now; a CPU figure needs a moment to average.
+        self.ram_due = None;
+        self.cpu_due = self.before.map(|_| Instant::now() + FIRST);
     }
 
     fn rest(&mut self) {
