@@ -29,7 +29,8 @@ fn an_unknown_key_names_its_place() {
 #[test]
 fn rejects_values_out_of_range() {
     for yaml in [
-        "appearance: { offset_top: 9 }",
+        "appearance: { offset_top: 33 }",
+        "appearance: { offset_top: -1 }",
         "widgets: { clock: { format: '%Q' } }",
         "appearance: { motion_scale: 3 }",
         "appearance: { accent: blue }",
