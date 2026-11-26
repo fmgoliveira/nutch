@@ -85,6 +85,11 @@ const GHOST_CHECK_MS: u32 = 60;
 const SETTLE_TIMER: usize = 7;
 /// Past the fade itself.
 const SETTLE_AFTER_MS: u64 = 40;
+/// One-shot controller timer that makes the glass again after the charger was
+/// plugged or unplugged.
+const GLASS_TIMER: usize = 8;
+/// After the popup of the change has gone.
+const GLASS_DELAY_MS: u32 = 2500;
 
 struct App {
     config: Arc<Config>,
@@ -152,6 +157,13 @@ impl App {
 
     /// Replaces every island window with a fresh one for the current monitors.
     fn rebuild(&mut self) {
+        // A stashed island stays stashed through it.
+        let stashed: Vec<String> = self
+            .islands
+            .iter()
+            .filter(|island| island.state.stashed())
+            .map(|island| island.device.clone())
+            .collect();
         for island in &self.islands {
             self.views
                 .insert(island.device.clone(), island.state.view());
@@ -198,6 +210,11 @@ impl App {
         self.update_fullscreen();
         self.update_window();
         self.update_language(false);
+        for index in 0..self.islands.len() {
+            if stashed.contains(&self.islands[index].device) {
+                self.event(index, Event::StashHotkey);
+            }
+        }
         let kind = self.scheduler.current().map(|activity| activity.kind);
         self.broadcast(Event::Activity(kind));
     }
@@ -894,6 +911,11 @@ impl App {
         };
         let state = &tokens::get().color.state;
         if before.on_ac != now.on_ac {
+            // Windows can stop blurring behind a window on battery and does
+            // not start again for one that is already there.
+            if self.look.acrylic {
+                self.arm(GLASS_TIMER, GLASS_DELAY_MS);
+            }
             self.activity(
                 Kind::PowerPlugged,
                 Payload::Status {
@@ -1147,8 +1169,13 @@ impl App {
                     return true;
                 }
                 window::WM_APP_BATTERY_SAVER => {
+                    let was = self.battery_saver;
                     self.battery_saver = message.wParam.0 != 0;
                     self.update_surface();
+                    // The same goes for the blur after battery saver.
+                    if was && !self.battery_saver {
+                        self.arm(GLASS_TIMER, GLASS_DELAY_MS);
+                    }
                     return true;
                 }
                 window::WM_APP_SETTINGS_CHANGED => {
@@ -1256,6 +1283,12 @@ impl App {
                 self.refresh();
             }
             GHOST_TIMER => self.check_gestures(),
+            GLASS_TIMER => {
+                // SAFETY: this countdown fires once.
+                let _ = unsafe { KillTimer(controller, GLASS_TIMER) };
+                log::info!("power changed: making the islands again");
+                self.rebuild();
+            }
             SETTLE_TIMER => {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, SETTLE_TIMER) };
