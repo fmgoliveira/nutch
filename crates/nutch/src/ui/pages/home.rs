@@ -1,6 +1,7 @@
 //! The Home view: in the left of its two columns the media tile while a player
-//! has something loaded, playing or paused, else the month; the weather in the
-//! right one.
+//! has something loaded, playing or paused, else the month. The right one is
+//! the weather; beside a player it shares it with a date card, which grows
+//! into the month.
 
 use std::sync::Arc;
 
@@ -9,12 +10,15 @@ use nutch_core::action::Action;
 use nutch_core::hit::Button;
 use nutch_core::media::{Command, Media, Repeat};
 use nutch_core::text::TypeToken;
+use nutch_render::anim;
 use nutch_render::draw::Panel;
+use nutch_render::layer::Layer;
 use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::{Interface, Result};
 
 use super::Page;
-use super::calendar::Calendar;
+use super::calendar::{Calendar, DateCard, Month, VIEW_HEIGHT};
+use super::detail::{Rect, spring_to, surface};
 use super::weather::WeatherTile;
 use crate::ui::parts::{Bar, art, glyph, media_color};
 use crate::ui::{Ctx, container, place};
@@ -35,8 +39,26 @@ const SHUFFLE: char = '\u{E8B1}';
 const REPEAT_ALL: char = '\u{E8EE}';
 const REPEAT_ONE: char = '\u{E8ED}';
 
+/// The calendar grown out of the date card, over the whole view.
+struct Grown {
+    root: ContainerVisual,
+    back: nutch_render::draw::Panel,
+    content: Layer,
+    calendar: Calendar,
+}
+
 pub struct Home {
     root: ContainerVisual,
+    /// Everything that fades while the calendar is grown.
+    grid: ContainerVisual,
+    date: DateCard,
+    /// The date card was clicked.
+    open: bool,
+    grown: Option<Grown>,
+    /// A calendar on its way back, removed before the next one.
+    leaving: Option<Grown>,
+    /// The weather covers the date card, which is then faded out.
+    covered: bool,
     tile: ContainerVisual,
     calendar: Calendar,
     weather: WeatherTile,
@@ -53,19 +75,29 @@ impl Home {
     pub fn new(ctx: &Ctx) -> Result<Self> {
         let size = &ctx.tokens.size.expanded;
         let root = container(ctx.compositor, ctx.px(size.width), ctx.px(size.min_height))?;
+        let grid = container(ctx.compositor, ctx.px(size.width), ctx.px(size.min_height))?;
+        root.Children()?.InsertAtTop(&grid)?;
         let calendar = Calendar::new(ctx)?;
-        root.Children()?.InsertAtTop(&calendar.root)?;
+        grid.Children()?.InsertAtTop(&calendar.root)?;
         let tile = container(ctx.compositor, 0.0, 0.0)?;
-        root.Children()?.InsertAtTop(&tile)?;
+        grid.Children()?.InsertAtTop(&tile)?;
+        let date = DateCard::new(ctx)?;
+        grid.Children()?.InsertAtTop(&date.root)?;
+        // Over the date card, which it grows to cover.
         let weather = WeatherTile::new(ctx)?;
-        root.Children()?.InsertAtTop(&weather.root)?;
+        grid.Children()?.InsertAtTop(&weather.root)?;
         Ok(Self {
             root,
+            grid,
+            date,
+            open: false,
+            grown: None,
+            leaving: None,
+            covered: false,
             tile,
             calendar,
             weather,
             shown: None,
-
             controls: Vec::new(),
             seek: None,
         })
@@ -90,6 +122,64 @@ impl Home {
         let end = ctx.px(t.size.expanded.width) - ctx.px(t.island.padding);
         let x = left + width + ctx.px(t.island.gap);
         (x, top, end - x, height)
+    }
+
+    /// The bottom half of the right column.
+    fn date_rect(ctx: &Ctx) -> Rect {
+        let (x, top, width, height) = Self::weather_rect(ctx);
+        let half = WeatherTile::half_height(ctx, height);
+        let below = half + ctx.px(ctx.tokens.island.gap);
+        (x, top + below, width, height - below)
+    }
+
+    /// Draws, redraws or puts back the grown calendar.
+    fn grow(&mut self, ctx: &Ctx) -> Result<()> {
+        let motion = &ctx.tokens.motion;
+        if !self.open {
+            if let Some(mut grown) = self.grown.take() {
+                grown.content.hide()?;
+                spring_to(ctx, &grown.back, Self::date_rect(ctx))?;
+                let duration = &motion.duration;
+                anim::ease(
+                    &grown.root,
+                    "Opacity",
+                    Some(1.0),
+                    0.0,
+                    duration.base,
+                    duration.fast,
+                )?;
+                let (delay, fade) = (motion.content.out_ms, motion.content.in_ms);
+                anim::ease(&self.grid, "Opacity", None, 1.0, delay, fade)?;
+                self.leaving = Some(grown);
+            }
+            return Ok(());
+        }
+        if let Some(grown) = &mut self.grown {
+            return grown.calendar.update(ctx, Month::rect(ctx));
+        }
+        if let Some(old) = self.leaving.take() {
+            self.root.Children()?.Remove(&old.root)?;
+        }
+        let size = &ctx.tokens.size.expanded;
+        let page = (ctx.px(size.width), ctx.px(size.max_height));
+        let root = container(ctx.compositor, page.0, page.1)?;
+        self.root.Children()?.InsertAtTop(&root)?;
+        let back = surface(ctx, (0.0, 0.0), Self::date_rect(ctx))?;
+        spring_to(ctx, &back, Month::rect(ctx))?;
+        root.Children()?.InsertAtTop(&back.visual)?;
+        let mut content = Layer::new(ctx.compositor, &root)?;
+        let mut calendar = Calendar::grown(ctx)?;
+        content.content().Children()?.InsertAtTop(&calendar.root)?;
+        calendar.update(ctx, Month::rect(ctx))?;
+        content.show(page, (page.0 / 2.0, ctx.px(VIEW_HEIGHT) / 2.0), ctx.scale)?;
+        anim::ease(&self.grid, "Opacity", None, 0.0, 0, motion.content.out_ms)?;
+        self.grown = Some(Grown {
+            root,
+            back,
+            content,
+            calendar,
+        });
+        Ok(())
     }
 
     fn build(&mut self, ctx: &Ctx, media: &Media) -> Result<()> {
@@ -210,12 +300,33 @@ impl Page for Home {
     }
 
     fn height(&self, ctx: &Ctx) -> f32 {
-        ctx.tokens.size.expanded.min_height
+        if self.open {
+            VIEW_HEIGHT
+        } else {
+            ctx.tokens.size.expanded.min_height
+        }
     }
 
     fn update(&mut self, ctx: &Ctx) -> Result<()> {
-        self.weather.update(ctx, Self::weather_rect(ctx))?;
         let media = ctx.store.media.as_ref();
+        let player = media.is_some();
+        self.weather.update(ctx, Self::weather_rect(ctx), player)?;
+        self.date.root.SetIsVisible(player)?;
+        if player {
+            self.date.update(ctx, Self::date_rect(ctx))?;
+        }
+        let covered = self.weather.covers();
+        if covered != self.covered {
+            let content = &ctx.tokens.motion.content;
+            let (to, delay) = if covered {
+                (0.0, 0)
+            } else {
+                (1.0, content.out_ms)
+            };
+            anim::ease(&self.date.root, "Opacity", None, to, delay, content.out_ms)?;
+            self.covered = covered;
+        }
+        self.grow(ctx)?;
         // The day can change while nothing else does.
         self.calendar.root.SetIsVisible(media.is_none())?;
         if media.is_none() {
@@ -239,18 +350,48 @@ impl Page for Home {
     fn rest(&mut self) {
         self.calendar.reset();
         self.weather.reset();
+        self.open = false;
+        // Gone at once: nobody sees it leave.
+        for grown in [self.grown.take(), self.leaving.take()]
+            .into_iter()
+            .flatten()
+        {
+            let removed = self
+                .root
+                .Children()
+                .and_then(|children| children.Remove(&grown.root))
+                .and_then(|()| anim::stop(&self.grid, "Opacity"))
+                .and_then(|()| self.grid.SetOpacity(1.0));
+            if let Err(err) = removed {
+                log::warn!("calendar: {err}");
+            }
+        }
     }
 
     fn tiles(&self) -> Vec<Visual> {
-        [&self.tile, &self.calendar.root, &self.weather.root]
-            .into_iter()
-            .filter_map(|visual| visual.cast().ok())
-            .collect()
+        [
+            &self.tile,
+            &self.calendar.root,
+            &self.date.root,
+            &self.weather.root,
+        ]
+        .into_iter()
+        .filter_map(|visual| visual.cast().ok())
+        .collect()
     }
 
     fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {
         if button != Button::Left {
             return None;
+        }
+        if self.open {
+            // The date panel is the way back.
+            let grown = self.grown.as_mut()?;
+            if grown.calendar.on_panel(x, y) {
+                self.open = false;
+                return Some(Action::Redraw);
+            }
+            return grown.calendar.click(ctx, x, y).then_some(Action::Redraw);
         }
         match self.weather.click(ctx, x, y) {
             Ok(true) => return Some(Action::Redraw),
@@ -259,6 +400,11 @@ impl Page for Home {
         }
         if self.shown.is_none() {
             return self.calendar.click(ctx, x, y).then_some(Action::Redraw);
+        }
+        let (left, top, width, height) = Self::date_rect(ctx);
+        if !self.covered && x >= left && x < left + width && y >= top && y < top + height {
+            self.open = true;
+            return Some(Action::Redraw);
         }
         // Targets are at least `size.hit_min` square.
         let hit = ctx.px(ctx.tokens.size.hit_min);

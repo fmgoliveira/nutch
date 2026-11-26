@@ -25,7 +25,7 @@ const NEXT: char = '\u{E76C}';
 /// The month's name and the weekday headings, then six weeks.
 const ROWS: f32 = 8.0;
 /// The island height of the Calendar view.
-const VIEW_HEIGHT: f32 = 320.0;
+pub const VIEW_HEIGHT: f32 = 320.0;
 /// The padding of the tile and the width of the date panel, in the Home tile
 /// and in the Calendar view.
 const SMALL: (f32, f32) = (10.0, 100.0);
@@ -56,6 +56,8 @@ pub struct Calendar {
     pub root: ContainerVisual,
     /// The larger type of the Calendar view.
     large: bool,
+    /// Drawn on a surface that is already there.
+    bare: bool,
     offset: i32,
     selected: Option<NaiveDate>,
     frame: Option<Frame>,
@@ -77,6 +79,7 @@ impl Calendar {
         Ok(Self {
             root: empty()?,
             large: false,
+            bare: false,
             offset: 0,
             selected: None,
             frame: None,
@@ -88,6 +91,25 @@ impl Calendar {
             days: None,
             leaving: None,
         })
+    }
+
+    /// The large calendar without a surface of its own, to grow out of the
+    /// date card.
+    pub fn grown(ctx: &Ctx) -> Result<Self> {
+        let mut calendar = Self::new(ctx)?;
+        calendar.large = true;
+        calendar.bare = true;
+        Ok(calendar)
+    }
+
+    /// Whether `(x, y)` on the page is on the date panel.
+    pub fn on_panel(&self, x: f32, y: f32) -> bool {
+        let Some(frame) = self.frame else {
+            return false;
+        };
+        let (left, top, _, height) = frame.rect;
+        let (padding, panel) = (self.layout.padding, self.layout.panel);
+        (left..left + padding + panel).contains(&x) && (top..top + height).contains(&y)
     }
 
     /// Back to today, for the next time the tile is seen.
@@ -161,7 +183,9 @@ impl Calendar {
             t.color.tile.color,
             t.color.tile.opacity,
         )?;
-        children.InsertAtTop(&back.visual)?;
+        if !self.bare {
+            children.InsertAtTop(&back.visual)?;
+        }
         let dates = Panel::new(
             ctx.compositor,
             panel,
@@ -392,6 +416,76 @@ impl Calendar {
     }
 }
 
+/// Today at a glance, under the weather while there is a player.
+pub struct DateCard {
+    pub root: ContainerVisual,
+    shown: Option<(NaiveDate, (f32, f32, f32, f32))>,
+}
+
+impl DateCard {
+    pub fn new(ctx: &Ctx) -> Result<Self> {
+        Ok(Self {
+            root: container(ctx.compositor, 0.0, 0.0)?,
+            shown: None,
+        })
+    }
+
+    /// Draws the card at `rect` on the page if the day or the place changed.
+    pub fn update(&mut self, ctx: &Ctx, rect: (f32, f32, f32, f32)) -> Result<()> {
+        let today = Local::now().date_naive();
+        if self.shown == Some((today, rect)) {
+            return Ok(());
+        }
+        let t = &ctx.tokens;
+        let (left, top, width, height) = rect;
+        let children = self.root.Children()?;
+        children.RemoveAll()?;
+        self.root.SetSize(v2(width, height))?;
+        place(&self.root, left, top)?;
+        let radius = ctx.px(t.radius.island_max - t.island.padding);
+        let back = Panel::new(
+            ctx.compositor,
+            width,
+            height,
+            radius,
+            t.color.tile.color,
+            t.color.tile.opacity,
+        )?;
+        children.InsertAtTop(&back.visual)?;
+        let padding = ctx.px(SMALL.0 + t.space[0]);
+        let gap = ctx.px(t.island.gap);
+        let number = ctx.label(
+            &today.day().to_string(),
+            TypeToken::DisplayLg,
+            ctx.primary(),
+            None,
+        )?;
+        place(number.visual(), padding, (height - number.size().1) / 2.0)?;
+        let x = padding + number.size().0 + gap;
+        let limit = Some((width - x - padding) / ctx.scale);
+        let weekday = ctx.label(
+            &today.format("%A").to_string(),
+            TypeToken::Body,
+            (ctx.accent, 1.0),
+            limit,
+        )?;
+        let month = ctx.label(
+            &today.format("%B %Y").to_string(),
+            TypeToken::Caption,
+            ctx.secondary(),
+            limit,
+        )?;
+        let y = (height - weekday.size().1 - month.size().1) / 2.0;
+        place(weekday.visual(), x, y)?;
+        place(month.visual(), x, y + weekday.size().1)?;
+        children.InsertAtTop(number.visual())?;
+        children.InsertAtTop(weekday.visual())?;
+        children.InsertAtTop(month.visual())?;
+        self.shown = Some((today, rect));
+        Ok(())
+    }
+}
+
 /// The Calendar view: the month over the whole page.
 pub struct Month {
     root: ContainerVisual,
@@ -410,7 +504,8 @@ impl Month {
         Ok(page)
     }
 
-    fn rect(ctx: &Ctx) -> (f32, f32, f32, f32) {
+    /// Where the large calendar goes on a page.
+    pub fn rect(ctx: &Ctx) -> (f32, f32, f32, f32) {
         let t = &ctx.tokens;
         let padding = ctx.px(t.island.padding);
         // The indicator takes a gap, its dots and a gap below the tile.
