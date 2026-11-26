@@ -17,7 +17,7 @@ use nutch_core::island::{Direction, Effect, Event};
 use nutch_core::msg::Msg;
 use nutch_core::provider::Host;
 use nutch_core::shape::{Target, Variant};
-use nutch_core::store::Store;
+use nutch_core::store::{Pixels, Store};
 use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens::{self, Rgb};
 use windows::System::DispatcherQueueController;
@@ -64,6 +64,8 @@ struct App {
     started: Instant,
     store: Store,
     accent: Rgb,
+    /// One icon per executable path, for the active window.
+    icons: HashMap<String, Option<Arc<Pixels>>>,
     /// The view each monitor showed last, by device name.
     views: HashMap<String, usize>,
     islands: Vec<IslandWindow>,
@@ -126,6 +128,7 @@ impl App {
         self.watch_expanded();
         self.refresh();
         self.update_fullscreen();
+        self.update_window();
         let kind = self.scheduler.current().map(|activity| activity.kind);
         self.broadcast(Event::Activity(kind));
     }
@@ -227,14 +230,29 @@ impl App {
         }
     }
 
+    /// Rereads the window in front, if a widget shows it.
+    fn update_window(&mut self) {
+        if !providers::used(&self.config, "active_window") {
+            return;
+        }
+        let window = foreground::active(&mut self.icons);
+        if window != self.store.window {
+            self.store.window = window;
+            self.refresh();
+        }
+    }
+
     fn win_event(&mut self, kind: usize) {
         if kind == winevents::FOREGROUND {
             if let Some(events) = &mut self.win_events {
                 events.follow_foreground();
             }
             self.update_fullscreen();
+            self.update_window();
         } else if kind == winevents::MOVED {
             self.update_fullscreen();
+        } else {
+            self.update_window();
         }
     }
 
@@ -677,6 +695,7 @@ pub fn run(config: Config) -> Result<()> {
         store: Store::default(),
         accent: tokens::get().color.ink.primary,
         views: HashMap::new(),
+        icons: HashMap::new(),
         scheduler: Scheduler::default(),
         expanded_input: None,
         win_events: None,

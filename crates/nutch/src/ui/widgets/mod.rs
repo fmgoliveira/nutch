@@ -1,5 +1,6 @@
 //! The widgets of the compact slots.
 
+mod active_window;
 mod clock;
 mod workspaces;
 
@@ -42,6 +43,7 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
         widget.map(|widget| Box::new(widget) as Box<dyn Item>)
     }
     match name {
+        "active_window" => Some(boxed(active_window::Window::new(ctx))),
         "clock" => Some(boxed(clock::Clock::new(ctx))),
         "workspaces" => Some(boxed(workspaces::Workspaces::new(ctx))),
         _ => None,
