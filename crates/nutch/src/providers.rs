@@ -12,7 +12,7 @@ use nutch_providers::{
 };
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
-const ART_EXPANDED: f32 = 84.0;
+const ART_EXPANDED: f32 = 144.0;
 
 /// Whether any profile puts the widget in a compact slot.
 pub fn used(config: &Config, widget: &str) -> bool {

@@ -4,6 +4,7 @@
 use nutch_core::text::TypeToken;
 use nutch_core::weather::{Condition, Hour, Report, Weather, condition, degrees};
 use nutch_render::draw::{Panel, Sparkline, v2};
+use nutch_render::layer::Layer;
 use nutch_render::sky;
 use windows::UI::Composition::ContainerVisual;
 use windows::core::Result;
@@ -30,6 +31,8 @@ pub struct WeatherTile {
     pub root: ContainerVisual,
     expanded: bool,
     shown: Option<Shown>,
+    /// Now and the hours, cross-faded by a click.
+    faces: Option<[Layer; 2]>,
     /// The tile on the page, as (left, top, width, height).
     rect: (f32, f32, f32, f32),
 }
@@ -66,6 +69,7 @@ impl WeatherTile {
             root: container(ctx.compositor, 0.0, 0.0)?,
             expanded: false,
             shown: None,
+            faces: None,
             rect: (0.0, 0.0, 0.0, 0.0),
         })
     }
@@ -84,42 +88,61 @@ impl WeatherTile {
         if self.shown.as_ref() == Some(&wanted) {
             return Ok(());
         }
-        let t = &ctx.tokens;
         let (left, top, width, height) = rect;
         self.rect = rect;
-        let children = self.root.Children()?;
-        children.RemoveAll()?;
-        self.root.SetSize(v2(width, height))?;
-        place(&self.root, left, top)?;
-        let radius = ctx.px(t.radius.island_max - t.island.padding);
-        let back = Panel::new(
-            ctx.compositor,
-            width,
-            height,
-            radius,
-            t.color.tile.color,
-            t.color.tile.opacity,
-        )?;
-        children.InsertAtTop(&back.visual)?;
-        match &wanted.weather {
-            Some(Weather::Ready(report)) if wanted.expanded => {
-                self.hourly(ctx, report, width, height)?;
+        let face = usize::from(wanted.expanded);
+        // A click only swaps which face shows; new data redraws both.
+        let redraw = self.faces.is_none()
+            || self
+                .shown
+                .as_ref()
+                .is_none_or(|shown| shown.weather != wanted.weather);
+        if redraw {
+            let t = &ctx.tokens;
+            let children = self.root.Children()?;
+            children.RemoveAll()?;
+            self.root.SetSize(v2(width, height))?;
+            place(&self.root, left, top)?;
+            let radius = ctx.px(t.radius.island_max - t.island.padding);
+            let back = Panel::new(
+                ctx.compositor,
+                width,
+                height,
+                radius,
+                t.color.tile.color,
+                t.color.tile.opacity,
+            )?;
+            children.InsertAtTop(&back.visual)?;
+            let mut faces = [
+                Layer::new(ctx.compositor, &self.root)?,
+                Layer::new(ctx.compositor, &self.root)?,
+            ];
+            let [now, hours] = [faces[0].content(), faces[1].content()];
+            match &wanted.weather {
+                Some(Weather::Ready(report)) => {
+                    Self::now(ctx, now, report, width, height)?;
+                    Self::hourly(ctx, hours, report, width, height)?;
+                }
+                Some(Weather::Unlocated) => Self::unlocated(ctx, now, width, height)?,
+                // Not heard from yet.
+                None => {
+                    let icon = glyph(ctx, CLOUD, TypeToken::IconToggle, ctx.secondary())?;
+                    let (w, h) = icon.size();
+                    place(icon.visual(), (width - w) / 2.0, (height - h) / 2.0)?;
+                    now.Children()?.InsertAtTop(icon.visual())?;
+                }
             }
-            Some(Weather::Ready(report)) => self.now(ctx, report, width, height)?,
-            Some(Weather::Unlocated) => self.unlocated(ctx, width, height)?,
-            // Not heard from yet.
-            None => {
-                let icon = glyph(ctx, CLOUD, TypeToken::IconToggle, ctx.secondary())?;
-                let (w, h) = icon.size();
-                place(icon.visual(), (width - w) / 2.0, (height - h) / 2.0)?;
-                children.InsertAtTop(icon.visual())?;
-            }
+            faces[face].show_now()?;
+            self.faces = Some(faces);
+        } else if let Some(faces) = &mut self.faces {
+            faces[1 - face].hide()?;
+            faces[face].show((width, height), (width / 2.0, height / 2.0), ctx.scale)?;
         }
         self.shown = Some(wanted);
         Ok(())
     }
 
-    fn unlocated(&self, ctx: &Ctx, width: f32, height: f32) -> Result<()> {
+    fn unlocated(ctx: &Ctx, into: &ContainerVisual, width: f32, height: f32) -> Result<()> {
         let gap = ctx.px(ctx.tokens.space[1]);
         let icon = glyph(ctx, PIN, TypeToken::IconToggle, ctx.secondary())?;
         let words = ctx.label("Set location", TypeToken::Body, ctx.primary(), None)?;
@@ -127,7 +150,7 @@ impl WeatherTile {
         let y = ((height - side - gap - h) / 2.0).round();
         place(icon.visual(), (width - icon.size().0) / 2.0, y)?;
         place(words.visual(), (width - w) / 2.0, y + side + gap)?;
-        let children = self.root.Children()?;
+        let children = into.Children()?;
         children.InsertAtTop(icon.visual())?;
         children.InsertAtTop(words.visual())
     }
@@ -163,7 +186,13 @@ impl WeatherTile {
         )
     }
 
-    fn now(&self, ctx: &Ctx, report: &Report, width: f32, height: f32) -> Result<()> {
+    fn now(
+        ctx: &Ctx,
+        into: &ContainerVisual,
+        report: &Report,
+        width: f32,
+        height: f32,
+    ) -> Result<()> {
         let padding = ctx.px(PADDING);
         let icon = picture(
             ctx,
@@ -190,7 +219,7 @@ impl WeatherTile {
             padding,
             middle - temperature.size().1 / 2.0,
         )?;
-        let children = self.root.Children()?;
+        let children = into.Children()?;
         children.InsertAtTop(&icon)?;
         children.InsertAtTop(temperature.visual())?;
         children.InsertAtTop(caption.visual())
@@ -198,11 +227,17 @@ impl WeatherTile {
 
     /// The temperature now beside its icon, the caption, then a column per
     /// hour.
-    fn hourly(&self, ctx: &Ctx, report: &Report, width: f32, height: f32) -> Result<()> {
+    fn hourly(
+        ctx: &Ctx,
+        into: &ContainerVisual,
+        report: &Report,
+        width: f32,
+        height: f32,
+    ) -> Result<()> {
         let t = &ctx.tokens;
         let padding = ctx.px(PADDING);
         let (tight, space) = (ctx.px(t.space[0]), ctx.px(t.space[1]));
-        let children = self.root.Children()?;
+        let children = into.Children()?;
         let icon = picture(
             ctx,
             report.code,

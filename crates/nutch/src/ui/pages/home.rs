@@ -21,7 +21,7 @@ use crate::ui::{Ctx, container, place};
 /// `docs/DESIGN.md#expanded-views`: the columns are 1.4fr and 1fr.
 const LEFT_SHARE: f32 = 1.4 / 2.4;
 const PADDING: f32 = 14.0;
-const ART: f32 = 84.0;
+const ART: f32 = 144.0;
 const PROGRESS: f32 = 4.0;
 /// `docs/blueprint.html`: space between the controls.
 const CONTROL_GAP: f32 = 16.0;
@@ -130,21 +130,24 @@ impl Home {
         let bar = Bar::new(ctx, column, ctx.px(PROGRESS))?;
         let icon = ctx.px(t.icon.size_media_controls);
 
-        // Title, artist, progress and controls, centered as a block.
+        // The column is as tall as the art: title and artist from its top, the
+        // controls on its bottom and the progress between the two.
         let (line, small) = (title.size().1, artist.size().1);
         let (tight, space) = (ctx.px(t.space[0]), ctx.px(t.space[1]));
-        let block = line + tight + small + space + ctx.px(PROGRESS) + space + icon;
-        let mut y = ((height - block) / 2.0).round();
+        let art_top = ((height - side) / 2.0).round();
+        let controls_at = art_top + side - icon - tight;
+        let words_end = art_top + space + line + tight + small;
+        let mut y = art_top + space;
         place(title.visual(), x, y)?;
         y += line + tight;
         place(artist.visual(), x, y)?;
-        y += small + space;
+        y = ((words_end + controls_at - ctx.px(PROGRESS)) / 2.0).round();
         place(&bar.root, x, y)?;
         self.seek = (media.can_seek && media.duration_ms > 0).then(|| {
             let middle = top + y + ctx.px(PROGRESS) / 2.0;
             (left + x, middle, column, media.duration_ms)
         });
-        y += ctx.px(PROGRESS) + space;
+        y = controls_at;
         self.tile.Children()?.InsertAtTop(title.visual())?;
         self.tile.Children()?.InsertAtTop(artist.visual())?;
         self.tile.Children()?.InsertAtTop(&bar.root)?;
