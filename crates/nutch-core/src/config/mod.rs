@@ -623,10 +623,18 @@ impl Config {
         }
         let mut config: Config = serde_yaml_ng::from_str(yaml).map_err(|err| {
             let at = err.location();
+            let line = at.as_ref().map_or(0, |at| at.line());
+            let column = at.as_ref().map_or(0, |at| at.column());
+            // The place is shown once, in front.
+            let text = err.to_string();
+            let message = text
+                .strip_suffix(&format!(" at line {line} column {column}"))
+                .unwrap_or(&text)
+                .to_owned();
             ConfigError {
-                line: at.as_ref().map_or(0, |at| at.line()),
-                column: at.as_ref().map_or(0, |at| at.column()),
-                message: err.to_string(),
+                line,
+                column,
+                message,
             }
         })?;
         // The built-in profiles stay available beside the ones in the file.
