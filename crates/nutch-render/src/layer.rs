@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use nutch_core::tokens;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Composition::{
-    CompositionBatchTypes, CompositionEffectSourceParameter, CompositionStretch, Compositor,
-    ContainerVisual, SpriteVisual,
+    CompositionBatchTypes, CompositionEffectBrush, CompositionEffectSourceParameter,
+    CompositionStretch, Compositor, ContainerVisual, SpriteVisual,
 };
 use windows::core::{HSTRING, IInspectable, Interface, Result, h};
 use windows_numerics::{Vector2, Vector3};
@@ -117,42 +117,14 @@ impl Layer {
 
     fn show_blurred(
         &mut self,
-        (width, height): (f32, f32),
+        canvas: (f32, f32),
         (center_x, center_y): (f32, f32),
         scale: f32,
     ) -> Result<()> {
         let motion = tokens::get().motion.content.clone();
         let compositor = self.outer.Compositor()?;
         let parent = self.outer.Parent()?;
-
-        let surface = compositor.CreateVisualSurface()?;
-        surface.SetSourceVisual(&self.inner)?;
-        surface.SetSourceSize(Vector2 {
-            X: width,
-            Y: height,
-        })?;
-        let source = compositor.CreateSurfaceBrushWithSurface(&surface)?;
-        source.SetStretch(CompositionStretch::None)?;
-        source.SetHorizontalAlignmentRatio(0.0)?;
-        source.SetVerticalAlignmentRatio(0.0)?;
-
-        let graph = effect::animatable_blur(
-            CompositionEffectSourceParameter::Create(h!("layer"))?.cast()?,
-            motion.in_blur_from * scale,
-        )?;
-        let animatable =
-            windows_collections::IIterable::<HSTRING>::from(vec![HSTRING::from("blur.BlurAmount")]);
-        let brush = compositor
-            .CreateEffectFactoryWithProperties(&graph, &animatable)?
-            .CreateBrush()?;
-        brush.SetSourceParameter(h!("layer"), &source)?;
-
-        let copy: SpriteVisual = compositor.CreateSpriteVisual()?;
-        copy.SetSize(Vector2 {
-            X: width,
-            Y: height,
-        })?;
-        copy.SetBrush(&brush)?;
+        let (copy, brush) = blurred_copy(&self.inner, canvas, motion.in_blur_from * scale)?;
         copy.SetOpacity(0.0)?;
         copy.SetCenterPoint(Vector3 {
             X: center_x,
@@ -200,4 +172,44 @@ impl Layer {
         }))?;
         Ok(())
     }
+}
+
+/// A sprite of the given size showing `source` through a blur of `radius`
+/// pixels. The brush's `blur.BlurAmount` can be animated. It draws `source`
+/// even while an ancestor of it is invisible.
+pub fn blurred_copy(
+    source: &ContainerVisual,
+    (width, height): (f32, f32),
+    radius: f32,
+) -> Result<(SpriteVisual, CompositionEffectBrush)> {
+    let compositor = source.Compositor()?;
+    let surface = compositor.CreateVisualSurface()?;
+    surface.SetSourceVisual(source)?;
+    surface.SetSourceSize(Vector2 {
+        X: width,
+        Y: height,
+    })?;
+    let drawn = compositor.CreateSurfaceBrushWithSurface(&surface)?;
+    drawn.SetStretch(CompositionStretch::None)?;
+    drawn.SetHorizontalAlignmentRatio(0.0)?;
+    drawn.SetVerticalAlignmentRatio(0.0)?;
+
+    let graph = effect::animatable_blur(
+        CompositionEffectSourceParameter::Create(h!("layer"))?.cast()?,
+        radius,
+    )?;
+    let animatable =
+        windows_collections::IIterable::<HSTRING>::from(vec![HSTRING::from("blur.BlurAmount")]);
+    let brush = compositor
+        .CreateEffectFactoryWithProperties(&graph, &animatable)?
+        .CreateBrush()?;
+    brush.SetSourceParameter(h!("layer"), &drawn)?;
+
+    let copy = compositor.CreateSpriteVisual()?;
+    copy.SetSize(Vector2 {
+        X: width,
+        Y: height,
+    })?;
+    copy.SetBrush(&brush)?;
+    Ok((copy, brush))
 }

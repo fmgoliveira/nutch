@@ -1,7 +1,7 @@
 //! The UI thread: dispatcher queue, compositor, island windows, message loop.
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::Instant;
@@ -52,6 +52,8 @@ struct App {
     started: Instant,
     store: Store,
     accent: Rgb,
+    /// The view each monitor showed last, by device name.
+    views: HashMap<String, usize>,
     islands: Vec<IslandWindow>,
     paint: Option<Paint>,
     compositor: Compositor,
@@ -72,6 +74,10 @@ impl App {
 
     /// Replaces every island window with a fresh one for the current monitors.
     fn rebuild(&mut self) {
+        for island in &self.islands {
+            self.views
+                .insert(island.device.clone(), island.state.view());
+        }
         self.islands.clear();
         self.paint = None;
         self.paint = Paint::new(&self.compositor, &self.controller)
@@ -96,6 +102,7 @@ impl App {
                 self.look,
                 &self.config,
                 shared.as_ref(),
+                self.views.get(&monitor.device).copied().unwrap_or(0),
             ) {
                 Ok(island) => {
                     log::info!("island on {:?} at {} dpi", monitor.rect, monitor.dpi);
@@ -150,9 +157,21 @@ impl App {
 
     fn effect(&mut self, island: usize, effect: Effect) {
         match effect {
-            // GlazeWM, the pager and ghost mode are later tasks.
+            // GlazeWM and ghost mode are later tasks.
             Effect::Workspace(direction) => log::debug!("island {island}: workspace {direction:?}"),
-            Effect::Page(direction) => log::debug!("island {island}: page {direction:?}"),
+            Effect::Page(direction) => {
+                let Some(paint) = &self.paint else { return };
+                let shared = Shared {
+                    compositor: &self.compositor,
+                    paint,
+                    config: &self.config,
+                    store: &self.store,
+                    accent: self.accent,
+                };
+                if let Some(window) = self.islands.get_mut(island) {
+                    window.page(&shared, direction);
+                }
+            }
             Effect::Ghost(on) => log::debug!("island {island}: ghost {on}"),
             _ => {}
         }
@@ -338,10 +357,25 @@ impl App {
         let event = match event {
             PointerEvent::Enter => Event::PointerEnter,
             PointerEvent::Leave => Event::PointerLeave,
-            PointerEvent::Wheel { delta } => Event::Wheel {
-                delta,
-                now_ms: self.now_ms(),
-            },
+            PointerEvent::Wheel { delta } => {
+                let action = self.paint.as_ref().and_then(|paint| {
+                    let shared = Shared {
+                        compositor: &self.compositor,
+                        paint,
+                        config: &self.config,
+                        store: &self.store,
+                        accent: self.accent,
+                    };
+                    self.islands[island].wheel(&shared, delta)
+                });
+                if let Some(action) = action {
+                    return self.act(action);
+                }
+                Event::Wheel {
+                    delta,
+                    now_ms: self.now_ms(),
+                }
+            }
             PointerEvent::Up(button) => {
                 let (x, y) = self.islands[island].hit.pointer();
                 let action = self.paint.as_ref().and_then(|paint| {
@@ -510,6 +544,7 @@ pub fn run(config: Config) -> Result<()> {
         providers: Host::default(),
         store: Store::default(),
         accent: tokens::get().color.ink.primary,
+        views: HashMap::new(),
         scheduler: Scheduler::default(),
         expanded_input: None,
         started: Instant::now(),
