@@ -1,7 +1,7 @@
 //! The UI thread: dispatcher queue, compositor, island windows, message loop.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -89,6 +89,8 @@ struct App {
     display_off: bool,
     providers: Host,
     commands: Commands,
+    /// The scripts last said to be on screen.
+    scripts_shown: HashSet<String>,
     /// Where providers send; set once the bus is up.
     bus: Option<Sender<Msg>>,
     scheduler: Scheduler,
@@ -515,6 +517,28 @@ impl App {
         for id in ["gpu", "traffic", "disk"] {
             self.providers.set_demand(id, wanted(system));
         }
+        let Some(scripts) = &self.commands.scripts else {
+            return;
+        };
+        // An interval script runs only while its slot or tile is on screen.
+        let shown: HashSet<String> = self
+            .config
+            .scripts
+            .iter()
+            .filter(|_| !self.providers.paused())
+            .filter(|script| {
+                system && script.view == Some(View::System)
+                    || self
+                        .islands
+                        .iter()
+                        .any(|w| w.shows_widget(&self.config, &script.id))
+            })
+            .map(|script| script.id.clone())
+            .collect();
+        if shown != self.scripts_shown {
+            scripts.visible(&shown);
+            self.scripts_shown = shown;
+        }
     }
 
     /// Esc and outside clicks are watched only while an island is expanded.
@@ -702,7 +726,33 @@ impl App {
                 self.refresh();
             }
             Msg::Claude(usage) => self.on_claude(usage),
+            Msg::Script(id, output) => self.on_script(id, output),
             Msg::Debug(text) => log::debug!("{text}"),
+        }
+    }
+
+    /// Keeps what a script widget shows, and passes on what it announces.
+    fn on_script(&mut self, id: Option<String>, mut output: nutch_core::script::Output) {
+        let announcement = output.activity.take();
+        if let Some(id) = id
+            && output.changes_widget()
+            && self.store.scripts.get(&id) != Some(&output)
+        {
+            self.store.scripts.insert(id, output);
+            self.refresh();
+        }
+        if let Some(note) = announcement {
+            let now = self.now_ms();
+            let payload = Payload::Note {
+                title: note.title,
+                body: note.body,
+            };
+            if self
+                .scheduler
+                .push_for(now, Kind::Script, payload, note.duration_ms, &self.config)
+            {
+                self.activity_changed();
+            }
         }
     }
 
@@ -863,6 +913,11 @@ impl App {
         if let Some(tx) = &self.bus {
             let scale = max_scale();
             self.commands = providers::restart(&mut self.providers, tx, &self.config, scale);
+            // The new threads have been told nothing yet.
+            self.scripts_shown.clear();
+            self.store
+                .scripts
+                .retain(|id, _| self.config.scripts.iter().any(|s| s.id == *id));
             self.update_demand();
         }
         self.look = Look {
@@ -918,6 +973,7 @@ impl App {
         if paused != self.providers.paused() {
             log::info!("providers {}", if paused { "paused" } else { "resumed" });
             self.providers.set_paused(paused);
+            self.update_demand();
             // Catches the clocks up, and stops or restarts their timer.
             self.refresh();
         }
@@ -1241,6 +1297,7 @@ pub fn run(config: Config) -> Result<()> {
         display_off: false,
         providers: Host::default(),
         commands: Commands::default(),
+        scripts_shown: HashSet::new(),
         bus: None,
         store: Store::default(),
         accent: tokens::get().color.ink.primary,

@@ -95,6 +95,8 @@ pub struct Store {
     pub weather: Option<crate::weather::Weather>,
     /// `None` without Claude Code's credentials.
     pub claude: Option<crate::claude::Usage>,
+    /// The last thing each script widget said, by id.
+    pub scripts: std::collections::BTreeMap<String, crate::script::Output>,
 }
 
 /// The GlazeWM workspaces of one monitor.

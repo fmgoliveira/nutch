@@ -25,6 +25,8 @@ pub enum Kind {
     /// Caps Lock, Num Lock or Insert.
     LockKeys,
     WorkspaceChanged,
+    /// From a script widget or the hook endpoint.
+    Script,
     /// Not configurable: the config itself is what failed.
     ConfigError,
 }
@@ -33,6 +35,11 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Payload {
     Text(String),
+    /// A script's announcement: one line, or two with a body.
+    Note {
+        title: String,
+        body: Option<String>,
+    },
     Media(Arc<Media>),
     /// A lock key and whether it is now on.
     Lock {
@@ -87,6 +94,7 @@ pub fn rules(kind: Kind, config: &Config) -> Option<(u8, u64)> {
         Kind::LanguageChanged => (&a.language_changed, true, p.info, ms.hud),
         Kind::LockKeys => (&a.keyboard_lock_keys, true, p.hud, 2000),
         Kind::WorkspaceChanged => (&a.workspace_changed, false, p.info, ms.hud),
+        Kind::Script => (&a.script, true, p.media, ms.default),
         Kind::ConfigError => (&none, true, p.warning, ms.notification),
     };
     set.enabled.unwrap_or(enabled).then(|| {
@@ -132,9 +140,23 @@ impl Scheduler {
     /// Queues an activity of `kind` if the config has it enabled.
     /// Returns whether what shows changed.
     pub fn push(&mut self, now_ms: u64, kind: Kind, payload: Payload, config: &Config) -> bool {
+        self.push_for(now_ms, kind, payload, None, config)
+    }
+
+    /// [`Scheduler::push`] with its own duration instead of the configured
+    /// one.
+    pub fn push_for(
+        &mut self,
+        now_ms: u64,
+        kind: Kind,
+        payload: Payload,
+        lasting_ms: Option<u64>,
+        config: &Config,
+    ) -> bool {
         let Some((priority, duration_ms)) = rules(kind, config) else {
             return false;
         };
+        let duration_ms = lasting_ms.unwrap_or(duration_ms);
         let activity = Activity {
             kind,
             priority,
@@ -322,5 +344,20 @@ mod tests {
         assert_eq!(rules(Kind::PowerLow, &config), Some((5, 4000)));
         assert_eq!(rules(Kind::LanguageChanged, &config), Some((1, 1200)));
         assert_eq!(rules(Kind::LockKeys, &config), Some((3, 2000)));
+        assert_eq!(rules(Kind::Script, &config), Some((2, 2500)));
+    }
+
+    #[test]
+    fn a_script_can_ask_for_its_own_duration() {
+        let mut s = Scheduler::default();
+        let config = Config::default();
+        s.push_for(
+            0,
+            Kind::Script,
+            Payload::Text("x".into()),
+            Some(9000),
+            &config,
+        );
+        assert_eq!(s.deadline_ms(), Some(9000));
     }
 }
