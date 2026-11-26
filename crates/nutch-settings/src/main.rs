@@ -21,8 +21,12 @@ fn main() -> eframe::Result {
         println!("nutch-settings {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
-    let Some(_instance) = system::claim_instance(TITLE) else {
-        return Ok(());
+    // A debug build started on a given page, to look at it, may run beside an
+    // open window.
+    let looking = cfg!(debug_assertions) && std::env::var_os("NUTCH_SETTINGS_PAGE").is_some();
+    let _instance = match system::claim_instance(TITLE) {
+        None if !looking => return Ok(()),
+        instance => instance,
     };
     let path = file::path().unwrap_or_else(|| PathBuf::from("config.yaml"));
     let options = eframe::NativeOptions {
