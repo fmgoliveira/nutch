@@ -40,6 +40,9 @@ pub const WM_APP_MOUSE_DOWN: u32 = WM_APP + 4;
 /// Posted by the window event hooks; see `winevents`.
 pub const WM_APP_WIN_EVENT: u32 = WM_APP + 5;
 
+/// Posted when another process may have started a drag; see `gestures`.
+pub const WM_APP_GESTURE: u32 = WM_APP + 6;
+
 /// What `WM_APP_SESSION` reports.
 pub mod session_event {
     pub const LOCKED: usize = 0;

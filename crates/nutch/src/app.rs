@@ -33,6 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::Result;
 
 use crate::foreground;
+use crate::gestures::{self, DragWatch};
 use crate::hotkeys::{self, ExpandedInput};
 use crate::island_window::{COLLAPSE_TIMER, HOVER_TIMER, IslandWindow, Look, TIMER_SPAN};
 use crate::monitors;
@@ -47,6 +48,10 @@ use crate::winevents::{self, WinEvents};
 const ACTIVITY_TIMER: usize = 3;
 /// Controller timer for the next change of a clock.
 const CLOCK_TIMER: usize = 2;
+/// Controller timer that reads the modifier and the pointer, running only while
+/// the pointer is over an island, an island is ghosted or a drag is held.
+const GHOST_TIMER: usize = 4;
+const GHOST_CHECK_MS: u32 = 60;
 
 struct App {
     config: Arc<Config>,
@@ -61,6 +66,11 @@ struct App {
     scheduler: Scheduler,
     expanded_input: Option<ExpandedInput>,
     win_events: Option<WinEvents>,
+    drag_watch: Option<DragWatch>,
+    /// A button is held from outside the islands.
+    dragging: bool,
+    /// The gesture timer runs.
+    checking: bool,
     started: Instant,
     store: Store,
     accent: Rgb,
@@ -192,6 +202,7 @@ impl App {
             self.effect(island, effect);
         }
         self.watch_expanded();
+        self.watch_gestures();
     }
 
     fn broadcast(&mut self, event: Event) {
@@ -281,9 +292,80 @@ impl App {
         }
     }
 
+    /// Starts or stops the gesture check.
+    fn watch_gestures(&mut self) {
+        let ghost = self.config.behavior.ghost.enabled;
+        let wanted = self.dragging
+            || self
+                .islands
+                .iter()
+                .any(|w| w.state.ghost() || ghost && w.state.pointer_over());
+        if wanted == self.checking {
+            return;
+        }
+        self.checking = wanted;
+        let window = Some(self.controller.hwnd());
+        // SAFETY: a timer on our own window. Killing one that is not set fails,
+        // which is fine.
+        unsafe {
+            if wanted {
+                if SetTimer(window, GHOST_TIMER, GHOST_CHECK_MS, None) == 0 {
+                    log::warn!("SetTimer failed; ghost mode is unavailable");
+                }
+            } else {
+                let _ = KillTimer(window, GHOST_TIMER);
+            }
+        }
+    }
+
+    /// Reads the modifier and, for ghosted or dragged-over islands, the pointer,
+    /// which sends them no messages.
+    fn check_gestures(&mut self) {
+        let behavior = &self.config.behavior;
+        let held = behavior.ghost.enabled && gestures::modifier_down(behavior.ghost.modifier);
+        let cursor = gestures::cursor();
+        let dragging = self.dragging && gestures::primary_button_down();
+        let drag_ended = self.dragging && !dragging;
+        self.dragging = dragging;
+        for island in 0..self.islands.len() {
+            let window = &self.islands[island];
+            let over = cursor.is_some_and(|(x, y)| window.contains(x, y));
+            let (ghost, was_over) = (window.state.ghost(), window.state.pointer_over());
+            if (ghost || dragging) && over != was_over {
+                self.event(
+                    island,
+                    if over {
+                        Event::PointerEnter
+                    } else {
+                        Event::PointerLeave
+                    },
+                );
+            }
+            if drag_ended {
+                self.event(island, Event::Drag(false));
+            } else if dragging {
+                self.event(island, Event::Drag(over));
+            }
+            let window = &self.islands[island];
+            if window.state.pointer_over() || window.state.ghost() {
+                self.event(island, Event::GhostModifier(held));
+            }
+        }
+        self.watch_gestures();
+    }
+
+    /// Something outside may be being dragged.
+    fn drag_started(&mut self) {
+        let over =
+            gestures::cursor().is_some_and(|(x, y)| self.islands.iter().any(|w| w.contains(x, y)));
+        if self.config.behavior.drag_through && !over {
+            self.dragging = true;
+            self.watch_gestures();
+        }
+    }
+
     fn effect(&mut self, island: usize, effect: Effect) {
         match effect {
-            // Ghost mode is a later task.
             Effect::Workspace(Direction::Next) => self.workspace("focus --next-workspace"),
             Effect::Workspace(Direction::Previous) => self.workspace("focus --prev-workspace"),
             Effect::Page(direction) => {
@@ -299,7 +381,6 @@ impl App {
                     window.page(&shared, direction);
                 }
             }
-            Effect::Ghost(on) => log::debug!("island {island}: ghost {on}"),
             _ => {}
         }
     }
@@ -311,6 +392,15 @@ impl App {
             self.expanded_input = Some(ExpandedInput::new(self.controller.hwnd()));
         } else if !wanted {
             self.expanded_input = None;
+        }
+    }
+
+    fn watch_drags(&mut self) {
+        let wanted = self.config.behavior.drag_through;
+        if wanted && self.drag_watch.is_none() {
+            self.drag_watch = Some(DragWatch::new(self.controller.hwnd()));
+        } else if !wanted {
+            self.drag_watch = None;
         }
     }
 
@@ -409,6 +499,7 @@ impl App {
         log::info!("config applied");
         self.config = config;
         self.register_hotkeys();
+        self.watch_drags();
         if let Some(tx) = &self.bus {
             self.commands = providers::restart(&mut self.providers, tx, &self.config);
         }
@@ -490,6 +581,11 @@ impl App {
     }
 
     fn on_pointer(&mut self, island: usize, event: PointerEvent) {
+        if matches!(event, PointerEvent::Enter | PointerEvent::Move { .. }) {
+            let ghost = &self.config.behavior.ghost;
+            let held = ghost.enabled && gestures::modifier_down(ghost.modifier);
+            self.event(island, Event::GhostModifier(held));
+        }
         let event = match event {
             PointerEvent::Enter => Event::PointerEnter,
             PointerEvent::Leave => Event::PointerLeave,
@@ -584,6 +680,10 @@ impl App {
                     self.mouse_down(message.wParam.0 as i32, message.lParam.0 as i32);
                     return true;
                 }
+                window::WM_APP_GESTURE => {
+                    self.drag_started();
+                    return true;
+                }
                 window::WM_APP_WIN_EVENT => {
                     self.win_event(message.wParam.0);
                     return true;
@@ -621,6 +721,7 @@ impl App {
                 // Replaces this timer with one for the next boundary.
                 self.refresh();
             }
+            GHOST_TIMER => self.check_gestures(),
             ACTIVITY_TIMER => {
                 let now = self.now_ms();
                 self.scheduler.tick(now);
@@ -699,6 +800,9 @@ pub fn run(config: Config) -> Result<()> {
         scheduler: Scheduler::default(),
         expanded_input: None,
         win_events: None,
+        drag_watch: None,
+        dragging: false,
+        checking: false,
         started: Instant::now(),
         islands: Vec::new(),
         paint: None,
@@ -708,6 +812,7 @@ pub fn run(config: Config) -> Result<()> {
     app.rebuild();
     app.register_hotkeys();
     app.win_events = Some(WinEvents::new(controller_hwnd));
+    app.watch_drags();
 
     let tx = crate::bus::start(deliver)?;
     let _watcher = watch_config(&app.config, tx.clone());
