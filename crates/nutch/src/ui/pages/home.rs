@@ -1,5 +1,5 @@
 //! The Home view: in the left of its two columns the media tile, or the month
-//! while there is no media. The weather tile is a later task.
+//! while there is no media; the weather in the right one.
 
 use std::sync::Arc;
 
@@ -14,6 +14,7 @@ use windows::core::{Interface, Result};
 
 use super::Page;
 use super::calendar::Calendar;
+use super::weather::WeatherTile;
 use crate::ui::parts::{Bar, art, glyph, media_color};
 use crate::ui::{Ctx, container, place};
 
@@ -37,6 +38,7 @@ pub struct Home {
     root: ContainerVisual,
     tile: ContainerVisual,
     calendar: Calendar,
+    weather: WeatherTile,
     shown: Option<Arc<Media>>,
     /// Where each control is, as (left, top, side) on the page.
     controls: Vec<(f32, f32, f32, Command)>,
@@ -53,10 +55,13 @@ impl Home {
         root.Children()?.InsertAtTop(&calendar.root)?;
         let tile = container(ctx.compositor, 0.0, 0.0)?;
         root.Children()?.InsertAtTop(&tile)?;
+        let weather = WeatherTile::new(ctx)?;
+        root.Children()?.InsertAtTop(&weather.root)?;
         Ok(Self {
             root,
             tile,
             calendar,
+            weather,
             shown: None,
             controls: Vec::new(),
             seek: None,
@@ -73,6 +78,15 @@ impl Home {
         let below = 2.0 * ctx.px(t.island.gap) + ctx.px(t.indicator.dot);
         let height = ctx.px(t.size.expanded.min_height) - padding - below;
         (padding, padding, width, height)
+    }
+
+    /// The corner and size of the weather tile: the right column.
+    fn weather_rect(ctx: &Ctx) -> (f32, f32, f32, f32) {
+        let t = &ctx.tokens;
+        let (left, top, width, height) = Self::tile_rect(ctx);
+        let end = ctx.px(t.size.expanded.width) - ctx.px(t.island.padding);
+        let x = left + width + ctx.px(t.island.gap);
+        (x, top, end - x, height)
     }
 
     fn build(&mut self, ctx: &Ctx, media: &Media) -> Result<()> {
@@ -194,6 +208,7 @@ impl Page for Home {
     }
 
     fn update(&mut self, ctx: &Ctx) -> Result<()> {
+        self.weather.update(ctx, Self::weather_rect(ctx))?;
         let media = ctx.store.media.as_ref();
         // The day can change while nothing else does.
         self.calendar.root.SetIsVisible(media.is_none())?;
@@ -217,10 +232,11 @@ impl Page for Home {
 
     fn rest(&mut self) {
         self.calendar.reset();
+        self.weather.reset();
     }
 
     fn tiles(&self) -> Vec<Visual> {
-        [&self.tile, &self.calendar.root]
+        [&self.tile, &self.calendar.root, &self.weather.root]
             .into_iter()
             .filter_map(|visual| visual.cast().ok())
             .collect()
@@ -229,6 +245,11 @@ impl Page for Home {
     fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {
         if button != Button::Left {
             return None;
+        }
+        match self.weather.click(ctx, x, y) {
+            Ok(true) => return Some(Action::Redraw),
+            Ok(false) => {}
+            Err(()) => return Some(Action::Settings("Widgets")),
         }
         if self.shown.is_none() {
             return self.calendar.click(ctx, x, y).then_some(Action::Redraw);

@@ -18,7 +18,7 @@ use windows::Win32::Graphics::Direct2D::Common::{
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL, D2D1_FACTORY_TYPE_SINGLE_THREADED,
     D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1CreateFactory,
-    ID2D1Factory, ID2D1Geometry,
+    ID2D1Factory, ID2D1Geometry, ID2D1GeometrySink,
 };
 use windows::Win32::System::WinRT::Graphics::Direct2D::{
     IGeometrySource2DInterop, IGeometrySource2DInterop_Impl,
@@ -235,16 +235,26 @@ fn path_through(
     let [first, rest @ ..] = points else {
         return Err(windows::Win32::Foundation::E_INVALIDARG.into());
     };
+    figures(|sink| {
+        // SAFETY: the sink is open for the whole closure.
+        unsafe {
+            sink.BeginFigure(*first, begin);
+            for point in rest {
+                sink.AddLine(*point);
+            }
+            sink.EndFigure(end);
+        }
+    })
+}
+
+/// The path of whatever figures `build` writes.
+pub(crate) fn figures(build: impl FnOnce(&ID2D1GeometrySink)) -> Result<CompositionPath> {
     // SAFETY: plain geometry construction.
     unsafe {
         let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
         let geometry = factory.CreatePathGeometry()?;
         let sink = geometry.Open()?;
-        sink.BeginFigure(*first, begin);
-        for point in rest {
-            sink.AddLine(*point);
-        }
-        sink.EndFigure(end);
+        build(&sink);
         sink.Close()?;
         let source: IGeometrySource2D = Source(geometry.cast()?).into();
         CompositionPath::Create(&source)

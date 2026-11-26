@@ -64,6 +64,8 @@ The media tile adds shuffle and repeat where the player has them (accent while o
 
 The calendar tile shows the month with today on the accent. Its arrows change the month, and it returns to the current one once the island has closed; the wheel over it still changes view. The week starts on the day the system locale says. A paused player still counts as media, so that it can be resumed.
 
+The weather tile shows the condition, the temperature and "City · high / low". A click swaps in the next six hours (time, condition, temperature line) without changing the island's height, and it goes back once the island has closed. Clear and cloudy use the icon font; fog, drizzle, rain, snow and thunder are drawn in its line style, as it has no glyphs for them.
+
 View order, visibility and contents are config (`views:`).
 
 ## Components

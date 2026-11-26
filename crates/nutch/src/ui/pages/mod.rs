@@ -4,6 +4,7 @@ mod calendar;
 mod home;
 mod system;
 mod tile;
+mod weather;
 
 use nutch_core::action::Action;
 use nutch_core::config::View;
