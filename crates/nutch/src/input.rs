@@ -79,7 +79,6 @@ impl HitWindow {
     }
 
     /// Lets the mouse fall through the island entirely (Ghost mode).
-    #[allow(dead_code)] // Ghost mode is a later task.
     pub fn set_click_through(&self, on: bool) {
         // SAFETY: reads and writes the style of our own window.
         unsafe {
@@ -136,6 +135,12 @@ impl HitWindow {
         if self.hover.moved().is_some() {
             self.track_leave();
         }
+    }
+
+    /// Forgets that the pointer was inside, as after ghost mode, which hides
+    /// its leaving from the window.
+    pub fn forget_hover(&mut self) {
+        self.hover.left();
     }
 
     /// Asks for one `WM_MOUSELEAVE`.

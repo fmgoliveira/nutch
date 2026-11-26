@@ -168,7 +168,27 @@ impl Island {
 
     /// Whether the island is drawn at all.
     pub fn set_shown(&self, shown: bool) -> Result<()> {
+        crate::anim::stop(&self.root, "Opacity")?;
         self.root.SetOpacity(if shown { 1.0 } else { 0.0 })
+    }
+
+    /// Fades the whole island to `opacity` (ghost mode, and back).
+    pub fn fade(&self, opacity: f32) -> Result<()> {
+        let duration = tokens::get().motion.ghost_fade_ms;
+        crate::anim::ease(&self.root, "Opacity", None, opacity, 0, duration)
+    }
+
+    /// Slides the island above the screen edge, or back.
+    pub fn set_stashed(&self, stashed: bool) -> Result<()> {
+        let t = tokens::get();
+        let (layout, _) = self.target_layout();
+        let shadow = &t.color.glass.shadow;
+        let away = if stashed {
+            -(layout.top.max(0.0) + layout.height + (shadow.offset_y + shadow.blur) * self.scale)
+        } else {
+            0.0
+        };
+        crate::anim::spring(&self.root, "Offset.Y", away, t.motion.spring.morph)
     }
 
     pub fn visual(&self) -> &ContainerVisual {
