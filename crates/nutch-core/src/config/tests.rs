@@ -135,3 +135,15 @@ fn bad_scripts_are_refused() {
         assert!(Config::parse(yaml).is_err(), "{yaml}");
     }
 }
+
+#[test]
+fn what_the_settings_app_writes_reads_back() {
+    let config = Config::parse(
+        "scripts: [ { id: a, command: x, mode: stream, slot: left, view: system }, { id: b } ]\n\
+         activities: { script: { priority: 7 } }\n\
+         widgets: { weather: { location: { lat: 1.5, lon: -2.0, name: Here } } }",
+    )
+    .unwrap();
+    let text = serde_yaml_ng::to_string(&config).unwrap();
+    assert_eq!(Config::parse(&text).unwrap(), config);
+}

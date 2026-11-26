@@ -26,7 +26,7 @@ Floating shape: all four corners rounded, `offset_top_floating` from the top edg
 
 ## Settings app
 
-Laid out like Windows 11 Settings: a page list with icons on the left, then a title and grouped cards. Each row is an icon, a name, a short explanation and its control (switch, segmented choice for up to three values, dropdown, slider or hotkey recorder). It wears the island's look: acrylic behind one tinted sheet of glass, cards as tiles without borders, pill controls, ink-colored sliders and switches, and the stretched indicator dot on the open page. Appearance opens with a drawing of the island.
+Laid out like Windows 11 Settings: a page list with icons on the left, then a title and grouped cards. Each row is an icon, a name, a short explanation and its control (switch, segmented choice for up to three values, dropdown, slider or hotkey recorder). It wears the island's look: acrylic behind one tinted sheet of glass, cards as tiles without borders, pill controls, ink-colored sliders and switches, and the stretched indicator dot on the open page. Appearance opens with a drawing of the island. Layout edits one profile at a time: widgets are dragged between the three slots and a tray of unused ones, and views are switched on and ordered with arrows. Widgets has a card per `widgets` block, the script widgets and the hook endpoint, and searches Open-Meteo for a weather place. Activities has a card per popup.
 
 ## Getting out of the way
 

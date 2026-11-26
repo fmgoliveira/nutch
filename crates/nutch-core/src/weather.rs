@@ -6,6 +6,7 @@ use crate::config::Units;
 
 const FORECAST: &str = "https://api.open-meteo.com/v1/forecast";
 const REVERSE: &str = "https://nominatim.openstreetmap.org/reverse";
+const SEARCH: &str = "https://geocoding-api.open-meteo.com/v1/search";
 
 /// The variables YASB asks for (`open_meteo/api.py`).
 const HOURLY: &str = "temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,\
@@ -110,6 +111,61 @@ pub fn place_name(body: &str) -> Option<String> {
         .iter()
         .find_map(|key| address.get(key)?.as_str())
         .map(str::to_owned)
+}
+
+/// One result of Open-Meteo's place search, for the settings app.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub name: String,
+    /// Region and country, to tell same names apart.
+    pub region: String,
+    pub lat: f64,
+    pub lon: f64,
+}
+
+pub fn search_url(query: &str) -> String {
+    let encoded: String = query
+        .trim()
+        .bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+                char::from(byte).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .collect();
+    format!("{SEARCH}?name={encoded}&count=8&language=en&format=json")
+}
+
+/// The places of a search answer; `None` if it cannot be read.
+pub fn places(body: &str) -> Option<Vec<Found>> {
+    let value: serde_json::Value = serde_json::from_str(body).ok()?;
+    if !value.is_object() {
+        return None;
+    }
+    // No `results` key means nothing was found.
+    let Some(results) = value.get("results") else {
+        return Some(Vec::new());
+    };
+    let found = results
+        .as_array()?
+        .iter()
+        .filter_map(|place| {
+            let text = |key: &str| place.get(key).and_then(|v| v.as_str());
+            Some(Found {
+                name: text("name")?.to_owned(),
+                region: [text("admin1"), text("country")]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                lat: place.get("latitude")?.as_f64()?,
+                lon: place.get("longitude")?.as_f64()?,
+            })
+        })
+        .collect();
+    Some(found)
 }
 
 /// Great-circle distance.
@@ -242,6 +298,18 @@ mod tests {
         let body = r#"{"address": {"town": "Almada", "county": "x"}}"#;
         assert_eq!(place_name(body).as_deref(), Some("Almada"));
         assert_eq!(place_name(r#"{"address": {}}"#), None);
+    }
+
+    #[test]
+    fn searches_places() {
+        assert!(search_url(" S\u{e3}o Paulo&x ").contains("name=S%C3%A3o%20Paulo%26x&"));
+        let body = r#"{"results": [{"name": "Porto", "country": "Portugal",
+                       "latitude": 41.1, "longitude": -8.6}]}"#;
+        let found = places(body).unwrap();
+        assert_eq!(found[0].name, "Porto");
+        assert_eq!(found[0].region, "Portugal");
+        assert_eq!(places("{}"), Some(Vec::new()));
+        assert_eq!(places("x"), None);
     }
 
     #[test]
