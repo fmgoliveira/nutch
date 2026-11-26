@@ -18,8 +18,9 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::{HSTRING, IInspectable, Interface};
 use windows_collections::{IIterable, IMapView};
 
-/// Where Windows publishes a device's battery level, when it does.
-const BATTERY: &str = "System.Devices.BatteryLifePercent";
+/// The device battery level, in the property-key form the query syntax accepts.
+/// It is present only where Windows knows it.
+const BATTERY: &str = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
 
 enum Signal {
     Added {
