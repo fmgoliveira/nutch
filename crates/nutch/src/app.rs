@@ -46,6 +46,7 @@ use crate::hud;
 use crate::island_window::{COLLAPSE_TIMER, HOVER_TIMER, IslandWindow, Look, TIMER_SPAN};
 use crate::keys;
 use crate::language;
+use crate::lock_keys::{self, Locks};
 use crate::logger;
 use crate::monitors;
 use crate::paint::Paint;
@@ -69,6 +70,9 @@ const GHOST_TIMER: usize = 4;
 /// effect.
 const LANGUAGE_TIMER: usize = 5;
 const LANGUAGE_DELAY_MS: u32 = 80;
+/// One-shot controller timer that reads the lock keys once they have changed.
+const LOCK_TIMER: usize = 6;
+const LOCK_DELAY_MS: u32 = 30;
 const GHOST_CHECK_MS: u32 = 60;
 
 struct App {
@@ -97,6 +101,8 @@ struct App {
     tray: Option<tray::Icon>,
     /// A menu to show once the application is no longer borrowed.
     menu: Option<Menu>,
+    /// The lock keys as last read.
+    locks: Locks,
     /// The window the layout was last read from.
     language_window: HWND,
     /// One icon per executable path, for the active window.
@@ -633,15 +639,15 @@ impl App {
         }
     }
 
-    /// A new track while something was already known announces itself.
+    /// A new track, play or pause announces itself, once something was
+    /// already known.
     fn on_media(&mut self, media: Option<Arc<Media>>) {
         let before = std::mem::replace(&mut self.store.media, media.clone());
         self.refresh();
-        let Some(media) = media.filter(|media| media.playing) else {
+        let (Some(before), Some(media)) = (before, media) else {
             return;
         };
-        let Some(before) = before else { return };
-        if !before.same_track(&media) {
+        if !before.same_track(&media) || before.playing != media.playing {
             self.activity(Kind::MediaTrackChanged, Payload::Media(media));
         } else if self
             .scheduler
@@ -980,19 +986,12 @@ impl App {
             }
         }
         if message.message == WM_INPUT {
-            if keys::released(message.lParam).is_some_and(keys::may_switch_layout) {
-                // Restarts the countdown on every such release.
-                // SAFETY: a timer on our own window.
-                let armed = unsafe {
-                    SetTimer(
-                        Some(self.controller.hwnd()),
-                        LANGUAGE_TIMER,
-                        LANGUAGE_DELAY_MS,
-                        None,
-                    )
-                };
-                if armed == 0 {
-                    log::warn!("SetTimer failed; the layout may be stale");
+            if let Some(key) = keys::released(message.lParam) {
+                if keys::may_switch_layout(key) {
+                    self.arm(LANGUAGE_TIMER, LANGUAGE_DELAY_MS);
+                }
+                if lock_keys::may_change(key) {
+                    self.arm(LOCK_TIMER, LOCK_DELAY_MS);
                 }
             }
             // Dispatched too, so the system can release the input.
@@ -1002,6 +1001,23 @@ impl App {
             self.pointer_message(message);
         }
         false
+    }
+
+    /// Starts, or restarts, a countdown on the controller.
+    fn arm(&self, id: usize, delay_ms: u32) {
+        // SAFETY: a timer on our own window.
+        if unsafe { SetTimer(Some(self.controller.hwnd()), id, delay_ms, None) } == 0 {
+            log::warn!("SetTimer failed");
+        }
+    }
+
+    /// Announces a lock key that changed.
+    fn update_locks(&mut self) {
+        let before = std::mem::replace(&mut self.locks, Locks::read());
+        if let Some((name, on)) = self.locks.changed(before) {
+            log::info!("{name} {}", if on { "on" } else { "off" });
+            self.activity(Kind::LockKeys, Payload::Lock { name, on });
+        }
     }
 
     fn timer(&mut self, id: usize) {
@@ -1019,6 +1035,11 @@ impl App {
                 self.refresh();
             }
             GHOST_TIMER => self.check_gestures(),
+            LOCK_TIMER => {
+                // SAFETY: this countdown fires once.
+                let _ = unsafe { KillTimer(controller, LOCK_TIMER) };
+                self.update_locks();
+            }
             LANGUAGE_TIMER => {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, LANGUAGE_TIMER) };
@@ -1100,6 +1121,7 @@ pub fn run(config: Config) -> Result<()> {
         views: HashMap::new(),
         icons: HashMap::new(),
         language_window: HWND::default(),
+        locks: Locks::read(),
         hidden: false,
         tray: None,
         menu: None,

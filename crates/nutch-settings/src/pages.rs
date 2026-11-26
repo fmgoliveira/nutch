@@ -240,6 +240,30 @@ pub fn behavior(
             &mut b.edge_reveal,
         );
     });
+    section(ui, "Popups and media", |ui| {
+        let lock = &mut config.activities.keyboard_lock_keys.enabled;
+        let mut shown = lock.unwrap_or(true);
+        row(
+            ui,
+            '\u{E72E}',
+            "Lock key popups",
+            "Caps Lock, Num Lock and Insert",
+            |ui| {
+                if switch(ui, &mut shown).changed() {
+                    *lock = Some(shown);
+                }
+            },
+        );
+        divider(ui);
+        toggle(
+            ui,
+            '\u{E769}',
+            "Pause other players",
+            "When one starts playing",
+            &mut config.widgets.media.pause_others,
+        );
+    });
+    let b = &mut config.behavior;
     section(ui, "Scrolling", |ui| {
         choice(
             ui,

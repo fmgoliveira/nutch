@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use nutch_core::media::{Command, Media, tint};
+use nutch_core::media::{Command, Media, Repeat, tint, to_pause};
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use nutch_core::store::Pixels;
@@ -19,6 +19,7 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionMediaProperties as Properties,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
+use windows::Media::MediaPlaybackAutoRepeatMode as RepeatMode;
 use windows::Storage::Streams::DataReader;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
@@ -32,6 +33,10 @@ const MAX_ART_BYTES: u64 = 8 * 1024 * 1024;
 enum Signal {
     /// Another session became current.
     Session,
+    /// Players came or went.
+    Sessions,
+    /// Some player started or stopped.
+    Playback,
     /// The current one changed.
     Changed,
     Command(Command),
@@ -72,12 +77,13 @@ impl Provider for MediaProvider {
         "media"
     }
 
-    fn start(&mut self, tx: Sender<Msg>, _: &ProviderConfig) -> Result<()> {
+    fn start(&mut self, tx: Sender<Msg>, cfg: &ProviderConfig) -> Result<()> {
+        let pause_others = cfg.widgets.media.pause_others;
         let receiver = self.receiver.take().ok_or("already started")?;
         let signals = self.signals.clone();
         let art = self.art;
         thread::Builder::new().name("media".into()).spawn(move || {
-            if let Err(err) = run(&tx, &signals, &receiver, art) {
+            if let Err(err) = run(&tx, &signals, &receiver, art, pause_others) {
                 log::warn!("media: {err}");
             }
         })?;
@@ -91,6 +97,80 @@ impl Provider for MediaProvider {
         // The thread may have ended already.
         let _ = self.signals.send(Signal::Stop);
     }
+}
+
+/// Every player, watched so that one starting can pause the rest.
+struct Players {
+    sessions: Vec<(Session, i64)>,
+    /// Those playing at the last look, by app.
+    playing: Vec<String>,
+}
+
+impl Players {
+    fn watch(&mut self, manager: &Manager, signals: &Sender<Signal>) -> Result<()> {
+        self.unwatch();
+        for session in manager.GetSessions()? {
+            let changed = signals.clone();
+            let token = session.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| {
+                // Fails only on shutdown.
+                let _ = changed.send(Signal::Playback);
+                Ok(())
+            }))?;
+            self.sessions.push((session, token));
+        }
+        Ok(())
+    }
+
+    fn unwatch(&mut self) {
+        for (session, token) in self.sessions.drain(..) {
+            // Fails if the player is gone, which is fine.
+            let _ = session.RemovePlaybackInfoChanged(token);
+        }
+    }
+
+    fn now_playing(&self) -> Vec<String> {
+        self.sessions
+            .iter()
+            .filter(|(session, _)| is_playing(session))
+            .filter_map(|(session, _)| app_of(session))
+            .collect()
+    }
+
+    /// Pauses the players that were playing when another one started.
+    fn arbitrate(&mut self) {
+        let now = self.now_playing();
+        let pause = to_pause(&self.playing, &now);
+        for (session, _) in &self.sessions {
+            if app_of(session).is_some_and(|app| pause.contains(&app))
+                && let Err(err) = session
+                    .TryPauseAsync()
+                    .and_then(|operation| operation.join())
+            {
+                log::warn!("cannot pause another player: {err}");
+            }
+        }
+        self.playing = now.into_iter().filter(|app| !pause.contains(app)).collect();
+    }
+}
+
+impl Drop for Players {
+    fn drop(&mut self) {
+        self.unwatch();
+    }
+}
+
+fn app_of(session: &Session) -> Option<String> {
+    session
+        .SourceAppUserModelId()
+        .ok()
+        .map(|app| app.to_string())
+}
+
+fn is_playing(session: &Session) -> bool {
+    session
+        .GetPlaybackInfo()
+        .and_then(|info| info.PlaybackStatus())
+        .is_ok_and(|status| status == Status::Playing)
 }
 
 /// The current session and its event registrations, removed on drop.
@@ -142,6 +222,7 @@ fn run(
     signals: &Sender<Signal>,
     receiver: &Receiver<Signal>,
     art: (u32, u32),
+    pause_others: bool,
 ) -> Result<()> {
     // SAFETY: once on this thread, which only uses COM in the multithreaded
     // apartment.
@@ -154,12 +235,38 @@ fn run(
         Ok(())
     }))?;
 
+    let mut players = Players {
+        sessions: Vec::new(),
+        playing: Vec::new(),
+    };
+    if pause_others {
+        let changed = signals.clone();
+        manager.SessionsChanged(&TypedEventHandler::new(move |_, _| {
+            // Fails only on shutdown.
+            let _ = changed.send(Signal::Sessions);
+            Ok(())
+        }))?;
+        players.watch(&manager, signals)?;
+        // What already plays at start-up is left alone.
+        players.playing = players.now_playing();
+    }
     let mut watched: Option<Watched> = None;
     let mut last: Option<Arc<Media>> = None;
     let _ = signals.send(Signal::Session);
     while let Ok(signal) = receiver.recv() {
         match signal {
             Signal::Stop => break,
+            Signal::Sessions => {
+                if let Err(err) = players.watch(&manager, signals) {
+                    log::warn!("media players: {err}");
+                }
+                players.arbitrate();
+                continue;
+            }
+            Signal::Playback => {
+                players.arbitrate();
+                continue;
+            }
             Signal::Command(command) => {
                 if let Some(watched) = &watched
                     && let Err(err) = send(&watched.session, command)
@@ -203,6 +310,16 @@ fn send(session: &Session, command: Command) -> Result<()> {
         Command::Previous => session.TrySkipPreviousAsync()?,
         Command::PlayPause => session.TryTogglePlayPauseAsync()?,
         Command::Next => session.TrySkipNextAsync()?,
+        Command::Shuffle(on) => session.TryChangeShuffleActiveAsync(on)?,
+        Command::Repeat(repeat) => session.TryChangeAutoRepeatModeAsync(match repeat {
+            Repeat::Off => RepeatMode::None,
+            Repeat::Track => RepeatMode::Track,
+            Repeat::All => RepeatMode::List,
+        })?,
+        Command::Seek(milliseconds) => {
+            let start = session.GetTimelineProperties()?.StartTime()?.Duration;
+            session.TryChangePlaybackPositionAsync(start + milliseconds as i64 * 10_000)?
+        }
     };
     operation.join()?;
     Ok(())
@@ -215,7 +332,23 @@ fn read(session: &Session, last: Option<&Media>, art: (u32, u32)) -> Result<Opti
         return Ok(None);
     }
     let artist = properties.Artist()?.to_string();
-    let playing = session.GetPlaybackInfo()?.PlaybackStatus()? == Status::Playing;
+    let info = session.GetPlaybackInfo()?;
+    let playing = info.PlaybackStatus()? == Status::Playing;
+    let controls = info.Controls()?;
+    let shuffle = controls
+        .IsShuffleEnabled()?
+        .then(|| info.IsShuffleActive().and_then(|value| value.Value()).ok())
+        .flatten();
+    let repeat = controls
+        .IsRepeatEnabled()?
+        .then(|| info.AutoRepeatMode().and_then(|value| value.Value()).ok())
+        .flatten()
+        .map(|mode| match mode {
+            RepeatMode::Track => Repeat::Track,
+            RepeatMode::List => Repeat::All,
+            _ => Repeat::Off,
+        });
+    let can_seek = controls.IsPlaybackPositionEnabled()?;
 
     let timeline = session.GetTimelineProperties()?;
     let milliseconds = |ticks: i64| (ticks.max(0) / 10_000) as u64;
@@ -245,6 +378,9 @@ fn read(session: &Session, last: Option<&Media>, art: (u32, u32)) -> Result<Opti
         art_small: None,
         art_large: None,
         tint: None,
+        shuffle,
+        repeat,
+        can_seek,
     };
     // The art of the track already read is kept; a track still without any is
     // tried again, since players often send it late.
