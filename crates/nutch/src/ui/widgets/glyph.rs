@@ -16,8 +16,9 @@ use windows::core::Result;
 use super::Item;
 use crate::ui::{Ctx, container, place};
 
-/// `docs/DESIGN.md#components`: space between an icon and its value.
-const GAP: f32 = 8.0;
+/// How far a count reaches into the icon's box: the Bluetooth glyph is much
+/// narrower than it.
+const OVERLAP: f32 = 1.0;
 
 /// What to show right now.
 pub struct Look {
@@ -130,7 +131,8 @@ impl Item for Glyph {
         if !look.value.is_empty() {
             ctx.set_label(&mut self.value, &look.value, TypeToken::Compact, look.color)?;
             if width > 0.0 {
-                width += ctx.px(GAP) / 2.0;
+                // The icon box has room of its own around the glyph.
+                width -= ctx.px(OVERLAP);
             }
             let (text_width, text_height) = self.value.size();
             height = height.max(text_height);
