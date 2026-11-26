@@ -15,26 +15,28 @@
 //! Everything that moves is either a Composition spring or an expression bound
 //! to one, so DWM runs the whole morph without the app.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use nutch_core::shape::{self, Layout, Target, Variant};
 use nutch_core::tokens::{self, Spring};
-use windows::Foundation::{IReference, PropertyValue, TimeSpan};
+use windows::Foundation::{IReference, PropertyValue, TimeSpan, TypedEventHandler};
 use windows::UI::Composition::{
-    CompositionAnimation, CompositionBrush, CompositionGeometry, CompositionMappingMode,
-    CompositionObject, CompositionRoundedRectangleGeometry, Compositor, ContainerVisual,
-    SpringScalarNaturalMotionAnimation, SpriteVisual, Visual,
+    CompositionAnimation, CompositionBatchTypes, CompositionBrush, CompositionGeometry,
+    CompositionMappingMode, CompositionObject, CompositionRoundedRectangleGeometry, Compositor,
+    ContainerVisual, SpringScalarNaturalMotionAnimation, SpriteVisual, Visual,
 };
-use windows::core::{HSTRING, Interface, Result, h};
+use windows::core::{HSTRING, IInspectable, Interface, Result, h};
 use windows_numerics::{Vector2, Vector3};
 
-use crate::draw::Panel;
 use crate::flare;
 
 pub struct Island {
     root: ContainerVisual,
     body: ContainerVisual,
     content: ContainerVisual,
-    /// The bar that shows a push against the screen edge charging.
-    charge: Panel,
+    /// Counts pushes and stashes, so a finished snap-back knows if it is stale.
+    pushes: Arc<AtomicU32>,
     clip_geometry: CompositionRoundedRectangleGeometry,
     /// Cross-faded over the solid fill: the body's sprite and the flares'.
     /// Empty when the effect could not be built.
@@ -110,10 +112,6 @@ impl Island {
         }
         children.InsertAtTop(&edges)?;
         children.InsertAtTop(&content)?;
-        let ink = tokens::get().color.ink.primary;
-        let charge = Panel::new(compositor, 1.0, 1.0, 100.0, ink, 1.0)?;
-        charge.visual.SetOpacity(0.0)?;
-        children.InsertAtTop(&charge.visual)?;
 
         let brushes: Vec<&CompositionBrush> = std::iter::once(&fill).chain(acrylic_brush).collect();
         for side in [flare::Side::Left, flare::Side::Right] {
@@ -143,7 +141,7 @@ impl Island {
             root,
             body,
             content,
-            charge,
+            pushes: Arc::default(),
             clip_geometry,
             acrylic,
             springs,
@@ -188,72 +186,94 @@ impl Island {
 
     /// Slides the island above the screen edge, or back.
     pub fn set_stashed(&self, stashed: bool) -> Result<()> {
-        let t = tokens::get();
+        // A push that is still snapping back must not move it afterwards.
+        self.pushes.fetch_add(1, Ordering::Relaxed);
         let (layout, _) = self.target_layout();
-        let shadow = &t.color.glass.shadow;
         let away = if stashed {
-            -(layout.top.max(0.0) + layout.height + (shadow.offset_y + shadow.blur) * self.scale)
+            self.stash_offset(layout)
         } else {
             0.0
         };
-        if !stashed {
-            crate::anim::ease(&self.charge.visual, "Opacity", None, 0.0, 0, 80)?;
-            crate::anim::spring(&self.root, "Scale.X", 1.0, t.motion.spring.pop)?;
-        }
-        crate::anim::spring(&self.root, "Offset.Y", away, t.motion.spring.morph)
+        let spring = tokens::get().motion.spring.morph;
+        crate::anim::spring(&self.root, "Offset.Y", away, spring)
     }
 
-    /// While the pointer pushes against the screen edge, the lip of a stashed
-    /// island gives way: over `duration_ms` it comes down, stretches past its
-    /// width and a bright bar grows in it, so the push can be seen charging.
-    /// Without a push it goes back out of sight.
+    /// While the pointer pushes against the screen edge, the edge itself gives:
+    /// a bulge of the island's glass sags out of it, deeper and wider over
+    /// `duration_ms` and ever more reluctantly, held to the edge by the notch's
+    /// curved corners. Coming out of the stash, the island's springs then pull
+    /// that bulge into its own shape. Without a push it snaps back flat.
     pub fn press(&self, pressing: bool, duration_ms: u64) -> Result<()> {
-        // How much of it shows at the end of the push, its width from start to
-        // end, and the bar: its size and distance from the lip's edge.
-        const LIP: f32 = 24.0;
-        const NARROW: f32 = 0.35;
-        const WIDE: f32 = 1.15;
-        const BAR: (f32, f32) = (120.0, 5.0);
-        const BAR_INSET: f32 = 8.0;
-        if !pressing {
-            let spring = tokens::get().motion.spring.morph;
-            crate::anim::ease(&self.charge.visual, "Opacity", None, 0.0, 0, 80)?;
-            crate::anim::spring(&self.root, "Scale.X", 1.0, spring)?;
-            return self.set_stashed(true);
-        }
-        let (layout, _) = self.target_layout();
-        self.root.SetCenterPoint(Vector3 {
-            X: self.canvas_width / 2.0,
-            Y: 0.0,
-            Z: 0.0,
-        })?;
-        let hidden = layout.top.max(0.0) + layout.height;
-        let down = (LIP * self.scale).round() - hidden;
-        crate::anim::ease(&self.root, "Offset.Y", Some(-hidden), down, 0, duration_ms)?;
-        crate::anim::ease(&self.root, "Scale.X", Some(NARROW), WIDE, 0, duration_ms)?;
+        // The bulge: how far it sags, its rounding, its width from start to
+        // end, and the easing that gives at once and then resists.
+        const DEPTH: f32 = 30.0;
+        const RADIUS: f32 = 24.0;
+        const WIDTH: (f32, f32) = (90.0, 260.0);
+        const RESIST: [f32; 4] = [0.3, 0.5, 0.4, 1.0];
+        let started = self.pushes.fetch_add(1, Ordering::Relaxed) + 1;
+        let (narrow, wide) = (
+            (WIDTH.0 * self.scale).round(),
+            (WIDTH.1 * self.scale).round(),
+        );
+        // As in a notch, the body reaches one radius above the screen edge.
+        let radius = (RADIUS * self.scale).round();
+        let height = radius + (DEPTH * self.scale).round();
+        let body: CompositionObject = self.body.cast()?;
+        let clip: CompositionObject = self.clip_geometry.cast()?;
 
-        let (width, height) = ((BAR.0 * self.scale).round(), (BAR.1 * self.scale).round());
-        let y = layout.height - (BAR_INSET * self.scale).round() - height;
-        self.charge.set_size(width, height)?;
-        self.charge.visual.SetOffset(Vector3 {
-            X: ((layout.width - width) / 2.0).round(),
-            Y: y,
-            Z: 0.0,
-        })?;
-        self.charge.visual.SetCenterPoint(Vector3 {
-            X: width / 2.0,
-            Y: height / 2.0,
-            Z: 0.0,
-        })?;
-        self.charge.visual.SetOpacity(1.0)?;
-        crate::anim::ease(
-            &self.charge.visual,
-            "Scale.X",
-            Some(0.1),
-            1.0,
-            0,
-            duration_ms,
-        )
+        if pressing {
+            // Back from the stash position: the bulge is drawn at the edge.
+            crate::anim::stop(&self.root, "Offset.Y")?;
+            crate::anim::stop(&self.root, "Scale.X")?;
+            self.root.SetOffset(Vector3::default())?;
+            self.root.SetScale(Vector3 {
+                X: 1.0,
+                Y: 1.0,
+                Z: 1.0,
+            })?;
+            for (object, property, from, to) in [
+                (&body, "Size.X", narrow, wide),
+                (&body, "Size.Y", 0.0, height),
+                (&body, "Offset.Y", 0.0, -radius),
+                (&clip, "CornerRadius.X", 0.0, radius),
+                (&clip, "CornerRadius.Y", 0.0, radius),
+            ] {
+                crate::anim::curve(object, property, from, to, RESIST, duration_ms)?;
+            }
+            return Ok(());
+        }
+
+        // Let go: the edge springs back, overshooting, and the island returns
+        // to the stash once it is flat.
+        let spring = tokens::get().motion.spring.pop;
+        let compositor = self.compositor()?;
+        let batch = compositor.CreateScopedBatch(CompositionBatchTypes::Animation)?;
+        crate::anim::spring(&body, "Size.X", narrow, spring)?;
+        crate::anim::spring(&body, "Size.Y", 0.0, spring)?;
+        crate::anim::spring(&body, "Offset.Y", 0.0, spring)?;
+        batch.End()?;
+        let (layout, _) = self.target_layout();
+        let away = self.stash_offset(layout);
+        let root = self.root.clone();
+        let pushes = self.pushes.clone();
+        batch.Completed(&TypedEventHandler::<IInspectable, _>::new(move |_, _| {
+            // A newer push owns the island now.
+            if pushes.load(Ordering::Relaxed) == started {
+                root.SetOffset(Vector3 {
+                    X: 0.0,
+                    Y: away,
+                    Z: 0.0,
+                })?;
+            }
+            Ok(())
+        }))?;
+        Ok(())
+    }
+
+    /// How far up the whole island goes to be out of sight.
+    fn stash_offset(&self, layout: Layout) -> f32 {
+        let shadow = &tokens::get().color.glass.shadow;
+        -(layout.top.max(0.0) + layout.height + (shadow.offset_y + shadow.blur) * self.scale)
     }
 
     pub fn visual(&self) -> &ContainerVisual {

@@ -12,6 +12,8 @@ pub enum Key {
     Size(Target, Spring),
     ToggleShape,
     OpenAll,
+    Stash,
+    Push,
 }
 
 const KEYS: [VIRTUAL_KEY; 4] = [VK_F1, VK_F2, VK_F3, VK_F4];
@@ -37,6 +39,8 @@ pub fn from_id(id: usize, activity: Target) -> Option<Key> {
         2 => Key::Size(Target::new(640.0, 250.0), spring.expand),
         3 => Key::ToggleShape,
         4 => Key::OpenAll,
+        5 => Key::Stash,
+        6 => Key::Push,
         _ => return None,
     })
 }
