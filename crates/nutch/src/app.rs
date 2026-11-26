@@ -876,7 +876,10 @@ impl App {
                     self.islands[island].click(&shared, button, x, y)
                 });
                 match action {
-                    Some(action) => return self.act(action),
+                    Some(action) => {
+                        self.event(island, Event::ControlUsed);
+                        return self.act(action);
+                    }
                     None if button == Button::Left => Event::Click,
                     None if button == Button::Right => {
                         self.menu = Some(Menu::Island);
@@ -885,7 +888,11 @@ impl App {
                     None => return,
                 }
             }
-            PointerEvent::Move { .. } | PointerEvent::Down(_) => return,
+            PointerEvent::Move { .. } => {
+                let over = self.islands[island].over_control();
+                Event::OverControl(over)
+            }
+            PointerEvent::Down(_) => return,
         };
         self.event(island, event);
     }

@@ -109,6 +109,10 @@ impl Item for Workspaces {
         Ok(self.width)
     }
 
+    fn holds_open(&self) -> bool {
+        true
+    }
+
     fn click(&mut self, ctx: &Ctx, button: Button, x: f32) -> Option<Action> {
         if button != Button::Left {
             return None;

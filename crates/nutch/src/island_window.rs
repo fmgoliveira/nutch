@@ -447,6 +447,20 @@ impl IslandWindow {
         }
     }
 
+    /// Whether the pointer rests on a compact control.
+    pub fn over_control(&mut self) -> bool {
+        if !matches!(self.state.visible(), Visible::Compact | Visible::Peek) {
+            return false;
+        }
+        let shape = self.hit_shape();
+        let (x, _) = self.hit.pointer();
+        self.content.as_mut().is_some_and(|content| {
+            content
+                .compact
+                .holds_open((x - shape.left) as f32, (shape.right - shape.left) as f32)
+        })
+    }
+
     /// The wheel over content that takes it for itself.
     pub fn wheel(&mut self, shared: &Shared, delta: i32) -> Option<Action> {
         if !self.expanded() {

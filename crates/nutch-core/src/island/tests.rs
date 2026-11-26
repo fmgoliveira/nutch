@@ -200,6 +200,45 @@ fn an_activity_does_not_disturb_expanded_or_peek() {
 }
 
 #[test]
+fn hovering_a_control_does_not_open() {
+    let (state, effects) = run(State::new(3), &[PointerEnter, OverControl(true)]);
+    assert!(effects.contains(&Effect::CancelHoverTimer));
+    let state = run(state, &[HoverElapsed]).0;
+    assert_eq!(state.visible(), Visible::Peek);
+    // Moving off it starts the delay again.
+    let (state, effects) = run(state, &[OverControl(false)]);
+    assert_eq!(effects, [Effect::StartHoverTimer]);
+    assert_eq!(
+        run(state, &[HoverElapsed]).0.visible(),
+        Visible::Expanded(0)
+    );
+}
+
+#[test]
+fn scrolling_or_clicking_a_control_keeps_it_closed_until_the_pointer_leaves() {
+    for used in [
+        Wheel {
+            delta: 120,
+            now_ms: 0,
+        },
+        ControlUsed,
+    ] {
+        let state = after(&[PointerEnter, used]);
+        let (state, effects) = run(
+            state,
+            &[OverControl(true), OverControl(false), HoverElapsed],
+        );
+        assert_eq!(state.visible(), Visible::Peek, "{used:?}");
+        assert!(!effects.contains(&Effect::StartHoverTimer));
+        // A click on an empty part still opens.
+        assert_eq!(run(state, &[Click]).0.visible(), Visible::Expanded(0));
+        // The next visit hovers open as usual.
+        let state = run(state, &[PointerLeave, PointerEnter, HoverElapsed]).0;
+        assert_eq!(state.visible(), Visible::Expanded(0));
+    }
+}
+
+#[test]
 fn modifier_over_the_island_ghosts_until_released_and_gone() {
     let (state, effects) = run(State::new(3), &[PointerEnter, GhostModifier(true)]);
     assert!(state.ghost());
