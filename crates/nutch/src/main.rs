@@ -13,6 +13,7 @@ mod debug_provider;
 mod foreground;
 mod gestures;
 mod hotkeys;
+mod hud;
 mod icon;
 mod input;
 mod island_window;
