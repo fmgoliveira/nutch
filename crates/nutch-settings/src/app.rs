@@ -7,22 +7,27 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Color32};
 use nutch_core::config::file::Watcher;
 
+use crate::activities;
 use crate::document::Document;
+use crate::layout;
 use crate::pages;
 use crate::system::{self, Monitor, Sampler, Usage};
 use crate::theme;
+use crate::widgets;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Appearance,
     Behavior,
+    Layout,
     Widgets,
+    Activities,
     Monitors,
     About,
 }
 
 /// Page, name, icon and the line under the title.
-const PAGES: [(Page, &str, char, &str); 5] = [
+const PAGES: [(Page, &str, char, &str); 7] = [
     (
         Page::Appearance,
         "Appearance",
@@ -36,10 +41,22 @@ const PAGES: [(Page, &str, char, &str); 5] = [
         "How it opens and gets out of the way",
     ),
     (
+        Page::Layout,
+        "Layout",
+        '\u{E80A}',
+        "Where widgets sit and which views open",
+    ),
+    (
         Page::Widgets,
         "Widgets",
         '\u{E71D}',
-        "What the closed island shows",
+        "Each widget's own settings",
+    ),
+    (
+        Page::Activities,
+        "Activities",
+        '\u{EA8F}',
+        "What pops up out of the island",
     ),
     (
         Page::Monitors,
@@ -76,6 +93,8 @@ pub struct Settings {
     _watcher: Option<Watcher>,
     /// The warning about comments was dismissed.
     warned: bool,
+    layout: layout::State,
+    widgets: widgets::State,
 }
 
 /// One entry of the page list: a pill with an accent mark when selected.
@@ -174,6 +193,8 @@ impl Settings {
             changed,
             _watcher: watcher,
             warned: false,
+            layout: Default::default(),
+            widgets: Default::default(),
         }
     }
 
@@ -232,7 +253,9 @@ impl Settings {
             Page::Behavior => {
                 pages::behavior(ui, config, &mut self.capturing, &mut self.autostart);
             }
-            Page::Widgets => pages::widgets(ui, config),
+            Page::Layout => layout::page(ui, config, &mut self.layout),
+            Page::Widgets => widgets::page(ui, config, &mut self.widgets),
+            Page::Activities => activities::page(ui, config),
             Page::Monitors => pages::monitors(ui, config, &self.monitors),
             Page::About => pages::about(ui, self.usage),
         }
@@ -290,14 +313,16 @@ impl eframe::App for Settings {
                     .show(ui, |ui| self.page_contents(ui));
             });
 
-        // A rule without a program is still being typed.
-        let incomplete = self
-            .document
-            .config
+        // A rule without a program, a script without an id or a token without
+        // a key is still being typed.
+        let config = &self.document.config;
+        let incomplete = config
             .behavior
             .app_rules
             .iter()
-            .any(|rule| rule.exe.is_empty());
+            .any(|rule| rule.exe.is_empty())
+            || config.scripts.iter().any(|script| script.id.is_empty())
+            || config.appearance.tokens.contains_key("");
         if !incomplete && let Some(wait) = self.document.save_when_settled(Instant::now()) {
             ctx.request_repaint_after(wait);
         }
