@@ -1,5 +1,6 @@
 //! Network speeds from `GetIfTable2` byte counters over every interface that is
-//! up and not the loopback. Read only while the System view is on screen.
+//! up and not the loopback: at the configured interval while the System view is
+//! on screen, else every 5 s for its history.
 
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -15,6 +16,10 @@ use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 
 use crate::poll::{Poller, Source};
 
+/// Between readings nobody sees.
+const SLOW: Duration = Duration::from_secs(5);
+/// A speed over less than this is mostly noise.
+const SHORTEST: Duration = Duration::from_millis(500);
 /// `InterfaceAndOperStatusFlags.FilterInterface`.
 const FILTER_INTERFACE: u8 = 0b10;
 
@@ -33,6 +38,7 @@ impl Provider for TrafficProvider {
                 tx,
                 interval,
                 before: None,
+                slow: false,
             })
         })
     }
@@ -74,11 +80,18 @@ struct Sampler {
     tx: Sender<Msg>,
     interval: Duration,
     before: Option<(Instant, Counters)>,
+    slow: bool,
 }
 
 impl Source for Sampler {
     fn sample(&mut self) -> Option<Duration> {
+        let interval = if self.slow { SLOW } else { self.interval };
         let now = Instant::now();
+        if let Some((at, _)) = &self.before
+            && now - *at < SHORTEST
+        {
+            return Some(SHORTEST - (now - *at));
+        }
         let Some(reading) = counters() else {
             return Some(self.interval);
         };
@@ -98,7 +111,11 @@ impl Source for Sampler {
             self.tx.send(Msg::Traffic(traffic)).ok()?;
         }
         self.before = Some((now, reading));
-        Some(self.interval)
+        Some(interval)
+    }
+
+    fn background(&mut self, slow: bool) {
+        self.slow = slow;
     }
 
     fn rest(&mut self) {

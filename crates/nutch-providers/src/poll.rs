@@ -23,6 +23,10 @@ pub(crate) trait Source {
     /// Nobody is looking: release what costs memory.
     fn rest(&mut self) {}
 
+    /// Nobody is looking, but the history keeps filling, slowly; or somebody
+    /// is looking again.
+    fn background(&mut self, _slow: bool) {}
+
     /// [`Signal::Now`] asked for a fresh reading.
     fn force(&mut self) {}
 }
@@ -87,8 +91,10 @@ fn run(mut source: impl Source, receiver: &Receiver<Signal>) {
         };
         match signal {
             Signal::Demand(demand) => {
-                wanted = demand == Demand::Visible;
-                if !wanted {
+                wanted = demand != Demand::None;
+                if wanted {
+                    source.background(demand == Demand::Background);
+                } else {
                     source.rest();
                 }
             }
