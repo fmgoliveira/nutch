@@ -211,13 +211,39 @@ impl ActivityView {
                 )?;
                 let x = padding + side + ctx.px(ctx.tokens.island.gap);
                 let room = size.X - x - bars.X - padding - ctx.px(ctx.tokens.island.gap);
+                // The title first; the artist gets what is left, but at least
+                // a third when both are long.
+                let between = ctx.px(ctx.tokens.space[1]);
+                let artist_wanted = if media.artist.is_empty() {
+                    0.0
+                } else {
+                    ctx.label(&media.artist, TypeToken::Body, ctx.secondary(), None)?
+                        .size()
+                        .0
+                };
+                let reserved = (artist_wanted + between).min(room / 3.0);
                 let title = ctx.label(
                     &media.title,
                     TypeToken::Body,
                     ctx.primary(),
-                    Some(room / ctx.scale),
+                    Some((room - reserved) / ctx.scale),
                 )?;
                 place(title.visual(), x, (size.Y - title.size().1) / 2.0)?;
+                let left = room - title.size().0 - between;
+                if artist_wanted > 0.0 && left > 0.0 {
+                    let artist = ctx.label(
+                        &media.artist,
+                        TypeToken::Body,
+                        ctx.secondary(),
+                        Some(left / ctx.scale),
+                    )?;
+                    place(
+                        artist.visual(),
+                        x + title.size().0 + between,
+                        (size.Y - artist.size().1) / 2.0,
+                    )?;
+                    self.root.Children()?.InsertAtTop(artist.visual())?;
+                }
                 let children = self.root.Children()?;
                 children.InsertAtTop(&cover)?;
                 children.InsertAtTop(title.visual())?;
