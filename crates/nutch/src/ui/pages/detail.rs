@@ -76,8 +76,13 @@ impl Detail {
     }
 }
 
+/// Left, top, width and height on the page.
+pub type Rect = (f32, f32, f32, f32);
+
 pub struct Grown {
     pub root: ContainerVisual,
+    /// The surface that grows. Its visual spans the whole page, so that
+    /// nothing cuts it off on the way, overshoot included.
     back: Panel,
     content: Layer,
     width: f32,
@@ -85,29 +90,48 @@ pub struct Grown {
     shown: Option<Detail>,
 }
 
+/// Springs the surface to `rect` on the page.
+fn spring_to(ctx: &Ctx, back: &Panel, rect: Rect) -> Result<()> {
+    let spring = ctx.tokens.motion.spring.morph;
+    let (left, top, width, height) = rect;
+    anim::spring(&back.geometry, "Offset.X", left, spring)?;
+    anim::spring(&back.geometry, "Offset.Y", top, spring)?;
+    anim::spring2(&back.geometry, "Size", v2(width, height), spring)
+}
+
 impl Grown {
-    /// Springs from the tile at `from`, as (left, top, width, height) inside
-    /// the area the grown tile takes, to `width` wide.
-    pub fn new(ctx: &Ctx, from: (f32, f32, f32, f32), width: f32, detail: &Detail) -> Result<Self> {
+    /// Springs from the tile at `from` to the whole view, whose content area
+    /// starts at `corner` and is `width` wide.
+    pub fn new(
+        ctx: &Ctx,
+        from: Rect,
+        corner: (f32, f32),
+        width: f32,
+        detail: &Detail,
+    ) -> Result<Self> {
         let t = &ctx.tokens;
         let height = ctx.px(detail.height(ctx));
         let root = container(ctx.compositor, width, height)?;
+        place(&root, corner.0, corner.1)?;
         let radius = ctx.px(t.radius.island_max - t.island.padding);
+        let page = (
+            ctx.px(t.size.expanded.width),
+            ctx.px(t.size.expanded.max_height),
+        );
         let back = Panel::new(
             ctx.compositor,
-            width,
-            ctx.px(t.size.expanded.max_height),
+            page.0,
+            page.1,
             radius,
             t.color.tile.color,
             t.color.tile.hover_opacity,
         )?;
+        // Page coordinates inside the root, which sits at the corner.
+        place(&back.visual, -corner.0, -corner.1)?;
         let (left, top, wide, tall) = from;
-        let spring = t.motion.spring.morph;
+        back.geometry.SetOffset(v2(left, top))?;
         back.geometry.SetSize(v2(wide, tall))?;
-        back.visual.SetOffset(anim::center_point(left, top))?;
-        anim::spring2(&back.geometry, "Size", v2(width, height), spring)?;
-        anim::spring(&back.visual, "Offset.X", 0.0, spring)?;
-        anim::spring(&back.visual, "Offset.Y", 0.0, spring)?;
+        spring_to(ctx, &back, (corner.0, corner.1, width, height))?;
         root.Children()?.InsertAtTop(&back.visual)?;
         let content = Layer::new(ctx.compositor, &root)?;
         let mut grown = Self {
@@ -309,15 +333,20 @@ impl Grown {
         Ok(())
     }
 
-    /// Fades away; the owner removes it before drawing another.
-    pub fn leave(&mut self, ctx: &Ctx) -> Result<()> {
+    /// The reverse of growing: the content goes first, then the surface
+    /// springs back into the tile at `to` and fades into it. The owner removes
+    /// it before drawing another.
+    pub fn leave(&mut self, ctx: &Ctx, to: Rect) -> Result<()> {
+        self.content.hide()?;
+        spring_to(ctx, &self.back, to)?;
+        let duration = &ctx.tokens.motion.duration;
         anim::ease(
             &self.root,
             "Opacity",
-            None,
+            Some(1.0),
             0.0,
-            0,
-            ctx.tokens.motion.content.out_ms,
+            duration.base,
+            duration.fast,
         )
     }
 }

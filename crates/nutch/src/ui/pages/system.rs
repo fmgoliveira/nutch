@@ -15,7 +15,7 @@ use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::Result;
 
 use super::Page;
-use super::detail::{Chart, Detail, Gauge, Grown};
+use super::detail::{Chart, Detail, Gauge, Grown, Rect};
 use super::tile::{Content, Line, Spark, Tile};
 use crate::ui::{Ctx, container, place};
 
@@ -51,9 +51,6 @@ enum Id {
     Script(String),
 }
 
-/// Left, top, width and height on the page.
-type Rect = (f32, f32, f32, f32);
-
 pub struct System {
     root: ContainerVisual,
     /// Holds the tiles, which fade while one is grown.
@@ -64,6 +61,8 @@ pub struct System {
     /// The tile that was clicked, and its details once drawn.
     open: Option<(Id, Rect)>,
     grown: Option<Grown>,
+    /// The tile the grown one came out of, to go back into.
+    from: Rect,
     /// A grown tile on its way out, removed before the next one.
     leaving: Option<Grown>,
     /// The height the open details need, in device-independent pixels.
@@ -434,6 +433,7 @@ impl System {
             tiles: Vec::new(),
             open: None,
             grown: None,
+            from: (0.0, 0.0, 0.0, 0.0),
             leaving: None,
             grown_height: 0.0,
         };
@@ -451,14 +451,14 @@ impl System {
             // Clicked away, or what it showed is gone.
             self.open = None;
             if let Some(mut grown) = self.grown.take() {
-                grown.leave(ctx)?;
+                grown.leave(ctx, self.from)?;
                 self.leaving = Some(grown);
                 anim::ease(
                     &self.grid,
                     "Opacity",
                     None,
                     1.0,
-                    0,
+                    ctx.tokens.motion.content.out_ms,
                     ctx.tokens.motion.content.in_ms,
                 )?;
             }
@@ -473,10 +473,8 @@ impl System {
         }
         let padding = ctx.px(ctx.tokens.island.padding);
         let width = ctx.px(ctx.tokens.size.expanded.width) - 2.0 * padding;
-        let (left, top, wide, tall) = from;
-        let from = (left - padding, top - padding, wide, tall);
-        let grown = Grown::new(ctx, from, width, &detail)?;
-        place(&grown.root, padding, padding)?;
+        self.from = from;
+        let grown = Grown::new(ctx, from, (padding, padding), width, &detail)?;
         self.root.Children()?.InsertAtTop(&grown.root)?;
         anim::ease(
             &self.grid,
