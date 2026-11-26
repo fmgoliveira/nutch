@@ -5,6 +5,7 @@ pub mod audio;
 pub mod bluetooth;
 pub mod brightness;
 pub mod glazewm;
+pub mod gpu;
 mod image;
 pub mod media;
 pub mod network;

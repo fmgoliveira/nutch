@@ -112,6 +112,44 @@ pub struct Stats {
     /// `None` until first read.
     pub memory: Option<Memory>,
     pub ram: History,
+    pub gpus: Vec<crate::gpu::Gpu>,
+}
+
+impl Stats {
+    /// Replaces the adapters, each keeping its history.
+    pub fn set_gpus(&mut self, samples: Vec<crate::gpu::Sample>, length: usize) {
+        let before = std::mem::take(&mut self.gpus);
+        self.gpus = samples
+            .into_iter()
+            .map(|sample| {
+                let mut history = before
+                    .iter()
+                    .find(|gpu| gpu.sample.luid == sample.luid)
+                    .map(|gpu| gpu.history.clone())
+                    .unwrap_or_default();
+                history.push(sample.percent, length);
+                crate::gpu::Gpu { sample, history }
+            })
+            .collect();
+    }
+}
+
+/// `2.1 GB`, in binary units as Task Manager counts them; `/` joins a total.
+pub fn gigabytes(used: u64, total: Option<u64>) -> String {
+    const GB: f64 = (1u64 << 30) as f64;
+    let figure = |bytes: u64| {
+        let value = bytes as f64 / GB;
+        if value < 10.0 {
+            format!("{value:.1}")
+        } else {
+            format!("{value:.0}")
+        }
+    };
+    match total {
+        // Cards are sold in whole gigabytes.
+        Some(total) => format!("{}/{:.0} GB", figure(used), total as f64 / GB),
+        None => format!("{} GB", figure(used)),
+    }
 }
 
 #[cfg(test)]
@@ -148,6 +186,12 @@ mod tests {
         assert_eq!(level(49.0, t), Level::Normal);
         assert_eq!(level(50.0, t), Level::Warn);
         assert_eq!(level(90.0, t), Level::Critical);
+    }
+
+    #[test]
+    fn memory_reads_in_binary_units() {
+        assert_eq!(gigabytes(3 << 29, Some(8 << 30)), "1.5/8 GB");
+        assert_eq!(gigabytes(12 << 30, None), "12 GB");
     }
 
     #[test]
