@@ -37,6 +37,9 @@ pub const COLLAPSE_TIMER: usize = 200;
 pub const REVEAL_TIMER: usize = 300;
 pub const TIMER_SPAN: usize = 100;
 
+/// `docs/DESIGN.md#call-mode`: the red of the stroke while a call is muted.
+const MUTED_STROKE: f32 = 0.6;
+
 /// What every island is built with; applied again after a rebuild.
 #[derive(Clone, Copy)]
 pub struct Look {
@@ -119,6 +122,8 @@ pub struct IslandWindow {
     index: usize,
     /// The album color washed over the glass.
     tint: Option<Rgb>,
+    /// The stroke shows a muted call.
+    muted: bool,
     /// The height of the current view, in device-independent pixels.
     expanded_height: f32,
     /// The height the current activity needs.
@@ -203,6 +208,7 @@ impl IslandWindow {
             controller: controller.hwnd(),
             index,
             tint: None,
+            muted: false,
             expanded_height: tokens::get().size.expanded.min_height,
             activity_height: tokens::get().size.activity.height_single,
             edge: None,
@@ -502,6 +508,15 @@ impl IslandWindow {
                 log::warn!("album tint: {err}");
             }
         }
+        // A muted call turns the stroke red.
+        let muted = ctx.store.call.as_ref().is_some_and(|call| call.muted);
+        if muted != self.muted {
+            self.muted = muted;
+            let red = muted.then_some((ctx.tokens.color.state.crit, MUTED_STROKE));
+            if let Err(err) = self.island.set_stroke(red) {
+                log::warn!("muted stroke: {err}");
+            }
+        }
         let Some(content) = &mut self.content else {
             return;
         };
@@ -561,6 +576,13 @@ impl IslandWindow {
             return Ok(());
         }
         let current = self.views.get(self.state.view()).copied();
+        // A call that began is what the island opens on next.
+        let began = |views: &[View]| views.contains(&View::Call);
+        let current = if began(&wanted) && !began(&self.views) {
+            Some(View::Call)
+        } else {
+            current
+        };
         let index = wanted
             .iter()
             .position(|&view| Some(view) == current)
@@ -582,8 +604,10 @@ impl IslandWindow {
     pub fn tick(&self, shared: &Shared) -> Option<Tick> {
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
         let compact = self.content.as_ref()?.compact.tick(&ctx);
-        // The open Claude view counts minutes.
-        compact.max(self.showing(View::Claude).then_some(Tick::Minute))
+        // The open Claude view counts minutes, the Call view seconds.
+        compact
+            .max(self.showing(View::Claude).then_some(Tick::Minute))
+            .max(self.showing(View::Call).then_some(Tick::Second))
     }
 
     /// Slides the pager to the view the state machine moved to.
@@ -761,6 +785,7 @@ fn present(shared: &Shared) -> Present {
     Present {
         media: shared.store.media.is_some(),
         claude: !shared.store.sessions.is_empty(),
+        call: shared.store.call.is_some(),
     }
 }
 

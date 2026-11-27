@@ -81,9 +81,13 @@ The `claude` widget is a ring of the 5-hour or 7-day usage (`widgets.claude.ring
 
 With `hooks.enabled` and `widgets.claude.sessions.enabled`, what Claude Code's hooks post to `/claude` ([`SCRIPTS.md`](SCRIPTS.md)) is shown: the `claude` ring sweeps while a session works and carries a dot while one needs you, the `claude.needs_you` and `claude.done` popups come out, and the `claude` view lists up to `max_rows` (1 to 4) sessions, those that need you first, then those at work, then the idle ones, the latest prompted first, with the minutes since the last prompt, over the 5 h and 7 d usage. A click on a row brings up the terminal or editor it runs in, where one can be found. A session silent for `stale_after` (at least 1m) leaves. The view exists only while a session is known; a profile that does not list it in `views` gets it after the others. "Connect Claude Code" in the settings app (Widgets) adds the hooks.
 
-## File shelf and calls
+## Calls
 
-These blocks arrive with T44, T45, T48 and T49 (D26, D28). `max_saved_mb` caps the copies of virtual files kept in `%LOCALAPPDATA%\nutch\shelf\`.
+With `widgets.call.enabled`, a call is on while a program of `apps` (itself or the first of its parents that is listed), and not of `ignore`, uses a microphone for `start_after`; it ends `end_after` after the last such use stops. During a call the centre of the closed island shows the microphone and the timer (`show_timer`), a click on it mutes, and so does `mute_hotkey`, which Nutch holds only during a call (`hotkey_scope: call`) or all the time (`always`; without a call it mutes the default microphone). Mute is the system mute of the microphones the call uses; the stroke of the island turns red meanwhile. When the call ends, Nutch unmutes what it muted itself. The `call` view (first while a call is on, also in a profile that does not list it) has a mute tile, and the default output and input with their volumes and the devices to switch to; where Windows cannot be asked to switch, a click opens Sound settings. Popups: `call.started`, `call.ended` (the length), and mute changes as `audio.mic_mute`.
+
+## File shelf
+
+This block arrives with T44 and T45 (D26). `max_saved_mb` caps the copies of virtual files kept in `%LOCALAPPDATA%\nutch\shelf\`.
 
 ```yaml
 widgets:

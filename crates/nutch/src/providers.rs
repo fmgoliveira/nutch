@@ -166,6 +166,7 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
     }
     let activities = &config.activities;
     if controls
+        || config.widgets.call.enabled
         || activities.audio_volume.enabled.unwrap_or(true)
         || activities.audio_mic_mute.enabled.unwrap_or(true)
     {

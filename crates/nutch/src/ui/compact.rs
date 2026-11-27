@@ -94,9 +94,18 @@ impl Compact {
                 width: 0.0,
             })
         };
+        // The call chip joins the centre of every profile, which it takes
+        // over while a call is on.
+        let mut center = slots.center.clone();
+        let listed = [&slots.left, &slots.center, &slots.right]
+            .iter()
+            .any(|slot| slot.iter().any(|name| name == "call"));
+        if ctx.config.widgets.call.enabled && !listed {
+            center.push("call".to_owned());
+        }
         let slots = [
             build(&slots.left, Side::Left)?,
-            build(&slots.center, Side::Center)?,
+            build(&center, Side::Center)?,
             build(&slots.right, Side::Right)?,
         ];
         let mut compact = Self {

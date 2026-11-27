@@ -44,6 +44,61 @@ pub struct State {
     claude_error: String,
 }
 
+/// Call mode: what counts as a call and how to mute.
+fn call(ui: &mut Ui, widgets: &mut Widgets) {
+    let call = &mut widgets.call;
+    toggle(
+        ui,
+        '\u{E717}',
+        "Call mode",
+        "A timer and a mute button while an app of the list uses the microphone",
+        &mut call.enabled,
+    );
+    divider(ui);
+    row(ui, '\u{E71D}', "Call apps", "Programs, with commas", |ui| {
+        list(ui, "call apps", &mut call.apps, 300.0);
+    });
+    divider(ui);
+    row(ui, '\u{E711}', "Never", "Programs, with commas", |ui| {
+        list(ui, "call ignore", &mut call.ignore, 300.0);
+    });
+    divider(ui);
+    duration(
+        ui,
+        '\u{E916}',
+        "Starts after",
+        "Of microphone use",
+        &mut call.start_after,
+    );
+    divider(ui);
+    duration(
+        ui,
+        '\u{E916}',
+        "Ends after",
+        "Without it",
+        &mut call.end_after,
+    );
+    divider(ui);
+    text(
+        ui,
+        '\u{E765}',
+        "Mute hotkey",
+        "Such as Ctrl+Alt+M",
+        &mut call.mute_hotkey,
+        160.0,
+    );
+    divider(ui);
+    choice(
+        ui,
+        '\u{E765}',
+        "Hotkey works",
+        "In a call, or always",
+        &mut call.hotkey_scope,
+    );
+    divider(ui);
+    toggle(ui, '\u{E916}', "Show the timer", "", &mut call.show_timer);
+}
+
 /// Claude Code's sessions: the rows, and the hooks that feed them.
 fn sessions(ui: &mut Ui, config: &mut Config, state: &mut State) {
     let settings = &mut config.widgets.claude.sessions;
@@ -589,5 +644,6 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
         }
     });
     section(ui, "Claude Code", |ui| sessions(ui, config, state));
+    section(ui, "Calls", |ui| call(ui, &mut config.widgets));
     scripts(ui, config);
 }

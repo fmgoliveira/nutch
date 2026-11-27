@@ -1,9 +1,11 @@
 //! Volume and microphone from Core Audio: the default output and input, their
 //! volume callbacks and default-device changes.
 
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
+use std::time::Instant;
 
+use nutch_core::config::Call as CallSettings;
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use nutch_core::store::{Audio, Device, Devices, Level};
@@ -21,6 +23,7 @@ use windows::Win32::System::Com::{
 };
 use windows::core::{GUID, PCWSTR, PWSTR, implement};
 
+use crate::calls;
 use crate::policy;
 
 /// `PKEY_Device_FriendlyName`.
@@ -39,11 +42,15 @@ pub enum Command {
     SetMicMute(bool),
     /// Makes the device of this id the default one for its direction.
     SetDefault(String),
+    /// Mutes the microphones the call captures from.
+    SetCallMute(bool),
 }
 
-enum Signal {
+pub(crate) enum Signal {
     /// A volume or mute changed.
     Changed,
+    /// A capture session came, went or changed.
+    Sessions,
     /// A default device changed.
     Devices,
     Command(Command),
@@ -61,7 +68,7 @@ impl Commands {
 }
 
 #[implement(IAudioEndpointVolumeCallback)]
-struct VolumeCallback(Sender<Signal>);
+pub(crate) struct VolumeCallback(pub(crate) Sender<Signal>);
 
 impl IAudioEndpointVolumeCallback_Impl for VolumeCallback_Impl {
     fn OnNotify(&self, _data: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> windows::core::Result<()> {
@@ -128,11 +135,12 @@ impl Provider for AudioProvider {
         "audio"
     }
 
-    fn start(&mut self, tx: Sender<Msg>, _: &ProviderConfig) -> Result<()> {
+    fn start(&mut self, tx: Sender<Msg>, cfg: &ProviderConfig) -> Result<()> {
         let receiver = self.receiver.take().ok_or("already started")?;
         let signals = self.signals.clone();
+        let calls = cfg.widgets.call.clone();
         thread::Builder::new().name("audio".into()).spawn(move || {
-            if let Err(err) = run(&tx, &signals, &receiver) {
+            if let Err(err) = run(&tx, &signals, &receiver, &calls) {
                 log::warn!("audio: {err}");
             }
         })?;
@@ -218,7 +226,7 @@ pub(crate) fn take(text: PWSTR) -> String {
     }
 }
 
-fn id_of(device: &IMMDevice) -> Option<String> {
+pub(crate) fn id_of(device: &IMMDevice) -> Option<String> {
     // SAFETY: a plain COM call; the string is ours to free.
     unsafe { device.GetId().ok().map(take) }
 }
@@ -271,10 +279,16 @@ fn describe(enumerator: &IMMDeviceEnumerator) -> Devices {
         inputs: list(enumerator, eCapture),
         output: default(eRender),
         input: default(eCapture),
+        switchable: policy::available(),
     }
 }
 
-fn run(tx: &Sender<Msg>, signals: &Sender<Signal>, receiver: &Receiver<Signal>) -> Result<()> {
+fn run(
+    tx: &Sender<Msg>,
+    signals: &Sender<Signal>,
+    receiver: &Receiver<Signal>,
+    calls: &CallSettings,
+) -> Result<()> {
     // SAFETY: once on this thread, which only uses the multithreaded apartment.
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
     // SAFETY: plain COM creation and registration; both are undone below.
@@ -293,7 +307,28 @@ fn run(tx: &Sender<Msg>, signals: &Sender<Signal>, receiver: &Receiver<Signal>) 
     let mut switched = true;
     // What arrived while a newer value of the same slider was already waiting.
     let mut queued = None;
+    let mut watch = calls
+        .enabled
+        .then(|| calls::Watch::new(calls, signals.clone()));
+    if let Some(watch) = &mut watch {
+        watch.devices(&enumerator);
+    }
+    let mut last_call = None;
     loop {
+        if let Some(watch) = &mut watch {
+            let call = watch.state(Instant::now());
+            if let Some((ended, length)) = watch.ended.take()
+                && tx.send(Msg::CallEnded(ended, length)).is_err()
+            {
+                break;
+            }
+            if call != last_call {
+                last_call = call.clone();
+                if tx.send(Msg::Call(call)).is_err() {
+                    break;
+                }
+            }
+        }
         if switched {
             let now = describe(&enumerator);
             if now != last_devices {
@@ -314,13 +349,24 @@ fn run(tx: &Sender<Msg>, signals: &Sender<Signal>, receiver: &Receiver<Signal>) 
         }
         last = audio;
         switched = false;
-        let next = match queued.take() {
-            Some(signal) => Ok(signal),
-            None => receiver.recv(),
+        // A call starts and ends a while after its capture does.
+        let wait = watch.as_ref().and_then(|watch| watch.wait(Instant::now()));
+        let next = match (queued.take(), wait) {
+            (Some(signal), _) => Ok(signal),
+            (None, None) => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            (None, Some(wait)) => receiver.recv_timeout(wait),
         };
         match next {
-            Ok(Signal::Changed) => {}
+            Ok(Signal::Changed) | Err(RecvTimeoutError::Timeout) => {}
+            Ok(Signal::Sessions) => {
+                if let Some(watch) = &mut watch {
+                    watch.sessions();
+                }
+            }
             Ok(Signal::Devices) => {
+                if let Some(watch) = &mut watch {
+                    watch.devices(&enumerator);
+                }
                 output = open(eRender);
                 input = open(eCapture);
                 switched = true;
@@ -361,10 +407,18 @@ fn run(tx: &Sender<Msg>, signals: &Sender<Signal>, receiver: &Receiver<Signal>) 
                     let roles: [ERole; 3] = [eConsole, eMultimedia, eCommunications];
                     if let Err(err) = policy::set_default(&id, &roles) {
                         log::warn!("cannot change the audio device: {err}");
+                        if tx.send(Msg::AudioSwitchFailed).is_err() {
+                            break;
+                        }
+                    }
+                }
+                Command::SetCallMute(muted) => {
+                    if let Some(watch) = &mut watch {
+                        watch.set_mute(muted);
                     }
                 }
             },
-            Ok(Signal::Stop) | Err(_) => break,
+            Ok(Signal::Stop) | Err(RecvTimeoutError::Disconnected) => break,
         }
     }
     // SAFETY: unregisters the callback registered above.

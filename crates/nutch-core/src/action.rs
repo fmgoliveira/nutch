@@ -15,6 +15,8 @@ pub enum Action {
     ToggleWifi,
     ToggleDnd,
     ToggleMicMute,
+    /// Mute or unmute the call's microphones; the default one without a call.
+    ToggleCallMute,
     /// Output volume, 0 to 100.
     Volume(u8),
     /// Microphone level, 0 to 100.

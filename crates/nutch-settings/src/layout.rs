@@ -8,7 +8,7 @@ use crate::controls::{divider, row, section, switch};
 use crate::fields::note;
 use crate::theme::{self, PILL, palette};
 
-const VIEWS: [(View, &str, char); 7] = [
+const VIEWS: [(View, &str, char); 8] = [
     (View::Home, "Home", '\u{E80F}'),
     (View::Calendar, "Calendar", '\u{E787}'),
     (View::System, "System", '\u{E9D9}'),
@@ -16,6 +16,7 @@ const VIEWS: [(View, &str, char); 7] = [
     (View::Tray, "Tray", '\u{E8A9}'),
     (View::Inbox, "Inbox", '\u{EA8F}'),
     (View::Claude, "Claude Code", '\u{E99A}'),
+    (View::Call, "Call", '\u{E717}'),
 ];
 
 const CHIP_PADDING: f32 = 12.0;

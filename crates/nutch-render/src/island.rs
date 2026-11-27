@@ -46,6 +46,8 @@ pub struct Island {
     /// Empty when the effect could not be built.
     acrylic: Vec<SpriteVisual>,
     tint: CompositionColorBrush,
+    /// The hairline stroke.
+    stroke: CompositionColorBrush,
     /// `Size.X`, `Size.Y` and `Offset.Y` of the body, then both channels of
     /// the clip's corner radius. Each animation object is reused: restarting it
     /// on the same property keeps the current value and velocity.
@@ -100,7 +102,7 @@ impl Island {
             .InsertAtBottom(&shadow(compositor, &body, &clip_geometry, scale)?)?;
 
         let surface = clipped_sprite(compositor, &clip_geometry, &fill)?;
-        let edges = edges(compositor, &clip_geometry, &body, scale)?;
+        let (edges, stroke) = edges(compositor, &clip_geometry, &body, scale)?;
 
         let content = compositor.CreateContainerVisual()?;
         fill_parent(&content.cast()?)?;
@@ -160,6 +162,7 @@ impl Island {
             clip_geometry,
             acrylic,
             tint,
+            stroke,
             springs,
             canvas_width,
             scale,
@@ -342,6 +345,14 @@ impl Island {
             Duration: tokens::get().motion.duration.slow as i64 * 10_000,
         })?;
         self.tint.StartAnimation(h!("Color"), &animation)
+    }
+
+    /// Eases the hairline stroke to a color, or back to its own.
+    pub fn set_stroke(&self, color: Option<(Rgb, f32)>) -> Result<()> {
+        let glass = &tokens::get().color.glass;
+        let (rgb, opacity) = color.unwrap_or((glass.stroke, glass.stroke_opacity));
+        let base = tokens::get().motion.duration.base;
+        crate::anim::color(&self.stroke, crate::with_opacity(rgb, opacity), base)
     }
 
     /// Shows the acrylic or the solid surface. Without an acrylic brush the
@@ -552,7 +563,7 @@ fn edges(
     clip: &CompositionRoundedRectangleGeometry,
     body: &ContainerVisual,
     scale: f32,
-) -> Result<windows::UI::Composition::ShapeVisual> {
+) -> Result<(windows::UI::Composition::ShapeVisual, CompositionColorBrush)> {
     let t = tokens::get();
     let color = &t.color.glass;
     let thickness = scale.round().max(1.0);
@@ -578,10 +589,9 @@ fn edges(
     };
 
     let stroke = compositor.CreateSpriteShapeWithGeometry(&ring(thickness / 2.0)?)?;
-    stroke.SetStrokeBrush(
-        &compositor
-            .CreateColorBrushWithColor(crate::with_opacity(color.stroke, color.stroke_opacity))?,
-    )?;
+    let hairline = compositor
+        .CreateColorBrushWithColor(crate::with_opacity(color.stroke, color.stroke_opacity))?;
+    stroke.SetStrokeBrush(&hairline)?;
     stroke.SetStrokeThickness(thickness)?;
     shapes.Append(&stroke)?;
 
@@ -607,5 +617,5 @@ fn edges(
     highlight.SetStrokeThickness(thickness)?;
     shapes.Append(&highlight)?;
 
-    Ok(visual)
+    Ok((visual, hairline))
 }

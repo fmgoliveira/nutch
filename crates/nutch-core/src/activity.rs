@@ -25,6 +25,8 @@ pub enum Kind {
     ClaudeNeedsYou,
     /// A Claude Code session finished.
     ClaudeDone,
+    CallStarted,
+    CallEnded,
     Notification,
     /// The daily word on pending updates.
     UpdatesAvailable,
@@ -111,6 +113,8 @@ pub fn rules(kind: Kind, config: &Config) -> Option<(u8, u64)> {
         Kind::ClaudeThreshold => (&a.claude_threshold, true, p.notification, 3000),
         Kind::ClaudeNeedsYou => (&a.claude_needs_you, true, p.notification, 6000),
         Kind::ClaudeDone => (&a.claude_done, true, p.media, ms.default),
+        Kind::CallStarted => (&a.call_started, true, p.hud, 2000),
+        Kind::CallEnded => (&a.call_ended, true, p.media, 3000),
         Kind::Notification => (&a.notification, true, p.notification, ms.notification),
         Kind::UpdatesAvailable => (&a.updates_available, true, p.info, ms.notification),
         Kind::LanguageChanged => (&a.language_changed, true, p.info, ms.hud),

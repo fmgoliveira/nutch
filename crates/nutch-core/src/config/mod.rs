@@ -280,6 +280,8 @@ pub enum View {
     Inbox,
     /// Claude Code's sessions.
     Claude,
+    /// The call that is on.
+    Call,
 }
 
 /// What there is to show right now, which decides the views offered.
@@ -289,13 +291,16 @@ pub struct Present {
     pub media: bool,
     /// A Claude Code session is known.
     pub claude: bool,
+    /// A call is on.
+    pub call: bool,
 }
 
 /// The views an island offers right now. While no player has anything loaded,
 /// Home shows the month, so the Calendar view beside it is left out. The
 /// Controls view holds the tray, so a Tray view beside it is left out too.
 /// The Claude view exists only while there is a session, and then also in a
-/// profile that does not list it, after the others.
+/// profile that does not list it, after the others. So does the Call view
+/// while a call is on, but before the others.
 pub fn shown_views(views: &[View], present: Present) -> Vec<View> {
     let home = views.contains(&View::Home);
     let controls = views.contains(&View::Controls);
@@ -305,7 +310,11 @@ pub fn shown_views(views: &[View], present: Present) -> Vec<View> {
         .filter(|&view| view != View::Calendar || present.media || !home)
         .filter(|&view| view != View::Tray || !controls)
         .filter(|&view| view != View::Claude || present.claude)
+        .filter(|&view| view != View::Call || present.call)
         .collect();
+    if present.call && !shown.contains(&View::Call) {
+        shown.insert(0, View::Call);
+    }
     if present.claude && !shown.contains(&View::Claude) {
         shown.push(View::Claude);
     }
@@ -390,6 +399,10 @@ pub struct Activities {
     pub claude_needs_you: ActivityOverride,
     #[serde(rename = "claude.done")]
     pub claude_done: ActivityOverride,
+    #[serde(rename = "call.started")]
+    pub call_started: ActivityOverride,
+    #[serde(rename = "call.ended")]
+    pub call_ended: ActivityOverride,
     pub notification: ActivityOverride,
     #[serde(rename = "updates.available")]
     pub updates_available: ActivityOverride,
@@ -450,6 +463,54 @@ pub struct Claude {
     pub ring: ClaudeRing,
     pub thresholds: Vec<u8>,
     pub sessions: ClaudeSessions,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum HotkeyScope {
+    /// Registered only while a call is on.
+    #[default]
+    Call,
+    Always,
+}
+
+/// Call mode (D28).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Call {
+    pub enabled: bool,
+    /// Executables whose microphone use is a call.
+    pub apps: Vec<String>,
+    pub ignore: Vec<String>,
+    pub start_after: Dur,
+    pub end_after: Dur,
+    pub mute_hotkey: String,
+    pub hotkey_scope: HotkeyScope,
+    pub show_timer: bool,
+}
+
+impl Default for Call {
+    fn default() -> Self {
+        Call {
+            enabled: true,
+            apps: names(&[
+                "ms-teams.exe",
+                "Teams.exe",
+                "Discord.exe",
+                "WhatsApp.exe",
+                "WhatsApp.Root.exe",
+                "chrome.exe",
+                "msedge.exe",
+                "firefox.exe",
+            ]),
+            ignore: Vec::new(),
+            start_after: Dur::secs(3),
+            end_after: Dur::secs(2),
+            mute_hotkey: "Ctrl+Alt+M".to_owned(),
+            hotkey_scope: HotkeyScope::Call,
+            show_timer: true,
+        }
+    }
 }
 
 /// Claude Code's sessions, fed by its hooks (D27).
@@ -723,6 +784,7 @@ pub struct Widgets {
     pub clock: Clock,
     pub workspaces: Workspaces,
     pub claude: Claude,
+    pub call: Call,
     pub weather: Weather,
     pub stats: Stats,
     pub traffic: Traffic,
@@ -918,6 +980,7 @@ impl Config {
         for hotkey in [&self.behavior.open_hotkey, &self.behavior.stash_hotkey] {
             Hotkey::parse(hotkey).map_err(ConfigError::new)?;
         }
+        Hotkey::parse(&self.widgets.call.mute_hotkey).map_err(ConfigError::new)?;
         let sessions = &self.widgets.claude.sessions;
         if !(1..=4).contains(&sessions.max_rows) {
             return Err(ConfigError::new(

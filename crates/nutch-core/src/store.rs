@@ -44,6 +44,8 @@ pub struct Devices {
     pub inputs: Vec<Device>,
     pub output: Option<String>,
     pub input: Option<String>,
+    /// Whether the default can be changed from here.
+    pub switchable: bool,
 }
 
 /// One installed keyboard layout.
@@ -131,6 +133,10 @@ pub struct Store {
     pub weather: Option<crate::weather::Weather>,
     /// `None` without Claude Code's credentials.
     pub claude: Option<crate::claude::Usage>,
+    /// The call that is on.
+    pub call: Option<crate::call::Call>,
+    /// The icon of the app of the call.
+    pub call_icon: Option<Arc<Pixels>>,
     /// Claude Code's sessions, as its hooks report them.
     pub sessions: crate::sessions::Sessions,
     /// The last thing each script widget said, by id.

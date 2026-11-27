@@ -6,6 +6,7 @@ pub mod bluetooth;
 pub mod brightness;
 mod bt_link;
 mod bt_manage;
+mod calls;
 pub mod claude;
 pub mod disk;
 pub mod dnd;

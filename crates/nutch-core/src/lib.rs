@@ -5,6 +5,7 @@ pub mod action;
 pub mod activity;
 pub mod bluetooth;
 pub mod calendar;
+pub mod call;
 pub mod claude;
 pub mod claude_hooks;
 pub mod clock;

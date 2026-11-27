@@ -3,6 +3,7 @@
 mod active_window;
 mod badge;
 mod battery;
+mod call;
 mod claude;
 mod clock;
 mod glyph;
@@ -61,6 +62,7 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
         "wifi" => Some(boxed(glyph::Glyph::new(ctx, glyph::Kind::Wifi))),
         "battery" => Some(boxed(battery::BatteryItem::new(ctx))),
         "media" => Some(boxed(media::Bars::new(ctx))),
+        "call" => Some(boxed(call::Chip::new(ctx))),
         "claude" => Some(boxed(claude::Claude::new(ctx))),
         "cpu" => Some(boxed(stat::Stat::new(ctx, stat::Kind::Cpu))),
         "ram" => Some(boxed(stat::Stat::new(ctx, stat::Kind::Ram))),

@@ -12,8 +12,9 @@ use nutch_core::accent;
 use nutch_core::action::Action;
 use nutch_core::activity::{Kind, Payload, Scheduler};
 use nutch_core::bluetooth::{self, Bluetooth};
+use nutch_core::call::Call;
 use nutch_core::clock::{self, Tick};
-use nutch_core::config::{Config, Shape, View, file};
+use nutch_core::config::{Config, HotkeyScope, Shape, View, file};
 use nutch_core::fullscreen;
 use nutch_core::geometry::scale_for_dpi;
 use nutch_core::hit::{Button, PointerEvent};
@@ -49,6 +50,7 @@ use crate::foreground;
 use crate::gestures::{self, DragWatch};
 use crate::hotkeys::{self, ExpandedInput};
 use crate::hud;
+use crate::icon;
 use crate::island_window::{
     COLLAPSE_TIMER, HOVER_TIMER, IslandWindow, Look, REVEAL_TIMER, TIMER_SPAN,
 };
@@ -417,6 +419,7 @@ impl App {
                     self.audio(audio::Command::SetMicMute(!input.muted));
                 }
             }
+            Action::ToggleCallMute => self.toggle_mute(),
             Action::Volume(percent) => {
                 // Moving the slider of a muted device is asking to hear it.
                 if self.store.audio.output.is_some_and(|output| output.muted) {
@@ -695,6 +698,81 @@ impl App {
                 let _ = unsafe { KillTimer(Some(self.controller.hwnd()), SESSION_TIMER) };
             }
         }
+    }
+
+    fn toggle_mute(&mut self) {
+        if let Some(call) = &self.store.call {
+            self.audio(audio::Command::SetCallMute(!call.muted));
+        } else if let Some(input) = self.store.audio.input {
+            self.audio(audio::Command::SetMicMute(!input.muted));
+        }
+    }
+
+    /// The mute hotkey is held only during a call, unless the config says
+    /// always.
+    fn register_mute(&self) {
+        let call = &self.config.widgets.call;
+        let window = self.controller.hwnd();
+        let wanted =
+            call.enabled && (call.hotkey_scope == HotkeyScope::Always || self.store.call.is_some());
+        if wanted {
+            hotkeys::register(window, hotkeys::MUTE, &call.mute_hotkey);
+        } else {
+            hotkeys::unregister(window, hotkeys::MUTE);
+        }
+    }
+
+    fn on_call(&mut self, call: Option<Call>) {
+        let before = std::mem::replace(&mut self.store.call, call.clone());
+        let began = before.as_ref().map(|call| call.started);
+        if call.as_ref().map(|call| call.started) != began {
+            self.store.call_icon = call
+                .as_ref()
+                .and_then(|call| icon::of_exe(&call.path))
+                .map(Arc::new);
+            self.register_mute();
+        }
+        self.refresh();
+        match (before, call) {
+            (None, Some(call)) => self.activity(
+                Kind::CallStarted,
+                Payload::Toast {
+                    icon: self.store.call_icon.clone(),
+                    title: call.app,
+                    body: String::new(),
+                },
+            ),
+            (Some(before), Some(call)) if before.muted != call.muted => {
+                // The open views show it on their own tiles.
+                if self.controls_open() {
+                    return;
+                }
+                let level = nutch_core::store::Level {
+                    percent: self.store.audio.input.map_or(100, |input| input.percent),
+                    muted: call.muted,
+                };
+                self.activity(
+                    Kind::MicMute,
+                    Payload::Level {
+                        icon: hud::microphone(level),
+                        percent: if call.muted { 0 } else { level.percent },
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+
+    fn on_call_ended(&mut self, call: Call, length: Duration) {
+        let icon = icon::of_exe(&call.path).map(Arc::new);
+        self.activity(
+            Kind::CallEnded,
+            Payload::Toast {
+                icon,
+                title: call.app,
+                body: nutch_core::call::timer(length),
+            },
+        );
     }
 
     fn audio(&self, command: audio::Command) {
@@ -1266,6 +1344,7 @@ impl App {
                 self.event(island, Event::OpenHotkey);
             }
             hotkeys::STASH => self.broadcast(Event::StashHotkey),
+            hotkeys::MUTE => self.toggle_mute(),
             // An open menu is what Esc closes first.
             hotkeys::ESCAPE if self.menu.is_some() => {
                 if let Some((menu, _)) = &mut self.menu {
@@ -1343,6 +1422,9 @@ impl App {
                 );
             }
             Msg::ClaudeSession(hook, processes) => self.on_session(hook, processes),
+            Msg::Call(call) => self.on_call(call),
+            Msg::CallEnded(call, length) => self.on_call_ended(call, length),
+            Msg::AudioSwitchFailed => system::open("ms-settings:sound"),
             Msg::Workspaces(workspaces) => {
                 self.store.workspaces = workspaces;
                 self.refresh();
@@ -1634,6 +1716,9 @@ impl App {
         log::info!("config applied");
         self.cross_fade = config.appearance.theme != self.config.appearance.theme;
         self.config = config;
+        // The audio provider starts afresh and says if a call is on.
+        self.store.call = None;
+        self.register_mute();
         self.watch_sessions();
         self.register_hotkeys();
         self.watch_drags();
@@ -2184,6 +2269,7 @@ pub fn run(config: Config) -> Result<()> {
     };
     app.rebuild();
     app.register_hotkeys();
+    app.register_mute();
     app.win_events = Some(WinEvents::new(controller_hwnd));
     app.watch_drags();
     app.tray = Some(tray::Icon::new(controller_hwnd));

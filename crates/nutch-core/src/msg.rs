@@ -56,6 +56,12 @@ pub enum Msg {
     Weather(crate::weather::Weather),
     /// `None` without Claude Code's credentials.
     Claude(Option<crate::claude::Usage>),
+    /// The call that is on, or `None`.
+    Call(Option<crate::call::Call>),
+    /// A call ended after lasting this long.
+    CallEnded(crate::call::Call, std::time::Duration),
+    /// The default audio device could not be changed.
+    AudioSwitchFailed,
     /// A Claude Code hook, and the processes its caller runs under.
     ClaudeSession(crate::sessions::Hook, Vec<u32>),
     /// What a script widget said, or, without an id, only an announcement.
