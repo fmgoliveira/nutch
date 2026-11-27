@@ -28,6 +28,29 @@ Floating shape: all four corners rounded, `offset_top_floating` from the top edg
 
 Laid out like Windows 11 Settings: a page list with icons on the left, then a title and grouped cards. Each row is an icon, a name, a short explanation and its control (switch, segmented choice for up to three values, dropdown, slider or hotkey recorder). It wears the island's look: acrylic behind one tinted sheet of glass, cards as tiles without borders, pill controls, ink-colored sliders and switches, and the stretched indicator dot on the open page. Appearance opens with a drawing of the island. Layout edits one profile at a time: widgets are dragged between the three slots and a tray of unused ones, and views are switched on and ordered with arrows. Widgets has a card per `widgets` block, the script widgets and the hook endpoint, and searches Open-Meteo for a weather place. Activities has a card per popup.
 
+## File shelf
+
+- **Catch zone:** while a file drag is on and the pointer is within `widgets.shelf.radius` of the island, the island morphs (`spring.morph`) to the two-line activity size, 440 × 72: a drop glyph and the number of files dragged. Over the island itself the prompt takes `tile.hover_opacity`. It never expands. Leaving the zone springs it back.
+- **Drop:** the `shelf.added` popup (file icon 34 px r10, count) and back.
+- **Compact:** a shelf glyph with the count in the right slot while the shelf holds files.
+- **Shelf view:** a grid of 48 px tiles (thumbnail or file icon, r10) with the file name as a one-line `caption` under it, 5 per row, then a clear tile. Hover shows a remove glyph in the tile's corner. The view exists only while the shelf holds files.
+
+## Claude view
+
+- **Compact:** the `claude` ring sweeps (a short arc rotating, Composition keyframes) while any session works; a 6 px `state.warn` dot sits on it while one needs you.
+- **Rows:** up to 4, each a status glyph (working: ring sweep; needs you: `state.warn`; idle: `ink.secondary`), the project name in `body`, the current action or reason in `caption` `ink.secondary`, elapsed time right-aligned. Below them, the 5 h and 7 d usage as two thin bars (track `track`, fill by threshold).
+- **Popups:** `claude.needs_you` and `claude.done`: the Claude glyph, the project as title, the reason as the muted second line (72 px).
+
+## Call mode
+
+- **Compact chip:** replaces the centre slot during a call: mic glyph + timer (`compact` type, tabular figures). Live: glyph `state.good`. Muted: mic-off glyph `state.crit` and the island stroke cross-faded to `state.crit` at 60%. No words.
+- **Call view:** left column, the timer in `display_lg` over a 96 px round mute tile (`tile`; `state.crit` fill when muted, mic-off glyph). Right column, two rows (output, input): icon, device name, chevron; the chevron opens the device list in place inside the tile. A slider under each. The call app's icon and name as a `caption` at the bottom.
+- **Popups:** `call.started` (app icon + name), `call.ended` (call length).
+
+## Menu
+
+The tray and right-click menu: a separate popup with the island's glass, radius `concentric`, 8 px padding, rows 32 px tall (Fluent icon 16 px, 12 px gap, label `body`), hover as `tile`, separators are 8 px of space. Opens with `spring.pop` from the corner nearest the pointer.
+
 ## Getting out of the way
 
 - **Ghost:** hold the modifier (default Alt) while the pointer is over the island. It fades to `ghost_opacity` and lets clicks through; it comes back once the modifier is released and the pointer has left.
@@ -46,7 +69,7 @@ Laid out like Windows 11 Settings: a page list with icons on the left, then a ti
 - Slots are configured per monitor profile (`docs/CONFIG.md`). Empty slots take 0 width; island width = padding + slots + gaps (`appearance.spacing` between items), clamped to min/max, animated with `spring.morph`.
 - Center slot is centered on the island, not between neighbors.
 - While media is playing, equalizer bars join the left slot after the workspace dots, which always stay.
-- While media is playing and `appearance.media_tint` is on, the glass takes the album color at `appearance.tint_amount` (`color.media_tint_opacity`), as do the bars.
+- While media is playing and `appearance.media_tint` is on, the glass takes the album color at `appearance.tint_amount` (`color.media_tint_opacity`), as do the bars and, with `appearance.media_tint_accent`, every accent use in the island (D31): the album color moved to OKLCH lightness 0.62–0.80 and chroma ≥ 0.08; a grey album keeps the Windows accent.
 
 ## Expanded views
 
