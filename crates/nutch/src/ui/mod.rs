@@ -16,6 +16,7 @@ use nutch_core::island::Visible;
 use nutch_core::store::Store;
 use nutch_core::tokens::{Rgb, Tokens};
 use nutch_render::anim;
+use nutch_render::draw::Accents;
 use nutch_render::graphics::Graphics;
 use nutch_render::text::{TextEngine, TextVisual};
 use windows::UI::Composition::{CompositionObject, Compositor, ContainerVisual};
@@ -39,6 +40,8 @@ pub struct Ctx<'a> {
     pub device: &'a str,
     /// The Windows accent color, or the configured one.
     pub accent: Rgb,
+    /// The same color as brushes, for fills.
+    pub accents: &'a Accents,
 }
 
 #[allow(dead_code)]
@@ -55,6 +58,7 @@ impl<'a> Ctx<'a> {
             dpi,
             device,
             accent: shared.accent,
+            accents: &shared.paint.accents,
         }
     }
 

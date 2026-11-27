@@ -371,6 +371,14 @@ impl Page for Home {
         Ok(())
     }
 
+    fn restyle(&mut self) {
+        self.calendar.restyle();
+        self.date.restyle();
+        if let Some(grown) = &mut self.grown {
+            grown.calendar.restyle();
+        }
+    }
+
     fn rest(&mut self) {
         self.calendar.reset();
         self.weather.reset();

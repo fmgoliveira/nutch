@@ -329,6 +329,9 @@ impl Grown {
                 (t.color.track.color, t.color.track.opacity)
             };
             let pill = Panel::new(ctx.compositor, width, tall, tall / 2.0, color, opacity)?;
+            if on {
+                pill.fill_with(&ctx.accents.solid)?;
+            }
             place(&pill.visual, left, y)?;
             children.InsertAtTop(&pill.visual)?;
             let knob = ctx.px(KNOB);
@@ -645,6 +648,9 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
         color,
         opacity,
     )?;
+    if lit {
+        back.fill_with(&ctx.accents.soft)?;
+    }
     place(&back.visual, padding, 0.0)?;
     children.InsertAtTop(&back.visual)?;
     let center = |visual: &TextVisual, left: f32| {
@@ -672,6 +678,9 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
                 circle_color,
                 circle_opacity,
             )?;
+            if lit {
+                circle.fill_with(&ctx.accents.solid)?;
+            }
             place(&circle.visual, padding + inset, (height - side) / 2.0)?;
             children.InsertAtTop(&circle.visual)?;
             let picture = glyph(ctx, *icon, TypeToken::IconMediaControls, ctx.primary())?;
@@ -737,6 +746,7 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
             // The caret, after what is typed.
             let tall = label.size().1;
             let caret = Panel::new(ctx.compositor, ctx.px(1.0), tall, 0.0, ctx.accent, 1.0)?;
+            caret.fill_with(&ctx.accents.solid)?;
             let after = if shown.is_empty() {
                 text_left - ctx.px(2.0)
             } else {

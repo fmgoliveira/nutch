@@ -8,6 +8,7 @@ use std::sync::mpsc::Sender;
 use std::time::Instant;
 
 use chrono::{Local, Timelike};
+use nutch_core::accent;
 use nutch_core::action::Action;
 use nutch_core::activity::{Kind, Payload, Scheduler};
 use nutch_core::bluetooth::{self, Bluetooth};
@@ -150,7 +151,11 @@ struct App {
     checking: bool,
     started: Instant,
     store: Store,
+    /// The accent in use: the album's while something plays (D31), else
+    /// `own_accent`.
     accent: Rgb,
+    /// The Windows accent, or the configured one.
+    own_accent: Rgb,
     /// Hidden by the tray menu's Pause.
     hidden: bool,
     tray: Option<tray::Icon>,
@@ -237,9 +242,11 @@ impl App {
         self.paint = Paint::new(&self.compositor, &self.controller)
             .inspect_err(|err| log::warn!("no drawing device, using solid: {err}"))
             .ok();
-        self.accent = Rgb::parse(&self.config.appearance.accent)
+        self.own_accent = Rgb::parse(&self.config.appearance.accent)
             .or_else(system::accent)
             .unwrap_or(tokens::get().color.ink.primary);
+        self.accent = self.wanted_accent();
+        self.paint_accent(None);
         for monitor in monitors::enumerate() {
             let shared = self.paint.as_ref().map(|paint| Shared {
                 compositor: &self.compositor,
@@ -298,8 +305,50 @@ impl App {
         self.arm(THEME_TIMER, wait as u32);
     }
 
+    /// The accent the islands should have now.
+    fn wanted_accent(&self) -> Rgb {
+        let appearance = &self.config.appearance;
+        let tokens = tokens::get();
+        self.store
+            .media
+            .as_ref()
+            .filter(|media| {
+                media.playing && appearance.media_tint && appearance.media_tint_accent
+            })
+            .and_then(|media| media.tint)
+            .and_then(accent::album)
+            // Light glass takes album colors darker (D35).
+            .map(|album| {
+                let ink = tokens.color.ink.primary;
+                if ink.lightness() < 0.5 {
+                    album.dimmed(ink, 0.55)
+                } else {
+                    album
+                }
+            })
+            .unwrap_or(self.own_accent)
+    }
+
+    /// Gives the shared accent brushes their color, easing as the glass tint
+    /// does when `ease_ms` is set.
+    fn paint_accent(&self, ease_ms: Option<u64>) {
+        let Some(paint) = &self.paint else { return };
+        let soft = tokens::get().color.accent_tile_opacity;
+        if let Err(err) = paint.accents.set(self.accent, soft, ease_ms) {
+            log::warn!("accent: {err}");
+        }
+    }
+
     /// Redraws what the islands show from the latest data.
     fn refresh(&mut self) {
+        let accent = self.wanted_accent();
+        if accent != self.accent {
+            self.accent = accent;
+            self.paint_accent(Some(tokens::get().motion.duration.slow));
+            for island in &mut self.islands {
+                island.restyle();
+            }
+        }
         let Some(paint) = &self.paint else { return };
         let shared = Shared {
             compositor: &self.compositor,
@@ -1938,6 +1987,7 @@ pub fn run(config: Config) -> Result<()> {
         bus: None,
         store: Store::default(),
         accent: tokens::get().color.ink.primary,
+        own_accent: tokens::get().color.ink.primary,
         views: HashMap::new(),
         icons: HashMap::new(),
         language_window: HWND::default(),

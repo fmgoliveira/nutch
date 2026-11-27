@@ -110,6 +110,8 @@ pub struct Appearance {
     pub media_tint: bool,
     /// How strongly the album color washes the glass, 0 to 0.6.
     pub tint_amount: f32,
+    /// The accent follows the album color while something plays (D31).
+    pub media_tint_accent: bool,
     /// 0.5 to 2.0.
     pub motion_scale: f32,
     pub reduced_motion: ReducedMotion,
@@ -129,6 +131,7 @@ impl Default for Appearance {
             accent: "system".to_owned(),
             media_tint: true,
             tint_amount: 0.22,
+            media_tint_accent: true,
             motion_scale: 1.0,
             reduced_motion: ReducedMotion::Auto,
             tokens: Overrides::new(),

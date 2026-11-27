@@ -1,5 +1,6 @@
 //! Config types, state store, messages and pure logic. No Windows UI code.
 
+pub mod accent;
 pub mod action;
 pub mod activity;
 pub mod bluetooth;

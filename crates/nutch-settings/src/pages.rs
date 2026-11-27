@@ -164,6 +164,14 @@ pub fn appearance(ui: &mut Ui, config: &mut Config) {
         if percent != before {
             a.tint_amount = percent / 100.0;
         }
+        divider(ui);
+        toggle(
+            ui,
+            '\u{E790}',
+            "Accent from album art",
+            "Switches and highlights follow the album color too",
+            &mut a.media_tint_accent,
+        );
     });
     section(ui, "Motion", |ui| {
         number(

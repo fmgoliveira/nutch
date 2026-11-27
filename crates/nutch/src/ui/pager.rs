@@ -129,6 +129,12 @@ impl Pager {
         self.root.Parent()?.Children()?.Remove(&self.root)
     }
 
+    pub fn restyle(&mut self) {
+        for slot in &mut self.slots {
+            slot.page.restyle();
+        }
+    }
+
     /// Tells the pages that nobody sees them.
     pub fn rest(&mut self) {
         for slot in &mut self.slots {

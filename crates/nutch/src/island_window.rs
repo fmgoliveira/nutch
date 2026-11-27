@@ -546,6 +546,13 @@ impl IslandWindow {
         }
     }
 
+    /// The accent changed: pages draw their accent text again.
+    pub fn restyle(&mut self) {
+        if let Some(content) = &mut self.content {
+            content.pager.restyle();
+        }
+    }
+
     /// Rebuilds the pages if the music changed which views there are, keeping
     /// the view that was open last.
     fn offer_views(&mut self, shared: &Shared) -> Result<()> {

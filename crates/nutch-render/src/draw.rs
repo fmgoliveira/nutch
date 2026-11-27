@@ -5,7 +5,8 @@ use nutch_core::store::Pixels;
 use nutch_core::tokens::Rgb;
 use windows::UI::Composition::{
     CompositionColorBrush, CompositionDrawingSurface, CompositionEllipseGeometry,
-    CompositionPathGeometry, CompositionRoundedRectangleGeometry, CompositionStretch, Compositor,
+    CompositionPathGeometry, CompositionRoundedRectangleGeometry, CompositionSpriteShape,
+    CompositionStretch, Compositor,
     ShapeVisual, SpriteVisual,
 };
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -28,7 +29,38 @@ pub fn v2(x: f32, y: f32) -> Vector2 {
 pub struct Panel {
     pub visual: ShapeVisual,
     pub geometry: CompositionRoundedRectangleGeometry,
+    /// Its own color; unused while it is filled with a shared brush.
     pub brush: CompositionColorBrush,
+    shape: CompositionSpriteShape,
+}
+
+/// The accent, as brushes every accent fill shares, so that a new accent
+/// reaches all of them at once.
+pub struct Accents {
+    pub solid: CompositionColorBrush,
+    /// At `accent_tile_opacity`.
+    pub soft: CompositionColorBrush,
+}
+
+impl Accents {
+    pub fn new(compositor: &Compositor) -> Result<Self> {
+        Ok(Self {
+            solid: compositor.CreateColorBrush()?,
+            soft: compositor.CreateColorBrush()?,
+        })
+    }
+
+    /// Takes the color at once, or eases to it over `ease_ms`.
+    pub fn set(&self, color: Rgb, soft: f32, ease_ms: Option<u64>) -> Result<()> {
+        for (brush, opacity) in [(&self.solid, 1.0), (&self.soft, soft)] {
+            let color = crate::with_opacity(color, opacity);
+            match ease_ms {
+                Some(ms) => crate::anim::color(brush, color, ms)?,
+                None => brush.SetColor(color)?,
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Panel {
@@ -54,11 +86,18 @@ impl Panel {
             visual,
             geometry,
             brush,
+            shape,
         })
     }
 
     pub fn set_color(&self, color: Rgb, opacity: f32) -> Result<()> {
-        self.brush.SetColor(crate::with_opacity(color, opacity))
+        self.brush.SetColor(crate::with_opacity(color, opacity))?;
+        self.shape.SetFillBrush(&self.brush)
+    }
+
+    /// Fills it with a shared brush until [`Panel::set_color`].
+    pub fn fill_with(&self, brush: &CompositionColorBrush) -> Result<()> {
+        self.shape.SetFillBrush(brush)
     }
 
     pub fn set_size(&self, width: f32, height: f32) -> Result<()> {

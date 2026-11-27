@@ -4,8 +4,8 @@
 use nutch_core::tokens::{self, Spring};
 use windows::Foundation::{IReference, PropertyValue, TimeSpan};
 use windows::UI::Composition::{
-    AnimationDelayBehavior, AnimationIterationBehavior, CompositionEasingFunction,
-    CompositionObject, Compositor,
+    AnimationDelayBehavior, AnimationIterationBehavior, CompositionColorBrush,
+    CompositionEasingFunction, CompositionObject, Compositor,
 };
 use windows::core::{HSTRING, Interface, Result};
 use windows_numerics::{Vector2, Vector3};
@@ -202,6 +202,15 @@ pub fn linear<T: Interface>(
     )?;
     animation.SetDuration(span(duration_ms.max(1)))?;
     object.StartAnimation(&HSTRING::from(property), &animation)
+}
+
+/// Eases a color brush from what it shows to `to`.
+pub fn color(brush: &CompositionColorBrush, to: windows::UI::Color, ms: u64) -> Result<()> {
+    let compositor = brush.Compositor()?;
+    let animation = compositor.CreateColorKeyFrameAnimation()?;
+    animation.InsertKeyFrameWithEasingFunction(1.0, to, &standard(&compositor)?)?;
+    animation.SetDuration(span(ms.max(1)))?;
+    brush.StartAnimation(&HSTRING::from("Color"), &animation)
 }
 
 pub fn stop<T: Interface>(object: &T, property: &str) -> Result<()> {

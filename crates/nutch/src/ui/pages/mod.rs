@@ -35,6 +35,10 @@ pub trait Page {
     /// Redraws what changed.
     fn update(&mut self, ctx: &Ctx) -> Result<()>;
 
+    /// The accent changed. Fills follow by themselves; text in the accent, or
+    /// chosen to read on it, is drawn again.
+    fn restyle(&mut self) {}
+
     /// The island is no longer expanded.
     fn rest(&mut self) {}
 
