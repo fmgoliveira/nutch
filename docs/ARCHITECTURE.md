@@ -150,7 +150,7 @@ The state machine is a pure function `(State, Event, Config) -> (State, Vec<Effe
 | Disk | `GetDiskFreeSpaceExW` for configured volumes | Every 60 s while visible |
 | Weather | Open-Meteo forecast + geocoding, `ureq` | Every 10 min; paused when locked/screen off |
 | Claude usage | See D14 | Every 60 s, cache 120 s on disk; status page `https://status.claude.com/api/v2/status.json` optional |
-| Notifications | `UserNotificationListener` (needs package identity, see P6) | Push |
+| Notifications | `UserNotificationListener`; `NotificationChanged`, else (Windows refuses it to desktop apps) the undocumented `WNF_SHEL_NOTIFICATIONS` states, as YASB | Push |
 | Updates | `winget upgrade` / `scoop status` parsing; Windows Update via `Microsoft.Update.Session` COM `IUpdateSearcher::Search("IsInstalled=0")` | 4 h / 4 h / 24 h, background thread |
 | Tray | Research issue first | TBD |
 

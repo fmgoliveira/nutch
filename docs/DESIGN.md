@@ -59,7 +59,7 @@ One view visible at a time, horizontal pages, mouse wheel to move, **no tabs**. 
 | System | 4 equal tiles (CPU, RAM, GPU, NET) in a row; second row for GPU1, disk, Claude when enabled. Tile: icon top-left, value `display_md`, 60-point sparkline 30 px tall at the bottom. |
 | Controls | Row 1: toggle tiles 56 px (Wi-Fi, Bluetooth, DND, Mic mute; configurable). Then sliders 40 px (volume, brightness, mic) with icon left and, for volume and mic, a chevron that swaps everything below the toggles for the device list. Then power buttons 44 px (lock, sleep, restart, shutdown) as icon tiles; an armed one turns red for 3 s. Last row: keyboard layout chips, battery line, and the power mode as three icons. |
 | Tray | Grid of tray icons 20 px in 36 px cells. |
-| Inbox | Notifications grouped by app (newest first), then updates summary. |
+| Inbox | A bin at the top right clears all. Notifications grouped by app (newest first): the app name, then a 48 px row each with the 34 px icon, title and one line of body; a cross shows on hover. Then the updates summary. The list scrolls once it passes the tallest island. |
 
 The media tile adds shuffle and repeat where the player has them (accent while on), and a click on the progress bar seeks. A button at the end of the title's line brings up the app that is playing: its window if it has one, else the shell starts it.
 

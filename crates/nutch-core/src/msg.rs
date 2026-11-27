@@ -30,6 +30,8 @@ pub enum Msg {
     WifiRadio(Option<bool>),
     /// The power mode in use.
     Overlay(Option<crate::controls::Overlay>),
+    /// The notification center.
+    Notifications(crate::notifications::Inbox),
     /// The panel brightness, and whether it is a change.
     Brightness(u8, bool),
     /// The battery, or `None` without one.

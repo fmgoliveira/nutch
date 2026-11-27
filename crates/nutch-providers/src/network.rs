@@ -26,6 +26,9 @@ use windows::Win32::NetworkManagement::WiFi::{
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
+/// `ERROR_ACCESS_DENIED`.
+const ERROR_ACCESS_DENIED: u32 = 5;
+
 enum Signal {
     Changed,
     /// Turns the Wi-Fi radio off if it is on, and on if it is off.
@@ -160,18 +163,26 @@ fn run(tx: &Sender<Msg>, signals: Sender<Signal>, receiver: &Receiver<Signal>) -
     let context = Box::new(signals.clone());
     let wlan = Wlan::open();
     if let Some(wlan) = &wlan {
-        // SAFETY: `context` outlives the handle.
-        let status = unsafe {
-            WlanRegisterNotification(
-                wlan.0,
-                WLAN_NOTIFICATION_SOURCE_ACM | WLAN_NOTIFICATION_SOURCE_MSM,
-                true,
-                Some(wlan_changed),
-                Some((&raw const *context).cast()),
-                None,
-                None,
-            )
+        let register = |sources| {
+            // SAFETY: `context` outlives the handle.
+            unsafe {
+                WlanRegisterNotification(
+                    wlan.0,
+                    sources,
+                    true,
+                    Some(wlan_changed),
+                    Some((&raw const *context).cast()),
+                    None,
+                    None,
+                )
+            }
         };
+        let mut status = register(WLAN_NOTIFICATION_SOURCE_ACM | WLAN_NOTIFICATION_SOURCE_MSM);
+        // With a package identity, the media events want a location consent
+        // that the connection events do not.
+        if status == ERROR_ACCESS_DENIED {
+            status = register(WLAN_NOTIFICATION_SOURCE_ACM);
+        }
         if status != 0 {
             log::warn!("WLAN notifications: error {status}");
         }

@@ -1,6 +1,7 @@
 //! The widgets of the compact slots.
 
 mod active_window;
+mod badge;
 mod battery;
 mod claude;
 mod clock;
@@ -65,6 +66,7 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
         "ram" => Some(boxed(stat::Stat::new(ctx, stat::Kind::Ram))),
         "active_window" => Some(boxed(active_window::Window::new(ctx))),
         "clock" => Some(boxed(clock::Clock::new(ctx))),
+        "notifications_badge" => Some(boxed(badge::Badge::new(ctx, badge::Kind::Notifications))),
         "workspaces" => Some(boxed(workspaces::Workspaces::new(ctx))),
         _ => ctx
             .config

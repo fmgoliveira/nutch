@@ -548,6 +548,23 @@ impl IslandWindow {
         }
     }
 
+    /// Makes `view` the one the island opens on. False if this monitor's
+    /// profile does not have it.
+    pub fn select(&mut self, shared: &Shared, view: View) -> bool {
+        let Some(index) = self.views.iter().position(|&v| v == view) else {
+            return false;
+        };
+        self.state.set_view(index);
+        let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        if let Some(content) = &mut self.content {
+            if let Err(err) = content.pager.jump(&ctx, index) {
+                log::warn!("view: {err}");
+            }
+            self.expanded_height = content.pager.height(&ctx);
+        }
+        true
+    }
+
     /// Whether the pointer rests on a compact control.
     pub fn over_control(&mut self) -> bool {
         if !matches!(self.state.visible(), Visible::Compact | Visible::Peek) {

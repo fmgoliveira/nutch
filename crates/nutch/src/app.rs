@@ -1,7 +1,7 @@
 //! The UI thread: dispatcher queue, compositor, island windows, message loop.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -19,6 +19,7 @@ use nutch_core::hit::{Button, PointerEvent};
 use nutch_core::island::{Direction, Effect, Event};
 use nutch_core::media::Media;
 use nutch_core::msg::Msg;
+use nutch_core::notifications;
 use nutch_core::power::{self, Battery};
 use nutch_core::provider::{Demand, Host};
 #[cfg(debug_assertions)]
@@ -125,6 +126,8 @@ struct App {
     /// The island whose view holds a slider, and whether the pointer has left
     /// it meanwhile.
     held: Option<(usize, bool)>,
+    /// The notifications that have been on screen.
+    seen: BTreeSet<u32>,
     /// A menu to show once the application is no longer borrowed.
     menu: Option<Menu>,
     /// The lock keys as last read.
@@ -329,6 +332,13 @@ impl App {
                     media.run(command);
                 }
             }
+            Action::Dismiss(ids) => {
+                if let Some(notifications) = &self.commands.notifications {
+                    notifications.dismiss(ids);
+                }
+            }
+            Action::ShowView(view) => self.show_view(view),
+            Action::Handled => {}
             Action::Open(address) => system::open(&address),
             Action::OpenApp(id) => open_app::open(&id),
             Action::RefreshClaude => {
@@ -337,6 +347,63 @@ impl App {
                 }
             }
             Action::Settings(page) => open_settings(Some(page)),
+        }
+    }
+
+    /// Opens the island under the pointer on `view`. Without that view there,
+    /// the notification badge opens Windows' notification center instead.
+    fn show_view(&mut self, view: View) {
+        let island = self.island_under_pointer();
+        if self
+            .with_island(island, |window, shared| {
+                window.select(shared, view).then_some(())
+            })
+            .is_some()
+        {
+            self.event(island, Event::OpenHotkey);
+        } else {
+            system::open("ms-actioncenter:");
+        }
+    }
+
+    /// While an Inbox is on screen, everything in it counts as read.
+    fn mark_read(&mut self) {
+        if !self.islands.iter().any(|w| w.showing(View::Inbox)) {
+            return;
+        }
+        if let Some(inbox) = &self.store.notifications {
+            self.seen = notifications::ids(inbox.list());
+        }
+        if self.store.unread {
+            self.store.unread = false;
+            self.refresh();
+        }
+    }
+
+    /// Keeps the list for the Inbox and announces what is new.
+    fn on_notifications(&mut self, inbox: notifications::Inbox) {
+        let before = self.store.notifications.replace(inbox.clone());
+        // What was there when Nutch started is not news.
+        if before.is_none() {
+            self.seen = notifications::ids(inbox.list());
+        }
+        self.store.unread = notifications::unread(inbox.list(), &self.seen);
+        self.refresh();
+        self.mark_read();
+        let Some(before) = before else { return };
+        // Do not disturb keeps the popups away; the Inbox still has them.
+        if self.store.dnd == Some(true) || self.islands.iter().any(|w| w.showing(View::Inbox)) {
+            return;
+        }
+        for new in notifications::arrived(before.list(), inbox.list()) {
+            self.activity(
+                Kind::Notification,
+                Payload::Toast {
+                    icon: new.icon.clone(),
+                    title: new.title.clone(),
+                    body: new.body.clone(),
+                },
+            );
         }
     }
 
@@ -366,6 +433,7 @@ impl App {
         }
         self.watch_expanded();
         self.watch_gestures();
+        self.mark_read();
     }
 
     fn broadcast(&mut self, event: Event) {
@@ -594,6 +662,7 @@ impl App {
                 if let Some(window) = self.islands.get_mut(island) {
                     window.page(&shared, direction);
                 }
+                self.mark_read();
             }
             _ => {}
         }
@@ -805,6 +874,7 @@ impl App {
             Msg::Media(media) => self.on_media(media),
             Msg::Battery(battery) => self.on_battery(battery),
             Msg::Bluetooth(state) => self.on_bluetooth(state),
+            Msg::Notifications(inbox) => self.on_notifications(inbox),
             Msg::Devices(devices) => {
                 self.store.devices = devices;
                 self.refresh();
@@ -1540,6 +1610,7 @@ pub fn run(config: Config) -> Result<()> {
         hidden: false,
         tray: None,
         held: None,
+        seen: BTreeSet::new(),
         menu: None,
         scheduler: Scheduler::default(),
         expanded_input: None,

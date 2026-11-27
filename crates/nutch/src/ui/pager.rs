@@ -231,6 +231,27 @@ impl Pager {
         self.place_indicator(ctx)
     }
 
+    /// Puts view `to` in front at once, as when the island is about to open
+    /// on it.
+    pub fn jump(&mut self, ctx: &Ctx, to: usize) -> Result<()> {
+        if to >= self.slots.len() || to == self.current {
+            return Ok(());
+        }
+        self.settle()?;
+        self.current = to;
+        place(
+            &self.slots[to].holder,
+            self.position as f32 * self.width,
+            0.0,
+        )?;
+        anim::stop(&self.strip, "Offset.X")?;
+        place(&self.strip, -(self.position as f32) * self.width, 0.0)?;
+        for (index, slot) in self.slots.iter().enumerate() {
+            slot.holder.SetIsVisible(index == to)?;
+        }
+        self.indicate(ctx, false)
+    }
+
     /// While moving, the neighbor is dim and blurred.
     fn dim(&mut self, ctx: &Ctx, from: usize, to: usize) -> Result<()> {
         let neighbor = &ctx.tokens.motion.page_neighbor;

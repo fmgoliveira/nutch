@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::config::{ActivityOverride, Config};
 use crate::media::Media;
+use crate::store::Pixels;
 use crate::tokens::{self, Rgb};
 
 /// Preempted activities with less than this left are not resumed.
@@ -41,6 +42,12 @@ pub enum Payload {
         body: Option<String>,
     },
     Media(Arc<Media>),
+    /// A toast: the app's logo, its title and one line of text.
+    Toast {
+        icon: Option<Arc<Pixels>>,
+        title: String,
+        body: String,
+    },
     /// A lock key and whether it is now on.
     Lock {
         name: &'static str,

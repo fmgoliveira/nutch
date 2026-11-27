@@ -8,6 +8,7 @@ use nutch_render::text::TextVisual;
 use windows::UI::Composition::{CompositionObject, ContainerVisual};
 use windows::core::Result;
 
+use super::pages::inbox;
 use super::parts::{Bar, Equalizer, art, glyph, media_color};
 use super::{Ctx, center_on, container, place};
 
@@ -15,6 +16,7 @@ use super::{Ctx, center_on, container, place};
 const HUD_BAR: f32 = 6.0;
 const LOCKED: char = '\u{E72E}';
 const UNLOCKED: char = '\u{E785}';
+const BELL: char = '\u{EA8F}';
 /// `docs/DESIGN.md#components`: the diameter of a meter ring.
 const RING: f32 = 14.0;
 
@@ -52,7 +54,7 @@ impl ActivityView {
     pub fn height(ctx: &Ctx, activity: &Activity) -> f32 {
         let size = &ctx.tokens.size.activity;
         match activity.payload {
-            Payload::Note { body: Some(_), .. } => size.height_double,
+            Payload::Note { body: Some(_), .. } | Payload::Toast { .. } => size.height_double,
             _ => size.height_single,
         }
     }
@@ -260,6 +262,39 @@ impl ActivityView {
                 children.InsertAtTop(&cover)?;
                 children.InsertAtTop(title.visual())?;
                 children.InsertAtTop(&equalizer.root)?;
+            }
+            Payload::Toast { icon, title, body } => {
+                let side = ctx.px(inbox::ICON);
+                let radius = ctx.px(ctx.tokens.radius.control);
+                let picture = match icon {
+                    Some(pixels) => art(ctx, Some(pixels), side, radius)?,
+                    None => {
+                        let tile = container(ctx.compositor, side, side)?;
+                        let bell = glyph(ctx, BELL, TypeToken::IconToggle, ctx.primary())?;
+                        let (width, height) = bell.size();
+                        place(bell.visual(), (side - width) / 2.0, (side - height) / 2.0)?;
+                        tile.Children()?.InsertAtTop(bell.visual())?;
+                        tile
+                    }
+                };
+                place(&picture, padding, (size.Y - side) / 2.0)?;
+                let x = padding + side + ctx.px(ctx.tokens.island.gap);
+                let room = (size.X - x - padding) / ctx.scale;
+                let title = ctx.label(title, TypeToken::Body, ctx.primary(), Some(room))?;
+                let body = (!body.is_empty())
+                    .then(|| ctx.label(body, TypeToken::Caption, ctx.secondary(), Some(room)))
+                    .transpose()?;
+                let tight = ctx.px(ctx.tokens.space[0]);
+                let below = body.as_ref().map_or(0.0, |body| tight + body.size().1);
+                let y = ((size.Y - title.size().1 - below) / 2.0).round();
+                place(title.visual(), x, y)?;
+                let children = self.root.Children()?;
+                children.InsertAtTop(&picture)?;
+                children.InsertAtTop(title.visual())?;
+                if let Some(body) = body {
+                    place(body.visual(), x, y + title.size().1 + tight)?;
+                    children.InsertAtTop(body.visual())?;
+                }
             }
             Payload::Note { title, body } => {
                 let limit = ctx.tokens.size.activity.width - 2.0 * ctx.tokens.island.padding;
