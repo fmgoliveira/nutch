@@ -376,7 +376,7 @@ impl Manager {
         if !self.watching {
             return None;
         }
-        let mut paired: Vec<Paired> = self
+        let paired: Vec<Paired> = self
             .paired
             .iter()
             .map(|(id, known)| Paired {
