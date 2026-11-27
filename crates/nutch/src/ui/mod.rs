@@ -76,6 +76,35 @@ impl<'a> Ctx<'a> {
         Ok(visual)
     }
 
+    /// A string wrapped onto at most `lines` lines of `width` pixels.
+    pub fn paragraph(
+        &self,
+        text: &str,
+        token: nutch_core::text::TypeToken,
+        color: (Rgb, f32),
+        width: f32,
+        lines: u32,
+    ) -> Result<TextVisual> {
+        let mut visual = TextVisual::new(self.compositor)?;
+        visual.set_max_width(Some(width.max(0.0) as u32));
+        visual.set_lines(lines);
+        self.set_label(&mut visual, text, token, color)?;
+        Ok(visual)
+    }
+
+    /// The height a [`Ctx::paragraph`] would take, in pixels.
+    pub fn paragraph_height(
+        &self,
+        text: &str,
+        token: nutch_core::text::TypeToken,
+        width: f32,
+        lines: u32,
+    ) -> f32 {
+        self.text
+            .size(text, token, self.dpi, width.max(0.0) as u32, lines)
+            .map_or(0.0, |(_, height)| height)
+    }
+
     /// Redraws `visual` if the string or its style changed.
     pub fn set_label(
         &self,

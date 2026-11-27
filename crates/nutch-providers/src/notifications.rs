@@ -3,22 +3,27 @@
 //! desktop app, from the shell's undocumented notification state, as YASB does.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::Duration;
 
 use nutch_core::msg::Msg;
-use nutch_core::notifications::{Inbox, Notification, lines};
+use nutch_core::notifications::{Inbox, Notification, image_path, lines};
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use nutch_core::store::Pixels;
+use windows::Data::Xml::Dom::{IXmlNode, XmlElement};
 use windows::Foundation::{Size, TypedEventHandler};
 use windows::Storage::Streams::DataReader;
 use windows::UI::Notifications::Management::{
     UserNotificationListener, UserNotificationListenerAccessStatus,
 };
-use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds, UserNotification};
+use windows::UI::Notifications::{
+    KnownNotificationBindings, NotificationKinds, ToastNotificationManager, UserNotification,
+};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows::core::{HSTRING, Interface};
 
 use crate::image;
 use crate::shell_icon;
@@ -129,6 +134,77 @@ fn texts(notification: &UserNotification) -> windows::core::Result<Vec<String>> 
         .collect()
 }
 
+/// The pictures of a toast, which the listener does not carry; they are in
+/// the XML the sender's own history keeps.
+#[derive(Clone, Default)]
+struct Pictures {
+    texts: Vec<String>,
+    avatar: Option<PathBuf>,
+    round: bool,
+    hero: Option<PathBuf>,
+}
+
+fn attribute(node: &IXmlNode, name: &str) -> String {
+    node.cast::<XmlElement>()
+        .and_then(|element| element.GetAttribute(&HSTRING::from(name)))
+        .map(|value| value.to_string())
+        .unwrap_or_default()
+}
+
+/// The pictures of the toasts an app's history holds.
+fn history(app: &str, family: &str) -> Vec<Pictures> {
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let (Some(local), false) = (local, app.is_empty()) else {
+        return Vec::new();
+    };
+    let found = (|| -> windows::core::Result<Vec<Pictures>> {
+        let toasts = ToastNotificationManager::History()?.GetHistoryWithId(&HSTRING::from(app))?;
+        let mut all = Vec::new();
+        for toast in toasts {
+            // Windows empties all but the newest few entries.
+            let Ok(xml) = toast.Content() else { continue };
+            let nodes = |path: &str| -> windows::core::Result<Vec<IXmlNode>> {
+                let list = xml.SelectNodes(&HSTRING::from(path))?;
+                (0..list.Length()?).map(|index| list.Item(index)).collect()
+            };
+            let mut pictures = Pictures::default();
+            for node in nodes("/toast/visual/binding//text")? {
+                let text = node.InnerText().map(|t| t.to_string()).unwrap_or_default();
+                if attribute(&node, "placement") != "attribution" && !text.trim().is_empty() {
+                    pictures.texts.push(text);
+                }
+            }
+            for node in nodes("/toast/visual/binding//image")? {
+                let path = image_path(&attribute(&node, "src"), &local, family)
+                    .filter(|path| path.is_file());
+                let Some(path) = path else { continue };
+                if attribute(&node, "placement") == "appLogoOverride" {
+                    pictures.round = attribute(&node, "hint-crop") == "circle";
+                    pictures.avatar = Some(path);
+                } else if pictures.hero.is_none() {
+                    pictures.hero = Some(path);
+                }
+            }
+            all.push(pictures);
+        }
+        Ok(all)
+    })();
+    found
+        .inspect_err(|err| log::debug!("no toast history for {app}: {err}"))
+        .unwrap_or_default()
+}
+
+/// The history entry whose text is this notification's; the history has no
+/// notification ids.
+fn pictures_of(history: &[Pictures], texts: &[String]) -> Pictures {
+    let wanted = lines(texts);
+    history
+        .iter()
+        .find(|entry| lines(&entry.texts) == wanted)
+        .cloned()
+        .unwrap_or_default()
+}
+
 fn read(
     listener: &UserNotificationListener,
     icons: &mut HashMap<String, Option<Arc<Pixels>>>,
@@ -138,6 +214,7 @@ fn read(
         .GetNotificationsAsync(NotificationKinds::Toast)?
         .join()?;
     let mut list = Vec::new();
+    let mut histories: HashMap<String, Vec<Pictures>> = HashMap::new();
     for notification in all {
         let Ok(id) = notification.Id() else { continue };
         // Some senders do not say who they are.
@@ -165,7 +242,19 @@ fn read(
                     .map(Arc::new)
             })
             .clone();
-        let (title, body) = lines(&texts(&notification).unwrap_or_default());
+        let texts = texts(&notification).unwrap_or_default();
+        let family = info
+            .as_ref()
+            .and_then(|info| info.PackageFamilyName().ok())
+            .map(|name| name.to_string())
+            .unwrap_or_default();
+        let pictures = pictures_of(
+            histories
+                .entry(app.clone())
+                .or_insert_with(|| history(&app, &family)),
+            &texts,
+        );
+        let (title, body) = lines(&texts);
         list.push(Notification {
             id,
             app,
@@ -181,6 +270,9 @@ fn read(
                 .map(|time| time.UniversalTime)
                 .unwrap_or_default(),
             icon,
+            avatar: pictures.avatar,
+            round: pictures.round,
+            hero: pictures.hero,
         });
     }
     Ok(list)

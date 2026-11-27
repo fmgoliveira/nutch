@@ -33,6 +33,7 @@ windows = { workspace = true, features = [
     "Storage_Streams",
     "ApplicationModel",
     "UI_Notifications",
+    "Data_Xml_Dom",
     "UI_Notifications_Management",
     "Win32_Graphics_Imaging",
     "Win32_System_Com",

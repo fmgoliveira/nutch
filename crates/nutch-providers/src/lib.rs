@@ -13,7 +13,7 @@ pub mod glazewm;
 pub mod gpu;
 pub mod hooks;
 mod http;
-mod image;
+pub mod image;
 mod job;
 pub mod media;
 pub mod network;

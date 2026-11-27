@@ -1,6 +1,7 @@
-//! The Controls view: toggle tiles, sliders with their device lists, the power
-//! buttons and, below them, the keyboard layouts, the battery and the power
-//! mode. Only what the machine has is shown.
+//! The Controls view: a card each for Wi-Fi and Bluetooth, small cards for the
+//! other switches and the tray beside the power mode, the sliders together,
+//! and a footer with the power buttons, the keyboard layouts and the battery.
+//! Only what the machine has is shown.
 
 use std::time::Instant;
 
@@ -9,6 +10,8 @@ use nutch_core::controls::{
     CONFIRM_MS, Overlay, Power, Slider, Toggle, battery_line, confirmed, parse, value_at, wheeled,
 };
 use nutch_core::hit::Button;
+use nutch_core::network::Link;
+use nutch_core::power;
 use nutch_core::store::Level;
 use nutch_core::text::TypeToken;
 use nutch_core::tokens::Rgb;
@@ -26,28 +29,27 @@ use crate::hud;
 use crate::ui::{Ctx, container, place};
 
 /// `docs/DESIGN.md#expanded-views`: the heights of the rows.
-const TOGGLE: f32 = 56.0;
-/// The round button inside a toggle card.
+const CARD: f32 = 60.0;
+const SMALL: f32 = 44.0;
+const SLIDER: f32 = 38.0;
+const FOOTER: f32 = 36.0;
+/// The round button inside a card.
 const ROUND: f32 = 36.0;
-const SLIDER: f32 = 40.0;
-const SLIDER_GAP: f32 = 8.0;
-const POWER: f32 = 44.0;
-const BOTTOM: f32 = 36.0;
+/// Space between a card's edge and what is in it.
+const INSET: f32 = 12.0;
 /// `docs/DESIGN.md#components`: the slider's track and thumb.
 const TRACK: f32 = 6.0;
 const THUMB: f32 = 14.0;
-/// `docs/DESIGN.md#components`: tile padding.
-const PADDING: f32 = 14.0;
 /// The button at a slider's end that opens its device list.
 const PICKER: f32 = 28.0;
-const SEGMENT: f32 = 44.0;
-const CHIP: f32 = 40.0;
+const CHIP: f32 = 36.0;
 /// How strongly an armed power button turns red.
 const ARMED_OPACITY: f32 = 0.45;
 
 const WIFI: char = '\u{E701}';
 const BLUETOOTH: char = '\u{E702}';
 const DND: char = '\u{E7ED}';
+const TRAY: char = '\u{E8A9}';
 const LOCK: char = '\u{E72E}';
 const SLEEP: char = '\u{E708}';
 const RESTART: char = '\u{E777}';
@@ -55,7 +57,7 @@ const SHUTDOWN: char = '\u{E7E8}';
 const EFFICIENCY: char = '\u{E8BE}';
 const BALANCED: char = '\u{EC49}';
 const PERFORMANCE: char = '\u{EC4A}';
-const CHOOSE: char = '\u{E70D}';
+const CHOOSE: char = '\u{E76C}';
 
 #[derive(Clone, Copy)]
 struct Area {
@@ -68,6 +70,10 @@ struct Area {
 impl Area {
     fn holds(&self, x: f32, y: f32) -> bool {
         x >= self.left && x < self.left + self.width && y >= self.top && y < self.top + self.height
+    }
+
+    fn rect(&self) -> Rect {
+        (self.left, self.top, self.width, self.height)
     }
 }
 
@@ -82,114 +88,274 @@ struct Structure {
     modes: bool,
 }
 
-/// A tile with one icon in its middle.
+/// A filled rounded rectangle on the body.
+fn panel(
+    ctx: &Ctx,
+    parent: &ContainerVisual,
+    area: Area,
+    radius: f32,
+    color: (Rgb, f32),
+) -> Result<Panel> {
+    let panel = Panel::new(
+        ctx.compositor,
+        area.width,
+        area.height,
+        radius,
+        color.0,
+        color.1,
+    )?;
+    place(&panel.visual, area.left, area.top)?;
+    parent.Children()?.InsertAtTop(&panel.visual)?;
+    Ok(panel)
+}
+
+fn tile_color(ctx: &Ctx) -> (Rgb, f32) {
+    let tile = &ctx.tokens.color.tile;
+    (tile.color, tile.opacity)
+}
+
+/// The icon color on a solid accent: dark on a light one, as Windows draws it.
+fn on_accent(ctx: &Ctx) -> (Rgb, f32) {
+    let (r, g, b) = ctx.accent.channels();
+    if 0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b) > 150.0 {
+        (ctx.tokens.color.glass.tint, 1.0)
+    } else {
+        ctx.primary()
+    }
+}
+
+/// Centers `visual` in `area`.
+fn middle(visual: &TextVisual, area: Area) -> Result<()> {
+    let (width, height) = visual.size();
+    place(
+        visual.visual(),
+        area.left + (area.width - width) / 2.0,
+        area.top + (area.height - height) / 2.0,
+    )
+}
+
+/// The Wi-Fi or Bluetooth card: a round switch, what it is connected to, and a
+/// way in.
+struct Card {
+    toggle: Toggle,
+    root: ContainerVisual,
+    area: Area,
+    button: Panel,
+    button_area: Area,
+    icon: TextVisual,
+    title: TextVisual,
+    caption: TextVisual,
+}
+
+impl Card {
+    fn new(ctx: &Ctx, body: &ContainerVisual, toggle: Toggle, area: Area) -> Result<Self> {
+        let size = &ctx.tokens.size.expanded;
+        let root = container(ctx.compositor, ctx.px(size.width), ctx.px(size.max_height))?;
+        body.Children()?.InsertAtTop(&root)?;
+        let radius = ctx.px(ctx.tokens.radius.island_max - ctx.tokens.island.padding);
+        panel(ctx, &root, area, radius, tile_color(ctx))?;
+        let side = ctx.px(ROUND);
+        let button_area = Area {
+            left: area.left + ctx.px(INSET),
+            top: area.top + ((area.height - side) / 2.0).round(),
+            width: side,
+            height: side,
+        };
+        let track = ctx.tokens.color.track;
+        let button = panel(
+            ctx,
+            &root,
+            button_area,
+            side / 2.0,
+            (track.color, track.opacity),
+        )?;
+        let icon = TextVisual::new(ctx.compositor)?;
+        let title = TextVisual::new(ctx.compositor)?;
+        let caption = TextVisual::new(ctx.compositor)?;
+        let children = root.Children()?;
+        children.InsertAtTop(icon.visual())?;
+        children.InsertAtTop(title.visual())?;
+        children.InsertAtTop(caption.visual())?;
+        let chevron = ctx.label(&CHOOSE.to_string(), TypeToken::Icon, ctx.secondary(), None)?;
+        let end = Area {
+            left: area.left + area.width - ctx.px(INSET) - chevron.size().0,
+            top: area.top,
+            width: chevron.size().0,
+            height: area.height,
+        };
+        middle(&chevron, end)?;
+        children.InsertAtTop(chevron.visual())?;
+        Ok(Self {
+            toggle,
+            root,
+            area,
+            button,
+            button_area,
+            icon,
+            title,
+            caption,
+        })
+    }
+
+    fn show(&mut self, ctx: &Ctx) -> Result<()> {
+        let on = state(ctx, self.toggle).unwrap_or(false);
+        let (glyph, title, caption) = describe(ctx, self.toggle, on);
+        let ink = if on { on_accent(ctx) } else { ctx.primary() };
+        if on {
+            self.button.set_color(ctx.accent, 1.0)?;
+        } else {
+            let track = ctx.tokens.color.track;
+            self.button.set_color(track.color, track.opacity)?;
+        }
+        ctx.set_label(
+            &mut self.icon,
+            &glyph.to_string(),
+            TypeToken::IconMediaControls,
+            ink,
+        )?;
+        middle(&self.icon, self.button_area)?;
+        let gap = ctx.px(ctx.tokens.island.gap);
+        let x = self.button_area.left + self.button_area.width + gap;
+        let end = self.area.left + self.area.width - ctx.px(INSET) - ctx.px(ctx.tokens.icon.size);
+        let room = Some((end - x - gap).max(0.0) as u32);
+        self.title.set_max_width(room);
+        self.caption.set_max_width(room);
+        ctx.set_label(&mut self.title, &title, TypeToken::Body, ctx.primary())?;
+        ctx.set_label(
+            &mut self.caption,
+            &caption,
+            TypeToken::Caption,
+            ctx.secondary(),
+        )?;
+        let (top, below) = (self.title.size().1, self.caption.size().1);
+        let y = self.area.top + ((self.area.height - top - below) / 2.0).round();
+        place(self.title.visual(), x, y)?;
+        place(self.caption.visual(), x, y + top)
+    }
+}
+
+/// The icon, name and state line of a radio's card.
+fn describe(ctx: &Ctx, toggle: Toggle, on: bool) -> (char, String, String) {
+    let off = || "Off".to_owned();
+    if toggle == Toggle::Wifi {
+        let network = ctx.store.network.as_ref();
+        return match network.filter(|network| network.link == Link::Wifi) {
+            Some(network) if on => {
+                let name = if network.ssid.is_empty() {
+                    "Wi-Fi".to_owned()
+                } else {
+                    network.ssid.clone()
+                };
+                (
+                    nutch_core::network::glyph(network),
+                    name,
+                    "Connected".to_owned(),
+                )
+            }
+            _ => (
+                WIFI,
+                "Wi-Fi".to_owned(),
+                if on {
+                    "Not connected".to_owned()
+                } else {
+                    off()
+                },
+            ),
+        };
+    }
+    let devices = ctx
+        .store
+        .bluetooth
+        .as_ref()
+        .map_or(&[][..], |bluetooth| &bluetooth.devices);
+    match devices {
+        [] => (
+            BLUETOOTH,
+            "Bluetooth".to_owned(),
+            if on {
+                "Not connected".to_owned()
+            } else {
+                off()
+            },
+        ),
+        [device] => (
+            BLUETOOTH,
+            device.name.clone(),
+            match device.battery {
+                Some(percent) => format!("Connected \u{b7} {percent}%"),
+                None => "Connected".to_owned(),
+            },
+        ),
+        many => (
+            BLUETOOTH,
+            format!("{} devices", many.len()),
+            many.iter()
+                .map(|device| device.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+    }
+}
+
+/// A tile with one icon in its middle: a small switch, a power button, a power
+/// mode or the tray.
 struct Square {
     /// Holds the two below, so that they come in together.
     root: ContainerVisual,
     area: Area,
     back: Panel,
-    /// A toggle card holds a round button, which is what lights up.
-    button: Option<Panel>,
     icon: TextVisual,
+    /// Without a tile of its own until it is lit.
+    bare: bool,
     /// The glyph and whether it is lit, as drawn.
     shown: Option<(char, bool)>,
 }
 
 impl Square {
-    fn new(ctx: &Ctx, body: &ContainerVisual, area: Area) -> Result<Self> {
-        let tile = &ctx.tokens.color.tile;
+    fn new(ctx: &Ctx, body: &ContainerVisual, area: Area, bare: bool) -> Result<Self> {
         let size = &ctx.tokens.size.expanded;
         let root = container(ctx.compositor, ctx.px(size.width), ctx.px(size.max_height))?;
         body.Children()?.InsertAtTop(&root)?;
-        let back = Panel::new(
-            ctx.compositor,
-            area.width,
-            area.height,
+        let (color, opacity) = tile_color(ctx);
+        let back = panel(
+            ctx,
+            &root,
+            area,
             ctx.px(ctx.tokens.radius.control),
-            tile.color,
-            tile.opacity,
+            (color, if bare { 0.0 } else { opacity }),
         )?;
-        place(&back.visual, area.left, area.top)?;
-        root.Children()?.InsertAtTop(&back.visual)?;
         let icon = TextVisual::new(ctx.compositor)?;
         root.Children()?.InsertAtTop(icon.visual())?;
         Ok(Self {
             root,
             area,
             back,
-            button: None,
             icon,
+            bare,
             shown: None,
         })
     }
 
-    /// A card with a round button in its middle.
-    fn card(ctx: &Ctx, body: &ContainerVisual, area: Area) -> Result<Self> {
-        let mut square = Self::new(ctx, body, area)?;
-        let side = ctx.px(ROUND);
-        let track = ctx.tokens.color.track;
-        let button = Panel::new(
-            ctx.compositor,
-            side,
-            side,
-            side / 2.0,
-            track.color,
-            track.opacity,
-        )?;
-        place(
-            &button.visual,
-            area.left + (area.width - side) / 2.0,
-            area.top + (area.height - side) / 2.0,
-        )?;
-        // Under the icon.
-        square
-            .root
-            .Children()?
-            .InsertBelow(&button.visual, square.icon.visual())?;
-        square.button = Some(button);
-        Ok(square)
-    }
-
-    /// Whether a point of the page is on the round button.
-    fn on_button(&self, ctx: &Ctx, x: f32, y: f32) -> bool {
-        let dx = x - (self.area.left + self.area.width / 2.0);
-        let dy = y - (self.area.top + self.area.height / 2.0);
-        self.button.is_some() && dx.hypot(dy) <= ctx.px(ROUND) / 2.0
-    }
-
-    fn show(&mut self, ctx: &Ctx, glyph: char, on: bool, token: TypeToken) -> Result<()> {
+    fn show(&mut self, ctx: &Ctx, glyph: char, on: bool) -> Result<()> {
         if self.shown == Some((glyph, on)) {
             return Ok(());
         }
         self.shown = Some((glyph, on));
-        let color = &ctx.tokens.color;
-        let mut ink = if on { ctx.primary() } else { ctx.secondary() };
-        if let Some(button) = &self.button {
-            if on {
-                button.set_color(ctx.accent, 1.0)?;
-                // Dark on a light accent, as Windows draws it.
-                let (r, g, b) = ctx.accent.channels();
-                let light =
-                    0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b) > 150.0;
-                if light {
-                    ink = (color.glass.tint, 1.0);
-                }
-            } else {
-                button.set_color(color.track.color, color.track.opacity)?;
-                ink = ctx.primary();
-            }
-        } else if on {
-            self.back.set_color(ctx.accent, color.accent_tile_opacity)?;
+        if on {
+            self.back.set_color(ctx.accent, 1.0)?;
         } else {
-            self.back.set_color(color.tile.color, color.tile.opacity)?;
+            let (color, opacity) = tile_color(ctx);
+            self.back
+                .set_color(color, if self.bare { 0.0 } else { opacity })?;
         }
-        ctx.set_label(&mut self.icon, &glyph.to_string(), token, ink)?;
-        let (width, height) = self.icon.size();
-        place(
-            self.icon.visual(),
-            self.area.left + (self.area.width - width) / 2.0,
-            self.area.top + (self.area.height - height) / 2.0,
-        )
+        let ink = if on { on_accent(ctx) } else { ctx.primary() };
+        ctx.set_label(
+            &mut self.icon,
+            &glyph.to_string(),
+            TypeToken::IconMediaControls,
+            ink,
+        )?;
+        middle(&self.icon, self.area)
     }
 }
 
@@ -210,50 +376,38 @@ impl Row {
     fn new(ctx: &Ctx, body: &ContainerVisual, kind: Slider, area: Area) -> Result<Self> {
         let t = &ctx.tokens;
         let children = body.Children()?;
-        let radius = ctx.px(t.radius.control);
-        let back = Panel::new(
-            ctx.compositor,
-            area.width,
-            area.height,
-            radius,
-            t.color.tile.color,
-            t.color.tile.opacity,
-        )?;
-        place(&back.visual, area.left, area.top)?;
-        children.InsertAtTop(&back.visual)?;
         let icon = TextVisual::new(ctx.compositor)?;
         children.InsertAtTop(icon.visual())?;
 
-        let (padding, gap) = (ctx.px(PADDING), ctx.px(t.island.gap));
+        let (inset, gap) = (ctx.px(INSET), ctx.px(t.island.gap));
         let icon_side = ctx.px(t.icon.size_media_controls);
-        let picker = (kind != Slider::Brightness).then(|| {
-            let side = ctx.px(PICKER);
-            Area {
-                left: area.left + area.width - gap - side,
-                top: area.top + (area.height - side) / 2.0,
-                width: side,
-                height: side,
-            }
-        });
-        let left = area.left + padding + icon_side + gap;
-        let end = picker.map_or(area.left + area.width - padding, |p| p.left - gap);
-        let height = ctx.px(TRACK);
-        let y = area.top + ((area.height - height) / 2.0).round();
-        let line = |color: Rgb, opacity: f32| -> Result<Panel> {
-            let panel = Panel::new(
-                ctx.compositor,
-                end - left,
-                height,
-                height / 2.0,
-                color,
-                opacity,
-            )?;
-            place(&panel.visual, left, y)?;
-            children.InsertAtTop(&panel.visual)?;
-            Ok(panel)
+        let side = ctx.px(PICKER);
+        let button = Area {
+            left: area.left + area.width - ctx.px(t.space[1]) - side,
+            top: area.top + (area.height - side) / 2.0,
+            width: side,
+            height: side,
         };
-        line(t.color.track.color, t.color.track.opacity)?;
-        let fill = line(t.color.ink.primary, 1.0)?;
+        let picker = (kind != Slider::Brightness).then_some(button);
+        let left = area.left + inset + icon_side + gap;
+        // Every track ends at the same place, with or without a button.
+        let end = button.left - ctx.px(t.space[1]);
+        let height = ctx.px(TRACK);
+        let track_area = Area {
+            left,
+            top: area.top + ((area.height - height) / 2.0).round(),
+            width: end - left,
+            height,
+        };
+        let track = t.color.track;
+        panel(
+            ctx,
+            body,
+            track_area,
+            height / 2.0,
+            (track.color, track.opacity),
+        )?;
+        let fill = panel(ctx, body, track_area, height / 2.0, ctx.primary())?;
         let side = ctx.px(THUMB);
         let thumb = Panel::new(
             ctx.compositor,
@@ -266,19 +420,8 @@ impl Row {
         thumb.visual.SetIsVisible(false)?;
         children.InsertAtTop(&thumb.visual)?;
         if let Some(button) = picker {
-            let mut chevron = TextVisual::new(ctx.compositor)?;
-            ctx.set_label(
-                &mut chevron,
-                &CHOOSE.to_string(),
-                TypeToken::Icon,
-                ctx.secondary(),
-            )?;
-            let (width, height) = chevron.size();
-            place(
-                chevron.visual(),
-                button.left + (button.width - width) / 2.0,
-                button.top + (button.height - height) / 2.0,
-            )?;
+            let chevron = ctx.label(&CHOOSE.to_string(), TypeToken::Icon, ctx.secondary(), None)?;
+            middle(&chevron, button)?;
             children.InsertAtTop(chevron.visual())?;
         }
         let mut row = Self {
@@ -321,7 +464,7 @@ impl Row {
         let (_, height) = self.icon.size();
         place(
             self.icon.visual(),
-            self.area.left + ctx.px(PADDING),
+            self.area.left + ctx.px(INSET),
             self.area.top + (self.area.height - height) / 2.0,
         )
     }
@@ -339,12 +482,15 @@ pub struct Controls {
     root: ContainerVisual,
     body: ContainerVisual,
     shown: Option<Structure>,
-    toggles: Vec<(Toggle, Square)>,
+    cards: Vec<Card>,
+    switches: Vec<(Toggle, Square)>,
+    tray: Option<Square>,
     rows: Vec<Row>,
     power: Vec<(Power, Square)>,
-    layouts: Vec<(isize, Area, Panel, TextVisual, bool)>,
+    layouts: Vec<(isize, Square, TextVisual)>,
     modes: Vec<(Overlay, Square)>,
-    battery: Option<(Area, TextVisual)>,
+    /// The right end of the footer, and what stands there.
+    battery: Option<(Area, TextVisual, TextVisual)>,
     /// The control grown over the view, its visuals and its height.
     open: Option<(Manage, Grown, f32)>,
     /// A sheet on its way out, removed before the next one.
@@ -377,19 +523,11 @@ fn state(ctx: &Ctx, toggle: Toggle) -> Option<bool> {
     }
 }
 
-fn glyph_of(toggle: Toggle, on: bool) -> char {
-    match toggle {
-        Toggle::Wifi => WIFI,
-        Toggle::Bluetooth => BLUETOOTH,
-        Toggle::Dnd => DND,
-        Toggle::MicMute => hud::microphone(Level {
-            percent: 100,
-            muted: on,
-        }),
-    }
+fn is_radio(toggle: Toggle) -> bool {
+    matches!(toggle, Toggle::Wifi | Toggle::Bluetooth)
 }
 
-/// The Windows settings behind a toggle, for a right click.
+/// The Windows settings behind a toggle, for a right or middle click.
 fn settings_of(toggle: Toggle) -> &'static str {
     match toggle {
         Toggle::Wifi => "ms-settings:network-wifi",
@@ -397,6 +535,19 @@ fn settings_of(toggle: Toggle) -> &'static str {
         Toggle::Dnd => "ms-settings:notifications",
         Toggle::MicMute => "ms-settings:sound",
     }
+}
+
+/// `count` areas side by side in a span, a gap apart.
+fn columns(left: f32, width: f32, gap: f32, count: usize, top: f32, height: f32) -> Vec<Area> {
+    let each = ((width - (count.max(1) - 1) as f32 * gap) / count.max(1) as f32).floor();
+    (0..count)
+        .map(|index| Area {
+            left: left + index as f32 * (each + gap),
+            top,
+            width: each,
+            height,
+        })
+        .collect()
 }
 
 impl Controls {
@@ -409,7 +560,9 @@ impl Controls {
             root,
             body,
             shown: None,
-            toggles: Vec::new(),
+            cards: Vec::new(),
+            switches: Vec::new(),
+            tray: None,
             rows: Vec::new(),
             power: Vec::new(),
             layouts: Vec::new(),
@@ -460,7 +613,9 @@ impl Controls {
 
     fn build(&mut self, ctx: &Ctx, wanted: &Structure) -> Result<()> {
         self.body.Children()?.RemoveAll()?;
-        self.toggles.clear();
+        self.cards.clear();
+        self.switches.clear();
+        self.tray = None;
         self.rows.clear();
         self.power.clear();
         self.layouts.clear();
@@ -471,57 +626,163 @@ impl Controls {
         let t = &ctx.tokens;
         let (padding, gap) = (ctx.px(t.island.padding), ctx.px(t.island.gap));
         let inner = ctx.px(t.size.expanded.width) - 2.0 * padding;
-        let columns = |count: usize, index: usize, top: f32, height: f32| {
-            let width = ((inner - (count - 1) as f32 * gap) / count as f32).floor();
-            Area {
-                left: padding + index as f32 * (width + gap),
-                top,
-                width,
-                height,
-            }
-        };
+        let radius = ctx.px(t.radius.island_max - t.island.padding);
         let mut top = padding;
 
-        if !wanted.toggles.is_empty() {
-            let height = ctx.px(TOGGLE);
-            for (index, &toggle) in wanted.toggles.iter().enumerate() {
-                let area = columns(wanted.toggles.len(), index, top, height);
-                self.toggles
-                    .push((toggle, Square::card(ctx, &self.body, area)?));
+        // Wi-Fi and Bluetooth.
+        let radios: Vec<Toggle> = wanted
+            .toggles
+            .iter()
+            .copied()
+            .filter(|&toggle| is_radio(toggle))
+            .collect();
+        if !radios.is_empty() {
+            let height = ctx.px(CARD);
+            let areas = columns(padding, inner, gap, radios.len(), top, height);
+            for (toggle, area) in radios.into_iter().zip(areas) {
+                self.cards.push(Card::new(ctx, &self.body, toggle, area)?);
             }
             top += height + gap;
         }
 
-        let (row, between) = (ctx.px(SLIDER), ctx.px(SLIDER_GAP));
-        let full = |top: f32, height: f32| Area {
-            left: padding,
-            top,
-            width: inner,
-            height,
-        };
-        for &kind in &wanted.sliders {
-            self.rows
-                .push(Row::new(ctx, &self.body, kind, full(top, row))?);
-            top += row + between;
-        }
-        if !wanted.sliders.is_empty() {
-            top += gap - between;
-        }
-        if !wanted.power.is_empty() {
-            let height = ctx.px(POWER);
-            for (index, &power) in wanted.power.iter().enumerate() {
-                let area = columns(wanted.power.len(), index, top, height);
-                self.power
-                    .push((power, Square::new(ctx, &self.body, area)?));
+        // The other switches and the tray, beside the power mode.
+        let height = ctx.px(SMALL);
+        let half = ((inner - gap) / 2.0).floor();
+        let others: Vec<Toggle> = wanted
+            .toggles
+            .iter()
+            .copied()
+            .filter(|&toggle| !is_radio(toggle))
+            .collect();
+        let span = if wanted.modes { half } else { inner };
+        let areas = columns(padding, span, gap, others.len() + 1, top, height);
+        for (index, area) in areas.into_iter().enumerate() {
+            let square = Square::new(ctx, &self.body, area, false)?;
+            match others.get(index) {
+                Some(&toggle) => self.switches.push((toggle, square)),
+                None => self.tray = Some(square),
             }
-            top += height + gap;
         }
-        top = self.bottom(ctx, wanted, top)?;
+        if wanted.modes {
+            let card = Area {
+                left: padding + half + gap,
+                top,
+                width: inner - half - gap,
+                height,
+            };
+            panel(
+                ctx,
+                &self.body,
+                card,
+                ctx.px(t.radius.control),
+                tile_color(ctx),
+            )?;
+            let edge = ctx.px(t.space[0]);
+            let areas = columns(
+                card.left + edge,
+                card.width - 2.0 * edge,
+                edge,
+                3,
+                top + edge,
+                height - 2.0 * edge,
+            );
+            let modes = [Overlay::Efficiency, Overlay::Balanced, Overlay::Performance];
+            for (mode, area) in modes.into_iter().zip(areas) {
+                self.modes
+                    .push((mode, Square::new(ctx, &self.body, area, true)?));
+            }
+        }
+        top += height + gap;
+
+        // The sliders share one card.
+        if !wanted.sliders.is_empty() {
+            let (row, edge) = (ctx.px(SLIDER), ctx.px(t.space[0]));
+            let card = Area {
+                left: padding,
+                top,
+                width: inner,
+                height: wanted.sliders.len() as f32 * row + 2.0 * edge,
+            };
+            panel(ctx, &self.body, card, radius, tile_color(ctx))?;
+            for (index, &kind) in wanted.sliders.iter().enumerate() {
+                let area = Area {
+                    top: top + edge + index as f32 * row,
+                    height: row,
+                    ..card
+                };
+                self.rows.push(Row::new(ctx, &self.body, kind, area)?);
+            }
+            top += card.height + gap;
+        }
+
+        top = self.footer(ctx, wanted, top)?;
 
         // The last gap holds the indicator, which has one more below it.
-        let height = (top + ctx.px(t.indicator.dot) + gap) / ctx.scale;
-        self.height = height;
+        self.height = (top + ctx.px(t.indicator.dot) + gap) / ctx.scale;
         Ok(())
+    }
+
+    /// Power buttons at the left; the layouts and then the battery at the
+    /// right.
+    fn footer(&mut self, ctx: &Ctx, wanted: &Structure, top: f32) -> Result<f32> {
+        if wanted.power.is_empty() && wanted.layouts.is_empty() && !wanted.battery {
+            return Ok(top);
+        }
+        let t = &ctx.tokens;
+        let (padding, gap) = (ctx.px(t.island.padding), ctx.px(t.island.gap));
+        let (height, tight) = (ctx.px(FOOTER), ctx.px(t.space[0]));
+        for (index, &power) in wanted.power.iter().enumerate() {
+            let area = Area {
+                left: padding + index as f32 * (height + tight),
+                top,
+                width: height,
+                height,
+            };
+            self.power
+                .push((power, Square::new(ctx, &self.body, area, false)?));
+        }
+        let mut end = ctx.px(t.size.expanded.width) - padding;
+        if wanted.battery {
+            let icon = TextVisual::new(ctx.compositor)?;
+            let text = TextVisual::new(ctx.compositor)?;
+            self.body.Children()?.InsertAtTop(icon.visual())?;
+            self.body.Children()?.InsertAtTop(text.visual())?;
+            // Room for the longest line, so the layouts stay put as it changes.
+            let room =
+                ctx.label(
+                    "100% \u{b7} +88 W \u{b7} 88 h 88 min",
+                    TypeToken::Compact,
+                    ctx.primary(),
+                    None,
+                )?
+                .size()
+                .0 + ctx.px(t.icon.size_media_controls)
+                    + ctx.px(t.space[1]);
+            let area = Area {
+                left: end - room,
+                top,
+                width: room,
+                height,
+            };
+            end = area.left - gap;
+            self.battery = Some((area, icon, text));
+        }
+        let chip = ctx.px(CHIP);
+        let count = wanted.layouts.len();
+        for (index, (handle, code)) in wanted.layouts.iter().enumerate() {
+            let area = Area {
+                left: end - (count - index) as f32 * (chip + tight) + tight,
+                top,
+                width: chip,
+                height,
+            };
+            let square = Square::new(ctx, &self.body, area, true)?;
+            let text = ctx.label(code, TypeToken::Compact, ctx.primary(), None)?;
+            middle(&text, area)?;
+            square.root.Children()?.InsertAtTop(text.visual())?;
+            self.layouts.push((*handle, square, text));
+        }
+        Ok(top + height + gap)
     }
 
     /// Grows a control out of the part of the page at `from`.
@@ -578,83 +839,24 @@ impl Controls {
         Some(result.1)
     }
 
-    /// Layouts and battery on the left, the power mode on the right.
-    fn bottom(&mut self, ctx: &Ctx, wanted: &Structure, top: f32) -> Result<f32> {
-        if wanted.layouts.is_empty() && !wanted.battery && !wanted.modes {
-            return Ok(top);
-        }
-        let t = &ctx.tokens;
-        let (padding, gap) = (ctx.px(t.island.padding), ctx.px(t.island.gap));
-        let height = ctx.px(BOTTOM);
-        let mut left = padding;
-        let chip = ctx.px(CHIP);
-        for (handle, code) in &wanted.layouts {
-            let area = Area {
-                left,
-                top,
-                width: chip,
-                height,
-            };
-            let back = Panel::new(
-                ctx.compositor,
-                chip,
-                height,
-                ctx.px(t.radius.control),
-                t.color.tile.color,
-                t.color.tile.opacity,
-            )?;
-            place(&back.visual, left, top)?;
-            let text = ctx.label(code, TypeToken::Compact, ctx.primary(), None)?;
-            place(
-                text.visual(),
-                left + (chip - text.size().0) / 2.0,
-                top + (height - text.size().1) / 2.0,
-            )?;
-            self.body.Children()?.InsertAtTop(&back.visual)?;
-            self.body.Children()?.InsertAtTop(text.visual())?;
-            self.layouts.push((*handle, area, back, text, false));
-            left += chip + ctx.px(t.space[0]);
-        }
-        if !wanted.layouts.is_empty() {
-            left += gap;
-        }
-        if wanted.battery {
-            let text = TextVisual::new(ctx.compositor)?;
-            self.body.Children()?.InsertAtTop(text.visual())?;
-            self.battery = Some((
-                Area {
-                    left,
-                    top,
-                    width: 0.0,
-                    height,
-                },
-                text,
-            ));
-        }
-        if wanted.modes {
-            let width = ctx.px(SEGMENT);
-            let between = ctx.px(t.space[0]);
-            let end = ctx.px(t.size.expanded.width) - padding;
-            let first = end - 3.0 * width - 2.0 * between;
-            let modes = [Overlay::Efficiency, Overlay::Balanced, Overlay::Performance];
-            for (index, mode) in modes.into_iter().enumerate() {
-                let area = Area {
-                    left: first + index as f32 * (width + between),
-                    top,
-                    width,
-                    height,
-                };
-                self.modes.push((mode, Square::new(ctx, &self.body, area)?));
-            }
-        }
-        Ok(top + height + gap)
-    }
-
     /// Brings every value up to date.
     fn fill(&mut self, ctx: &Ctx) -> Result<()> {
-        for (toggle, square) in &mut self.toggles {
+        for card in &mut self.cards {
+            card.show(ctx)?;
+        }
+        for (toggle, square) in &mut self.switches {
             let on = state(ctx, *toggle).unwrap_or(false);
-            square.show(ctx, glyph_of(*toggle, on), on, TypeToken::IconToggle)?;
+            let glyph = match toggle {
+                Toggle::MicMute => hud::microphone(Level {
+                    percent: 100,
+                    muted: on,
+                }),
+                _ => DND,
+            };
+            square.show(ctx, glyph, on)?;
+        }
+        if let Some(tray) = &mut self.tray {
+            tray.show(ctx, TRAY, false)?;
         }
         for row in &mut self.rows {
             let Some(level) = level(ctx, row.kind) else {
@@ -682,7 +884,7 @@ impl Controls {
                 Power::Restart => RESTART,
                 Power::Shutdown => SHUTDOWN,
             };
-            square.show(ctx, glyph, false, TypeToken::IconToggle)?;
+            square.show(ctx, glyph, false)?;
         }
         for (mode, square) in &mut self.modes {
             let glyph = match mode {
@@ -690,41 +892,65 @@ impl Controls {
                 Overlay::Balanced => BALANCED,
                 Overlay::Performance => PERFORMANCE,
             };
-            let on = ctx.store.overlay == Some(*mode);
-            square.show(ctx, glyph, on, TypeToken::IconMediaControls)?;
+            square.show(ctx, glyph, ctx.store.overlay == Some(*mode))?;
         }
         let current = ctx.store.language.as_ref().map(|language| language.current);
-        for (handle, _, back, _, lit) in &mut self.layouts {
+        for (handle, square, text) in &mut self.layouts {
             let on = current == Some(*handle);
-            if on != *lit {
-                *lit = on;
-                let color = &ctx.tokens.color;
-                if on {
-                    back.set_color(ctx.accent, color.accent_tile_opacity)?;
-                } else {
-                    back.set_color(color.tile.color, color.tile.opacity)?;
-                }
+            let color = &ctx.tokens.color;
+            if on {
+                square
+                    .back
+                    .set_color(ctx.accent, color.accent_tile_opacity)?;
+            } else {
+                square.back.set_color(color.tile.color, 0.0)?;
+            }
+            let ink = if on { ctx.primary() } else { ctx.secondary() };
+            let code = ctx
+                .store
+                .language
+                .as_ref()
+                .and_then(|l| l.layouts.iter().find(|layout| layout.handle == *handle))
+                .map(|layout| layout.code.clone());
+            if let Some(code) = code
+                && ctx.set_label(text, &code, TypeToken::Compact, ink)?
+            {
+                middle(text, square.area)?;
             }
         }
-        if let (Some((area, text)), Some(battery)) = (&mut self.battery, &ctx.store.battery) {
+        if let (Some((area, icon, text)), Some(battery)) = (&mut self.battery, &ctx.store.battery) {
+            let glyph = power::glyph(battery.percent, battery.on_ac);
+            ctx.set_label(
+                icon,
+                &glyph.to_string(),
+                TypeToken::IconMediaControls,
+                ctx.primary(),
+            )?;
             ctx.set_label(
                 text,
                 &battery_line(battery),
-                TypeToken::Caption,
-                ctx.secondary(),
+                TypeToken::Compact,
+                ctx.primary(),
             )?;
+            // Against the right edge.
+            let end = area.left + area.width;
+            let x = end - text.size().0;
             place(
                 text.visual(),
-                area.left,
+                x,
                 area.top + (area.height - text.size().1) / 2.0,
+            )?;
+            place(
+                icon.visual(),
+                x - ctx.px(ctx.tokens.space[1]) - icon.size().0,
+                area.top + (area.height - icon.size().1) / 2.0,
             )?;
         }
         Ok(())
     }
 
     fn open_kind(&mut self, ctx: &Ctx, kind: Kind, area: Area) -> Option<Action> {
-        let from = (area.left, area.top, area.width, area.height);
-        if let Err(err) = self.grow(ctx, kind, from) {
+        if let Err(err) = self.grow(ctx, kind, area.rect()) {
             log::warn!("controls: {err}");
         }
         let opened = self.open.as_ref().and_then(|(manage, ..)| manage.opened());
@@ -759,26 +985,23 @@ impl Controls {
 
     /// A red wash over the button, which fades by itself when the wait is over.
     fn arm(&self, ctx: &Ctx, area: Area) -> Result<Panel> {
-        let panel = Panel::new(
-            ctx.compositor,
-            area.width,
-            area.height,
+        let wash = panel(
+            ctx,
+            &self.body,
+            area,
             ctx.px(ctx.tokens.radius.control),
-            ctx.tokens.color.state.crit,
-            ARMED_OPACITY,
+            (ctx.tokens.color.state.crit, ARMED_OPACITY),
         )?;
-        place(&panel.visual, area.left, area.top)?;
-        self.body.Children()?.InsertAtTop(&panel.visual)?;
         let fade = ctx.tokens.motion.duration.base;
         anim::ease(
-            &panel.visual,
+            &wash.visual,
             "Opacity",
             Some(1.0),
             0.0,
             CONFIRM_MS.saturating_sub(fade),
             fade,
         )?;
-        Ok(panel)
+        Ok(wash)
     }
 }
 
@@ -811,45 +1034,45 @@ impl Page for Controls {
     fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {
         // A grown control has the whole view.
         if let Some((manage, grown, _)) = &mut self.open {
-            if button != Button::Left {
-                return Some(Action::Handled);
-            }
             let outcome = grown
                 .hit(ctx, x, y)
-                .map_or(Outcome::Nothing, |hit| manage.click(ctx, hit));
+                .map_or(Outcome::Nothing, |hit| manage.click(ctx, hit, button));
             return self.follow(ctx, outcome);
         }
-        if let Some((toggle, square)) = self
-            .toggles
-            .iter()
-            .find(|(_, square)| square.area.holds(x, y))
-        {
-            // As in Windows: the round button switches, and the rest of a
-            // radio's card grows into its list. The others have nothing to
-            // open, so their whole card switches.
-            let (toggle, area) = (*toggle, square.area);
-            let on_button = square.on_button(ctx, x, y);
-            let kind = match toggle {
-                Toggle::Wifi => Some(Kind::Wifi),
-                Toggle::Bluetooth => Some(Kind::Bluetooth),
-                Toggle::Dnd | Toggle::MicMute => None,
+        // The round button switches a radio; the rest of its card grows into
+        // its list.
+        if let Some(card) = self.cards.iter().find(|card| card.area.holds(x, y)) {
+            let (toggle, area) = (card.toggle, card.area);
+            let on_button = card.button_area.holds(x, y);
+            let (kind, switch) = if toggle == Toggle::Wifi {
+                (Kind::Wifi, Action::ToggleWifi)
+            } else {
+                (Kind::Bluetooth, Action::ToggleBluetooth)
             };
-            let switch = match toggle {
-                Toggle::Wifi => Action::ToggleWifi,
-                Toggle::Bluetooth => Action::ToggleBluetooth,
-                Toggle::Dnd => Action::ToggleDnd,
-                Toggle::MicMute => Action::ToggleMicMute,
+            return match button {
+                Button::Left if !on_button => self.open_kind(ctx, kind, area),
+                Button::Left | Button::Right => Some(switch),
+                Button::Middle => Some(Action::Open(settings_of(toggle).to_owned())),
             };
-            return match (button, kind) {
-                (Button::Left, Some(kind)) if !on_button => self.open_kind(ctx, kind, area),
-                (Button::Left, _) | (Button::Right, Some(_)) => Some(switch),
-                (Button::Right, None) | (Button::Middle, _) => {
-                    Some(Action::Open(settings_of(toggle).to_owned()))
-                }
-            };
+        }
+        if let Some((toggle, _)) = self.switches.iter().find(|(_, s)| s.area.holds(x, y)) {
+            return Some(match button {
+                Button::Left if *toggle == Toggle::Dnd => Action::ToggleDnd,
+                Button::Left => Action::ToggleMicMute,
+                _ => Action::Open(settings_of(*toggle).to_owned()),
+            });
         }
         if button != Button::Left {
             return None;
+        }
+        if let Some(area) = self.tray.as_ref().map(|tray| tray.area)
+            && area.holds(x, y)
+        {
+            return if ctx.config.widgets.tray.hook {
+                self.open_kind(ctx, Kind::Tray, area)
+            } else {
+                Some(Action::TrayOverflow)
+            };
         }
         let opens = self
             .rows
@@ -867,16 +1090,12 @@ impl Page for Controls {
         {
             return self.power_click(ctx, power, area);
         }
-        if let Some((mode, _)) = self
-            .modes
-            .iter()
-            .find(|(_, square)| square.area.holds(x, y))
-        {
+        if let Some((mode, _)) = self.modes.iter().find(|(_, s)| s.area.holds(x, y)) {
             return Some(Action::PowerMode(*mode));
         }
         self.layouts
             .iter()
-            .find(|(_, area, ..)| area.holds(x, y))
+            .find(|(_, square, _)| square.area.holds(x, y))
             .map(|(handle, ..)| Action::Layout(*handle))
     }
 
@@ -912,8 +1131,8 @@ impl Page for Controls {
         let row = self.rows.iter_mut().find(|row| {
             row.area.holds(x, y)
                 // The icon and the list button are not the track.
-                && x >= row.track.0 - ctx.px(THUMB)
-                && x < row.track.0 + row.track.1 + ctx.px(THUMB)
+                && x >= row.track.0 - ctx.px(THUMB) / 2.0
+                && x < row.track.0 + row.track.1 + ctx.px(THUMB) / 2.0
         })?;
         let value = value_at(x, row.track.0, row.track.1);
         self.held = Some((row.kind, value));
@@ -973,24 +1192,28 @@ impl Page for Controls {
             }
         }
         self.held = None;
-        if let Some((.., panel)) = self.armed.take()
+        if let Some((.., wash)) = self.armed.take()
             && let Err(err) = self
                 .body
                 .Children()
-                .and_then(|children| children.Remove(&panel.visual))
+                .and_then(|children| children.Remove(&wash.visual))
         {
             log::warn!("controls: {err}");
         }
     }
 
     fn tiles(&self) -> Vec<Visual> {
+        let cards = self.cards.iter().map(|card| &card.root);
         let squares = self
-            .toggles
+            .switches
             .iter()
             .map(|(_, square)| square)
-            .chain(self.power.iter().map(|(_, square)| square));
-        squares
-            .filter_map(|square| square.root.cast().ok())
+            .chain(self.tray.as_ref())
+            .chain(self.power.iter().map(|(_, square)| square))
+            .map(|square| &square.root);
+        cards
+            .chain(squares)
+            .filter_map(|root| root.cast().ok())
             .collect()
     }
 }

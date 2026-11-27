@@ -39,7 +39,7 @@ Do not disturb and changing the default audio device use undocumented Windows in
 
 ## Notifications
 
-The Inbox view lists Windows' notification center grouped by app, newest first. A click brings the app up; the cross on a row, or a middle click, removes that notification, and the bin removes all. The wheel scrolls a long list and changes view at its ends. The `notifications_badge` compact widget is a bell with a dot, shown while something arrived since the Inbox was last on screen; clicking it opens the Inbox.
+The Inbox view lists Windows' notification center as cards grouped by app, newest first, with the pictures the toasts keep on this PC (web pictures are not fetched). A click brings the app up; the cross on a card, or a middle click, removes that notification, and "Clear all" removes all. The bell switches Do not disturb. The wheel scrolls a long list and changes view at its ends. The `notifications_badge` compact widget is a bell with a dot, shown while something arrived since the Inbox was last on screen; clicking it opens the Inbox.
 
 New notifications also pop up (`activities.notification`), except while Do not disturb is on or an Inbox is open. Windows' own banners are not touched.
 
@@ -57,9 +57,11 @@ A source whose command is missing stays silent. Checks run only while a profile 
 
 The Inbox lists the sources that have updates. "Update all" opens a terminal that stays open and upgrades the listed packages by name (so exclusions hold); for Windows Update it opens its Settings page. `updates_badge` shows while anything is pending, and once a day a popup (`activities.updates.available`) sums them up, 90 s after the first source answers.
 
-## Tray view
+## Tray
 
-With `widgets.tray.hook` on (the default) and a profile that lists the Tray view, `nutch_trayhook.dll` (next to `nutch.exe`) is loaded into Explorer and copies the notification icons to Nutch (D27, `research/tray.md`). Left, double, right and middle clicks go to the application. Icons hidden by their application are left out, and a few applications only appear after they restart. Windows removes the hook when Nutch exits.
+The tray is a card of the Controls view that grows into a grid; a `tray` view in the same profile is left out. A profile without Controls can still list it as a view of its own.
+
+With `widgets.tray.hook` on (the default) and a profile that lists the Controls or Tray view, `nutch_trayhook.dll` (next to `nutch.exe`) is loaded into Explorer and copies the notification icons to Nutch (D27, `research/tray.md`). Left, double, right and middle clicks go to the application. Icons hidden by their application are left out, and a few applications only appear after they restart. Windows removes the hook when Nutch exits.
 
 With it off, the view is one button that opens Windows' own overflow (Win+B, then Enter).
 
@@ -124,13 +126,13 @@ profiles:
       left: [workspaces, media]
       center: [clock]
       right: [claude, wifi, bluetooth, language, battery, notifications_badge, updates_badge]
-    views: [home, system, controls, tray, inbox]
+    views: [home, system, controls, inbox]
   lite:
     compact:
       left: [workspaces, media]
       center: [clock]
       right: [claude, wifi, bluetooth, language, battery]
-    views: [home, controls, tray]
+    views: [home, controls]
 
 activities:            # per activity kind: enabled, duration, priority
   media.track_changed: { enabled: true, duration: 2.5s, priority: 2 }

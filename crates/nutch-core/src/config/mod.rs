@@ -255,13 +255,16 @@ pub enum View {
 }
 
 /// The views an island offers right now. While no player has anything loaded,
-/// Home shows the month, so the Calendar view beside it is left out.
+/// Home shows the month, so the Calendar view beside it is left out. The
+/// Controls view holds the tray, so a Tray view beside it is left out too.
 pub fn shown_views(views: &[View], media: bool) -> Vec<View> {
     let home = views.contains(&View::Home);
+    let controls = views.contains(&View::Controls);
     views
         .iter()
         .copied()
         .filter(|&view| view != View::Calendar || media || !home)
+        .filter(|&view| view != View::Tray || !controls)
         .collect()
 }
 
@@ -292,13 +295,7 @@ pub fn default_profiles() -> BTreeMap<String, Profile> {
                 "updates_badge",
             ]),
         },
-        views: vec![
-            View::Home,
-            View::System,
-            View::Controls,
-            View::Tray,
-            View::Inbox,
-        ],
+        views: vec![View::Home, View::System, View::Controls, View::Inbox],
     };
     let lite = Profile {
         compact: CompactSlots {
@@ -306,7 +303,7 @@ pub fn default_profiles() -> BTreeMap<String, Profile> {
             center: names(&["clock"]),
             right: names(&["claude", "wifi", "bluetooth", "language", "battery"]),
         },
-        views: vec![View::Home, View::Controls, View::Tray],
+        views: vec![View::Home, View::Controls],
     };
     BTreeMap::from([("full".to_owned(), full), ("lite".to_owned(), lite)])
 }

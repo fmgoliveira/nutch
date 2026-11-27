@@ -145,16 +145,16 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         start(host, Box::new(provider), tx, config);
         commands.notifications = Some(handle);
     }
-    if has_view(config, View::Tray) && config.widgets.tray.hook {
-        let side = (tray_view::ICON * scale).round() as u32;
-        let provider = tray::TrayProvider::new(side);
-        start(host, Box::new(provider), tx, config);
-    }
     if has_view(config, View::Inbox) || used(config, "updates_badge") {
         let provider = updates::UpdatesProvider::new();
         start(host, Box::new(provider), tx, config);
     }
     // Popups for notifications stay away while Do not disturb is on.
+    if (has_view(config, View::Tray) || controls) && config.widgets.tray.hook {
+        let side = (tray_view::ICON * scale).round() as u32;
+        let provider = tray::TrayProvider::new(side);
+        start(host, Box::new(provider), tx, config);
+    }
     if toggle("dnd") || inbox {
         let (provider, handle) = dnd::DndProvider::new();
         start(host, Box::new(provider), tx, config);
