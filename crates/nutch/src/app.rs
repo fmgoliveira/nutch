@@ -1182,6 +1182,9 @@ impl App {
                 }
                 window::WM_APP_SETTINGS_CHANGED => {
                     self.update_surface();
+                    if let Some(tray) = &self.tray {
+                        tray.update_theme();
+                    }
                     // The time or the time zone may have changed.
                     self.refresh();
                     return true;

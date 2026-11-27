@@ -43,6 +43,27 @@ pub fn transparency() -> bool {
     status.is_err() || value != 0
 }
 
+/// Whether the taskbar is light ("Choose your default Windows mode" for the
+/// taskbar and system tray). Dark if unreadable.
+pub fn taskbar_is_light() -> bool {
+    let mut value = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: the buffer and its size describe one DWORD, and the type is
+    // restricted to DWORD.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("SystemUsesLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut value).cast()),
+            Some(&mut size),
+        )
+    };
+    status.is_ok() && value != 0
+}
+
 /// The Windows accent color, or `None` if it cannot be read.
 pub fn accent() -> Option<Rgb> {
     let color = UISettings::new()

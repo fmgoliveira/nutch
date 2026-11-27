@@ -1,2 +1,4 @@
 1 ICON "assets/nutch.ico"
+2 ICON "assets/nutch-light.ico"
+3 ICON "assets/nutch-dark.ico"
 1 24 "nutch.exe.manifest"
