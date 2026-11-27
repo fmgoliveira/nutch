@@ -487,7 +487,9 @@ pub struct Controls {
     tray: Option<Square>,
     rows: Vec<Row>,
     power: Vec<(Power, Square)>,
-    layouts: Vec<(isize, Square, TextVisual)>,
+    /// Each chip, its code, and its left edge as built against the page's
+    /// edge, before it moved over for the battery.
+    layouts: Vec<(isize, Square, TextVisual, f32)>,
     modes: Vec<(Overlay, Square)>,
     /// The right end of the footer, and what stands there.
     battery: Option<(Area, TextVisual, TextVisual)>,
@@ -722,8 +724,8 @@ impl Controls {
         Ok(())
     }
 
-    /// Power buttons at the left; the layouts and then the battery at the
-    /// right.
+    /// Power buttons at the left; the layouts and then the battery together
+    /// at the right.
     fn footer(&mut self, ctx: &Ctx, wanted: &Structure, top: f32) -> Result<f32> {
         if wanted.power.is_empty() && wanted.layouts.is_empty() && !wanted.battery {
             return Ok(top);
@@ -741,30 +743,18 @@ impl Controls {
             self.power
                 .push((power, Square::new(ctx, &self.body, area, false)?));
         }
-        let mut end = ctx.px(t.size.expanded.width) - padding;
+        let end = ctx.px(t.size.expanded.width) - padding;
         if wanted.battery {
             let icon = TextVisual::new(ctx.compositor)?;
             let text = TextVisual::new(ctx.compositor)?;
             self.body.Children()?.InsertAtTop(icon.visual())?;
             self.body.Children()?.InsertAtTop(text.visual())?;
-            // Room for the longest line, so the layouts stay put as it changes.
-            let room =
-                ctx.label(
-                    "100% \u{b7} +88 W \u{b7} 88 h 88 min",
-                    TypeToken::Compact,
-                    ctx.primary(),
-                    None,
-                )?
-                .size()
-                .0 + ctx.px(t.icon.size_media_controls)
-                    + ctx.px(t.space[1]);
             let area = Area {
-                left: end - room,
+                left: end,
                 top,
-                width: room,
+                width: 0.0,
                 height,
             };
-            end = area.left - gap;
             self.battery = Some((area, icon, text));
         }
         let chip = ctx.px(CHIP);
@@ -780,7 +770,7 @@ impl Controls {
             let text = ctx.label(code, TypeToken::Compact, ctx.primary(), None)?;
             middle(&text, area)?;
             square.root.Children()?.InsertAtTop(text.visual())?;
-            self.layouts.push((*handle, square, text));
+            self.layouts.push((*handle, square, text, area.left));
         }
         Ok(top + height + gap)
     }
@@ -895,7 +885,7 @@ impl Controls {
             square.show(ctx, glyph, ctx.store.overlay == Some(*mode))?;
         }
         let current = ctx.store.language.as_ref().map(|language| language.current);
-        for (handle, square, text) in &mut self.layouts {
+        for (handle, square, text, built) in &mut self.layouts {
             let on = current == Some(*handle);
             let color = &ctx.tokens.color;
             if on {
@@ -915,7 +905,14 @@ impl Controls {
             if let Some(code) = code
                 && ctx.set_label(text, &code, TypeToken::Compact, ink)?
             {
-                middle(text, square.area)?;
+                // Inside the chip's own container, which moves as a whole.
+                middle(
+                    text,
+                    Area {
+                        left: *built,
+                        ..square.area
+                    },
+                )?;
             }
         }
         if let (Some((area, icon, text)), Some(battery)) = (&mut self.battery, &ctx.store.battery) {
@@ -932,19 +929,22 @@ impl Controls {
                 TypeToken::Compact,
                 ctx.primary(),
             )?;
-            // Against the right edge.
-            let end = area.left + area.width;
+            // Against the right edge, the layouts right beside it.
+            let end = area.left;
             let x = end - text.size().0;
-            place(
-                text.visual(),
-                x,
-                area.top + (area.height - text.size().1) / 2.0,
-            )?;
+            let y = area.top + (area.height - text.size().1) / 2.0;
+            place(text.visual(), x, y)?;
+            let left = x - ctx.px(ctx.tokens.space[1]) - icon.size().0;
             place(
                 icon.visual(),
-                x - ctx.px(ctx.tokens.space[1]) - icon.size().0,
+                left,
                 area.top + (area.height - icon.size().1) / 2.0,
             )?;
+            let shift = end - left + ctx.px(ctx.tokens.island.gap);
+            for (_, square, _, built) in &mut self.layouts {
+                square.area.left = *built - shift;
+                place(&square.root, -shift, 0.0)?;
+            }
         }
         Ok(())
     }
@@ -1095,7 +1095,7 @@ impl Page for Controls {
         }
         self.layouts
             .iter()
-            .find(|(_, square, _)| square.area.holds(x, y))
+            .find(|(_, square, ..)| square.area.holds(x, y))
             .map(|(handle, ..)| Action::Layout(*handle))
     }
 
