@@ -630,6 +630,20 @@ pub struct Language {
     pub always_show: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Tray {
+    /// Show other applications' icons in the Tray view, through a hook in
+    /// Explorer. Off, the view opens Windows' own overflow.
+    pub hook: bool,
+}
+
+impl Default for Tray {
+    fn default() -> Self {
+        Tray { hook: true }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Widgets {
@@ -647,6 +661,7 @@ pub struct Widgets {
     pub updates: Updates,
     pub bluetooth: Bluetooth,
     pub controls: Controls,
+    pub tray: Tray,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

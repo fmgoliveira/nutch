@@ -1,0 +1,273 @@
+//! The notification area as applications describe it: reading their
+//! `Shell_NotifyIcon` messages and keeping the icons they add up.
+//!
+//! The layout of the message is not documented. It is a signature, the
+//! operation and a `NOTIFYICONDATAW` whose handles are 32 bits wide; shorter,
+//! older forms leave out the fields at the end.
+
+use std::sync::Arc;
+
+use crate::store::Pixels;
+
+const ADD: u32 = 0;
+const MODIFY: u32 = 1;
+const DELETE: u32 = 2;
+const SET_VERSION: u32 = 4;
+
+const HAS_MESSAGE: u32 = 0x01;
+const HAS_ICON: u32 = 0x02;
+const HAS_TIP: u32 = 0x04;
+const HAS_STATE: u32 = 0x08;
+const HAS_GUID: u32 = 0x20;
+const HIDDEN: u32 = 0x01;
+
+/// What names an icon: its GUID if it gives one, else its window and number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    Guid([u8; 16]),
+    Window(u32, u32),
+}
+
+/// One message, with only the fields it carries.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Update {
+    pub operation: u32,
+    pub window: u32,
+    pub id: u32,
+    pub guid: Option<[u8; 16]>,
+    pub callback: Option<u32>,
+    /// A handle, valid while the message is being handled.
+    pub icon: Option<u32>,
+    pub tip: Option<String>,
+    pub hidden: Option<bool>,
+    pub version: u32,
+}
+
+fn word(data: &[u8], at: usize) -> Option<u32> {
+    data.get(at..at + 4)
+        .map(|bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+}
+
+fn text(data: &[u8], at: usize, characters: usize) -> String {
+    let bytes = data.get(at..).unwrap_or_default();
+    let units: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .take(characters)
+        .map(|&pair| u16::from_le_bytes(pair))
+        .take_while(|&unit| unit != 0)
+        .collect();
+    String::from_utf16_lossy(&units)
+}
+
+/// Reads the data of one message; `None` if it is too short to name an icon.
+pub fn parse(data: &[u8]) -> Option<Update> {
+    let operation = word(data, 4)?;
+    let window = word(data, 12)?;
+    let id = word(data, 16)?;
+    let flags = word(data, 20)?;
+    let has = |flag| flags & flag != 0;
+    let guid = has(HAS_GUID)
+        .then(|| data.get(944..960))
+        .flatten()
+        .and_then(|bytes| <[u8; 16]>::try_from(bytes).ok())
+        .filter(|guid| guid != &[0; 16]);
+    let hidden = has(HAS_STATE)
+        .then(|| Some((word(data, 288)?, word(data, 292)?)))
+        .flatten()
+        .filter(|(_, mask)| mask & HIDDEN != 0)
+        .map(|(state, _)| state & HIDDEN != 0);
+    Some(Update {
+        operation,
+        window,
+        id,
+        guid,
+        callback: has(HAS_MESSAGE).then(|| word(data, 24)).flatten(),
+        icon: has(HAS_ICON).then(|| word(data, 28)).flatten(),
+        tip: has(HAS_TIP).then(|| text(data, 32, 128)),
+        hidden,
+        version: word(data, 808).unwrap_or(0),
+    })
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Icon {
+    pub key: Key,
+    pub window: u32,
+    pub id: u32,
+    /// The message the application hears clicks through.
+    pub callback: u32,
+    /// The behavior it asked for; 4 is the current one.
+    pub version: u32,
+    pub tip: String,
+    pub hidden: bool,
+    pub image: Option<Arc<Pixels>>,
+}
+
+/// The icons, in the order they arrived.
+#[derive(Default)]
+pub struct Area {
+    pub icons: Vec<Icon>,
+}
+
+impl Area {
+    fn find(&self, update: &Update) -> Option<usize> {
+        self.icons.iter().position(|icon| match update.guid {
+            Some(guid) => icon.key == Key::Guid(guid),
+            None => icon.window == update.window && icon.id == update.id,
+        })
+    }
+
+    /// Applies a message. `image` is the picture of the icon it carries.
+    /// Returns whether anything changed.
+    pub fn apply(&mut self, update: &Update, image: Option<Arc<Pixels>>) -> bool {
+        let found = self.find(update);
+        match update.operation {
+            DELETE => match found {
+                Some(index) => {
+                    self.icons.remove(index);
+                    true
+                }
+                None => false,
+            },
+            SET_VERSION => match found {
+                Some(index) if self.icons[index].version != update.version => {
+                    self.icons[index].version = update.version;
+                    true
+                }
+                _ => false,
+            },
+            ADD | MODIFY => {
+                let index = found.unwrap_or_else(|| {
+                    self.icons.push(Icon {
+                        key: update
+                            .guid
+                            .map_or(Key::Window(update.window, update.id), Key::Guid),
+                        window: update.window,
+                        id: update.id,
+                        callback: 0,
+                        version: 0,
+                        tip: String::new(),
+                        hidden: false,
+                        image: None,
+                    });
+                    self.icons.len() - 1
+                });
+                let icon = &mut self.icons[index];
+                let before = icon.clone();
+                // An application that restarted keeps its GUID under a new
+                // window.
+                icon.window = update.window;
+                icon.id = update.id;
+                if let Some(callback) = update.callback {
+                    icon.callback = callback;
+                }
+                if let Some(tip) = &update.tip {
+                    icon.tip.clone_from(tip);
+                }
+                if let Some(hidden) = update.hidden {
+                    icon.hidden = hidden;
+                }
+                if image.is_some() {
+                    icon.image = image;
+                }
+                found.is_none() || *icon != before
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The window messages a click stands for, as `(message, number)` pairs the
+/// application expects: `wparam` and `lparam` of its callback message.
+pub fn click(icon: &Icon, messages: &[u32], pointer: (i32, i32)) -> Vec<(usize, isize)> {
+    messages
+        .iter()
+        .map(|&message| {
+            if icon.version >= 4 {
+                let at = (pointer.0 as u16 as usize) | ((pointer.1 as u16 as usize) << 16);
+                let what = (message & 0xFFFF) | (icon.id << 16);
+                (at, what as i32 as isize)
+            } else {
+                (icon.id as usize, message as isize)
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(operation: u32, flags: u32, tip: &str, state: u32) -> Vec<u8> {
+        let mut data = vec![0u8; 964];
+        let mut put = |at: usize, value: u32| {
+            data[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        };
+        put(4, operation);
+        put(12, 100);
+        put(16, 7);
+        put(20, flags);
+        put(24, 0x8001);
+        put(28, 55);
+        put(288, state);
+        put(292, HIDDEN);
+        for (index, unit) in tip.encode_utf16().enumerate() {
+            data[32 + 2 * index..34 + 2 * index].copy_from_slice(&unit.to_le_bytes());
+        }
+        data
+    }
+
+    #[test]
+    fn reads_only_the_fields_flagged() {
+        let update = parse(&message(ADD, HAS_ICON | HAS_TIP, "Steam", 0)).unwrap();
+        assert_eq!((update.window, update.id), (100, 7));
+        assert_eq!(update.icon, Some(55));
+        assert_eq!(update.tip.as_deref(), Some("Steam"));
+        assert_eq!(update.callback, None);
+        assert_eq!(update.hidden, None);
+        assert_eq!(update.guid, None);
+        assert_eq!(parse(&[0; 16]), None);
+        // An old, short form.
+        let short = &message(ADD, HAS_ICON | HAS_STATE, "", 1)[..40];
+        assert_eq!(parse(short).unwrap().hidden, None);
+    }
+
+    #[test]
+    fn adds_changes_and_removes() {
+        let mut area = Area::default();
+        let add = parse(&message(ADD, HAS_MESSAGE | HAS_TIP, "a", 0)).unwrap();
+        assert!(area.apply(&add, None));
+        assert!(!area.apply(&add, None));
+        assert_eq!(area.icons[0].callback, 0x8001);
+        let hide = parse(&message(MODIFY, HAS_STATE, "", 1)).unwrap();
+        assert!(area.apply(&hide, None));
+        assert!(area.icons[0].hidden);
+        assert_eq!(area.icons[0].tip, "a");
+        let delete = parse(&message(DELETE, 0, "", 0)).unwrap();
+        assert!(area.apply(&delete, None));
+        assert!(area.icons.is_empty());
+        assert!(!area.apply(&delete, None));
+    }
+
+    #[test]
+    fn packs_clicks_by_version() {
+        let mut icon = Icon {
+            key: Key::Window(1, 7),
+            window: 1,
+            id: 7,
+            callback: 0x8001,
+            version: 0,
+            tip: String::new(),
+            hidden: false,
+            image: None,
+        };
+        assert_eq!(click(&icon, &[0x202], (10, 20)), [(7, 0x202)]);
+        icon.version = 4;
+        assert_eq!(
+            click(&icon, &[0x202], (10, 20)),
+            [(0x0014_000A, 0x0007_0202)]
+        );
+    }
+}

@@ -22,6 +22,6 @@ It installs to `%LOCALAPPDATA%\Programs\nutch`, asks for administrator rights on
 
 A release is built by pushing a `v*` tag (`.github/workflows/release.yml`), or locally with `tools/release.ps1` after `cargo build --release`. A local build gets its package identity from `tools/dev-cert.ps1`.
 
-Status: Phases 0 to 2 are implemented, and Phase 3 apart from the Tray view (#39).
+Status: Phases 0 to 3 are implemented.
 
 Regenerate task files after editing `tools/tasks.py`: `python tools/tasks.py`.

@@ -111,6 +111,8 @@ pub struct Store {
     pub wifi: crate::wifi::Scan,
     /// The devices as last managed.
     pub bluetooth_manage: crate::bluetooth::Manage,
+    /// The notification icons of other applications.
+    pub tray: std::sync::Arc<Vec<crate::tray::Icon>>,
     /// `None` until first read.
     pub bluetooth: Option<Bluetooth>,
     /// `None` until first read.

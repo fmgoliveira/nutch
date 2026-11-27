@@ -18,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 
 $source = $PSScriptRoot
 $target = Join-Path $env:LOCALAPPDATA 'Programs\nutch'
-$files = 'nutch.exe', 'nutch-settings.exe', 'nutch.msix', 'nutch.cer', 'uninstall.ps1'
+$files = 'nutch.exe', 'nutch-settings.exe', 'nutch_trayhook.dll', 'nutch.msix', 'nutch.cer', 'uninstall.ps1'
 foreach ($file in $files + 'assets') {
     if (-not (Test-Path (Join-Path $source $file))) {
         throw "$file is missing: run this from the unpacked release zip"
@@ -31,6 +31,13 @@ Get-Process nutch, nutch-settings -ErrorAction SilentlyContinue |
     ForEach-Object { Stop-Process -Id $_.Id -Force; $_.WaitForExit(5000) | Out-Null }
 
 New-Item -ItemType Directory -Force $target | Out-Null
+# Explorer may still hold the old tray hook; it can be renamed but not replaced.
+$hook = Join-Path $target 'nutch_trayhook.dll'
+Get-ChildItem $target -Filter 'nutch_trayhook.old*' | Remove-Item -Force -ErrorAction SilentlyContinue
+if (Test-Path $hook) {
+    Remove-Item $hook -Force -ErrorAction SilentlyContinue
+    if (Test-Path $hook) { Rename-Item $hook "nutch_trayhook.old-$(Get-Date -Format yyyyMMddHHmmss)" }
+}
 foreach ($file in $files) { Copy-Item (Join-Path $source $file) $target -Force }
 Copy-Item (Join-Path $source 'assets') $target -Recurse -Force
 

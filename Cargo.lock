@@ -1635,6 +1635,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nutch-trayhook"
+version = "0.1.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "nvml-wrapper"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

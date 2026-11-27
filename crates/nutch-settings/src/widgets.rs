@@ -502,6 +502,15 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             },
         );
     });
+    section(ui, "Tray view", |ui| {
+        toggle(
+            ui,
+            '\u{E8A9}',
+            "Show the icons here",
+            "Loads a small library into Explorer; off opens Windows' own overflow",
+            &mut w.tray.hook,
+        );
+    });
     section(ui, "Controls view", |ui| {
         note(
             ui,

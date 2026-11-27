@@ -26,6 +26,7 @@ pub mod scripts;
 mod shell_icon;
 pub mod stats;
 pub mod traffic;
+pub mod tray;
 pub mod updates;
 pub mod weather;
 mod wlan;

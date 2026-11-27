@@ -38,6 +38,8 @@ pub enum Msg {
     WifiScan(crate::wifi::Scan),
     /// The paired and nearby devices, while they are being managed.
     BluetoothManage(crate::bluetooth::Manage),
+    /// The notification icons of other applications.
+    Tray(std::sync::Arc<Vec<crate::tray::Icon>>),
     /// The panel brightness, and whether it is a change.
     Brightness(u8, bool),
     /// The battery, or `None` without one.

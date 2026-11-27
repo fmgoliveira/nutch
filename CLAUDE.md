@@ -23,7 +23,7 @@ Nutch is a native Windows "notch" (Dynamic Island style) that replaces the YASB 
 ## Commands
 
 ```
-cargo build --release -p nutch
+cargo build --release          # the whole workspace: nutch.exe needs nutch_trayhook.dll beside it
 cargo run -p nutch -- --config docs/examples/config.yaml
 cargo run -p nutch-settings
 cargo test --workspace
