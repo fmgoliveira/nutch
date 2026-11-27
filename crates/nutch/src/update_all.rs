@@ -15,7 +15,9 @@ pub fn run(source: Source, packages: &[Package]) {
         system::open("ms-settings:windowsupdate");
         return;
     }
-    let Some(lines) = script(source, packages) else {
+    let refused = nutch_providers::updates::refused_file();
+    let refused = refused.as_deref().and_then(std::path::Path::to_str);
+    let Some(lines) = script(source, packages, refused) else {
         return;
     };
     // Encoded, so that no terminal reads anything into the characters.

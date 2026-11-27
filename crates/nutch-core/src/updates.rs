@@ -25,6 +25,38 @@ pub struct Package {
     /// What the source's own command takes; empty for Windows updates.
     pub id: String,
     pub name: String,
+    /// The version on offer, where the source says it.
+    #[serde(default)]
+    pub version: String,
+}
+
+/// winget's exit codes that say it cannot upgrade this package here: not
+/// applicable, another install technology, no applicable installer, system not
+/// supported, upgrade not supported.
+const REFUSALS: [i32; 5] = [
+    0x8A15_002Bu32 as i32,
+    0x8A15_008Eu32 as i32,
+    0x8A15_0010u32 as i32,
+    0x8A15_0113u32 as i32,
+    0x8A15_0114u32 as i32,
+];
+
+/// The line that notes an offer winget refused.
+fn offer(package: &Package) -> String {
+    format!("{}|{}", package.id, package.version)
+}
+
+/// Without the offers noted in `refused`, one per line. A newer version of the
+/// same package is a new offer.
+pub fn without_refused(packages: Vec<Package>, refused: &str) -> Vec<Package> {
+    let refused: Vec<&str> = refused
+        .lines()
+        .map(|line| line.trim_start_matches('\u{feff}').trim())
+        .collect();
+    packages
+        .into_iter()
+        .filter(|package| !refused.contains(&offer(package).as_str()))
+        .collect()
 }
 
 /// Without the color codes and the lines a spinner overwrote.
@@ -104,8 +136,9 @@ pub fn parse_winget(output: &str) -> Vec<Package> {
                 break;
             }
             let name = column(&chars, starts[0], Some(starts[1]));
+            let version = column(&chars, starts[3], starts.get(4).copied());
             if !found.iter().any(|package| package.id == id) {
-                found.push(Package { id, name });
+                found.push(Package { id, name, version });
             }
         }
     }
@@ -139,6 +172,7 @@ pub fn parse_scoop(output: &str) -> Vec<Package> {
             wanted.then(|| Package {
                 id: name.clone(),
                 name,
+                version: latest,
             })
         })
         .collect()
@@ -175,13 +209,33 @@ pub fn done_event(source: Source) -> String {
 }
 
 /// The PowerShell lines "Update all" runs; `None` where there is no command.
-pub fn script(source: Source, packages: &[Package]) -> Option<String> {
-    let ids = packages.iter().map(|p| p.id.as_str()).filter(|id| safe(id));
+/// With `refused`, a file, each winget upgrade that is refused is noted there.
+pub fn script(source: Source, packages: &[Package], refused: Option<&str>) -> Option<String> {
+    let safe = packages.iter().filter(|package| safe(&package.id));
+    let codes = REFUSALS.map(|code| code.to_string()).join(",");
     let lines: Vec<String> = match source {
-        Source::Winget => ids
-            .map(|id| format!("winget upgrade --id '{id}' --exact --include-unknown"))
+        Source::Winget => safe
+            .flat_map(|package| {
+                let id = &package.id;
+                let upgrade = format!("winget upgrade --id '{id}' --exact --include-unknown");
+                // The version goes into a quoted string.
+                let note = refused
+                    .filter(|_| !package.version.is_empty())
+                    .filter(|_| !package.version.contains(['\'', '\u{2018}', '\u{2019}']))
+                    .map(|file| {
+                        let file = file.replace('\'', "''");
+                        format!(
+                            "if ($LASTEXITCODE -in {codes}) {{ Add-Content -LiteralPath '{file}' \
+                             -Value '{}' }}",
+                            offer(package)
+                        )
+                    });
+                std::iter::once(upgrade).chain(note)
+            })
             .collect(),
-        Source::Scoop => ids.map(|id| format!("scoop update '{id}'")).collect(),
+        Source::Scoop => safe
+            .map(|package| format!("scoop update '{}'", package.id))
+            .collect(),
         Source::Windows => Vec::new(),
     };
     (!lines.is_empty()).then(|| {
@@ -235,6 +289,7 @@ Discord Discord.Discord 1.0  1.1       winget
             ["GitHub.cli", "Ubisoft.Connect", "DigitalExtremes.Warframe"]
         );
         assert_eq!(found[0].name, "GitHub CLI");
+        assert_eq!(found[0].version, "2.106.0");
         assert!(parse_winget("No installed package found.").is_empty());
     }
 
@@ -258,7 +313,18 @@ vim  9.0                              gawk
         Package {
             id: id.into(),
             name: format!("The {id}"),
+            version: "2.0".into(),
         }
+    }
+
+    #[test]
+    fn a_refused_offer_stays_away_until_a_newer_one() {
+        let list = vec![package("a.b"), package("c.d")];
+        let left = without_refused(list.clone(), "\u{feff}a.b|2.0\r\nc.d|1.0\r\n");
+        assert_eq!(ids(&left), ["c.d"]);
+        let lines = script(Source::Winget, &list[..1], Some(r"C:\o'x\no.txt")).unwrap();
+        assert!(lines.contains("-1978335189,-1978335090"));
+        assert!(lines.contains(r"-LiteralPath 'C:\o''x\no.txt' -Value 'a.b|2.0'"));
     }
 
     #[test]
@@ -278,7 +344,7 @@ vim  9.0                              gawk
     fn writes_only_safe_commands() {
         let list = [package("a.b"), package("x'; calc")];
         // The one command, then the word that it is done.
-        let lines = script(Source::Winget, &list).unwrap();
+        let lines = script(Source::Winget, &list, None).unwrap();
         let (command, done) = lines.split_once('\n').unwrap();
         assert_eq!(
             command,
@@ -286,7 +352,7 @@ vim  9.0                              gawk
         );
         assert!(done.contains(r"OpenExisting('Local\nutch-updated-winget').Set()"));
         assert!(!done.contains('\n'));
-        assert_eq!(script(Source::Windows, &list), None);
+        assert_eq!(script(Source::Windows, &list, None), None);
         assert_eq!(
             summary([(&Source::Winget, 11), (&Source::Scoop, 0)]),
             "winget 11"

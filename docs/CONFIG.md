@@ -55,6 +55,8 @@ Windows must allow access to notifications (Settings > Privacy & security > Noti
 
 A source whose command is missing stays silent. Checks run only while a profile has the Inbox view or `updates_badge`, wait while the session is locked or the screen off, and no process lives between them; the answers are cached, so a restart does not ask again early. A source is also asked again as soon as its "Update all" has run, and when the Inbox opens on updates found more than a minute ago, so that what was installed some other way goes too.
 
+winget offers some upgrades it then refuses (another install technology, or none that applies to this system). When "Update all" meets one, it is noted in `%LOCALAPPDATA%\nutch\cache\updates_refused.txt` and no longer counted until a newer version is offered. To silence a package without trying it, add its id or name to `widgets.updates.winget.exclude` (settings: Widgets, "winget skips").
+
 The Inbox lists the sources that have updates. "Update all" opens a terminal that stays open and upgrades the listed packages by name (so exclusions hold); for Windows Update it opens its Settings page. `updates_badge` shows while anything is pending, and once a day a popup (`activities.updates.available`) sums them up, 90 s after the first source answers.
 
 ## Tray

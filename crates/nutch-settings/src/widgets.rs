@@ -521,7 +521,6 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
         );
     });
     section(ui, "Update checks", |ui| {
-        note(ui, "Used once the update check is built.");
         duration(
             ui,
             '\u{E895}',
