@@ -19,7 +19,7 @@ use windows::UI::Composition::{
 use windows::core::{IInspectable, Result};
 
 use super::pages::{self, Page};
-use super::{Ctx, center_on, container, place};
+use super::{Ctx, center_on, container, jump, place};
 
 struct Slot {
     /// Positioned among the pages; hidden unless current or in motion.
@@ -250,8 +250,8 @@ impl Pager {
             self.position as f32 * self.width,
             0.0,
         )?;
-        anim::stop(&self.strip, "Offset.X")?;
-        place(&self.strip, -(self.position as f32) * self.width, 0.0)?;
+        let x = -(self.position as f32) * self.width;
+        jump(&self.strip, "Offset.X", x, 0.0)?;
         for (index, slot) in self.slots.iter().enumerate() {
             slot.holder.SetIsVisible(index == to)?;
         }

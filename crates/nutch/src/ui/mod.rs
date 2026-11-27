@@ -161,6 +161,15 @@ pub fn place<T: Interface>(visual: &T, x: f32, y: f32) -> Result<()> {
         .SetOffset(anim::center_point(x.round(), y.round()))
 }
 
+/// Stops a spring on `property` and puts `visual` at `x`, `y` at once. The
+/// spring leaves the visual where it took it, and an offset equal to the last
+/// one set by hand is not sent again, so another one is set first.
+pub fn jump<T: Interface>(visual: &T, property: &str, x: f32, y: f32) -> Result<()> {
+    anim::stop(visual, property)?;
+    place(visual, x - 1.0, y - 1.0)?;
+    place(visual, x, y)
+}
+
 /// Keeps `visual` horizontally centered on the island, at `y` below the top of
 /// its visible part.
 pub fn center_on<T: Interface>(visual: &T, body: &CompositionObject, y: f32) -> Result<()> {

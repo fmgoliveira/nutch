@@ -25,7 +25,7 @@ use windows::core::Result;
 
 use super::Page;
 use crate::ui::parts::glyph;
-use crate::ui::{Ctx, container, place};
+use crate::ui::{Ctx, container, jump, place};
 
 /// The title and the buttons over the list.
 const HEADER: f32 = 36.0;
@@ -270,8 +270,7 @@ impl Inbox {
                 ctx.tokens.motion.spring.page,
             )
         } else {
-            anim::stop(&self.list, "Offset.Y")?;
-            place(&self.list, 0.0, -self.scroll)
+            jump(&self.list, "Offset.Y", 0.0, -self.scroll)
         }
     }
 
@@ -736,9 +735,7 @@ impl Page for Inbox {
     fn rest(&mut self) {
         if self.scroll != 0.0 {
             self.scroll = 0.0;
-            if let Err(err) =
-                anim::stop(&self.list, "Offset.Y").and_then(|()| place(&self.list, 0.0, 0.0))
-            {
+            if let Err(err) = jump(&self.list, "Offset.Y", 0.0, 0.0) {
                 log::warn!("inbox: {err}");
             }
         }
