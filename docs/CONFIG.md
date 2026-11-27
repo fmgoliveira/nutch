@@ -61,7 +61,7 @@ The Inbox lists the sources that have updates. "Update all" opens a terminal tha
 
 The tray is a card of the Controls view that grows into a grid; a `tray` view in the same profile is left out. A profile without Controls can still list it as a view of its own.
 
-With `widgets.tray.hook` on (the default) and a profile that lists the Controls or Tray view, `nutch_trayhook.dll` (next to `nutch.exe`) is loaded into Explorer and copies the notification icons to Nutch (D27, `research/tray.md`). Left, double, right and middle clicks go to the application, and the island stays open beside what it puts up until you click elsewhere, press Esc, or come back to the island and leave it. Icons hidden by their application are left out, and a few applications only appear after they restart. Windows removes the hook when Nutch exits.
+With `widgets.tray.hook` on (the default) and a profile that lists the Controls or Tray view, `nutch_trayhook.dll` (next to `nutch.exe`) is loaded into Explorer and copies the notification icons to Nutch (D33, `research/tray.md`). Left, double, right and middle clicks go to the application, and the island stays open beside what it puts up until you click elsewhere, press Esc, or come back to the island and leave it. Icons hidden by their application are left out, and a few applications only appear after they restart. Windows removes the hook when Nutch exits.
 
 With it off, the view is one button that opens Windows' own overflow (Win+B, then Enter).
 
@@ -74,6 +74,34 @@ The `claude` widget is a ring of the 5-hour or 7-day usage (`widgets.claude.ring
 ## Script widgets and hooks
 
 `scripts:` is a list of `{ id, command, mode, interval, render, slot, view }`; only `id` is required (`mode` defaults to `interval`, `interval` to 30s, `render` to `text`). `hooks: { enabled, port }` opens the local endpoint. The protocol is in [`SCRIPTS.md`](SCRIPTS.md).
+
+## File shelf, Claude sessions and calls
+
+These blocks arrive with T44–T49 (D26–D28). `max_saved_mb` caps the copies of virtual files kept in `%LOCALAPPDATA%\nutch\shelf\`.
+
+```yaml
+widgets:
+  shelf: { radius: 60, persist: true, remove_on_drag_out: moved, max_items: 50, max_saved_mb: 1024 }   # radius 0 = only over the island
+  claude:
+    sessions: { enabled: true, max_rows: 4, stale_after: 30m }
+  call:
+    enabled: true
+    apps: [ms-teams.exe, Teams.exe, Discord.exe, WhatsApp.exe, WhatsApp.Root.exe, chrome.exe, msedge.exe, firefox.exe]
+    ignore: []
+    start_after: 3s
+    end_after: 2s
+    mute_hotkey: "Ctrl+Alt+M"
+    hotkey_scope: call      # call | always
+    show_timer: true
+activities:
+  shelf.added:      { enabled: true, duration: 1.5s, priority: 2 }
+  claude.needs_you: { enabled: true, duration: 6s, priority: 4 }   # also comes out of the stash
+  claude.done:      { enabled: true, duration: 2.5s, priority: 2 }
+  call.started:     { enabled: true, duration: 2s, priority: 3 }
+  call.ended:       { enabled: true, duration: 3s, priority: 2 }
+```
+
+The `shelf`, `claude` and `call` views exist only while the shelf holds files, a Claude Code session is known, or a call is on; a profile lists them in `views` to place them.
 
 ## App rules
 
@@ -90,6 +118,7 @@ appearance:
   accent: system         # system | "#RRGGBB"
   media_tint: true       # tint accent from album art while playing
   tint_amount: 0.22      # 0..0.6, how strongly the album color washes the glass
+  media_tint_accent: true  # the accent follows the album color too while playing (D31, T51)
   motion_scale: 1.0      # 0.5..2.0 multiplies spring response and durations
   reduced_motion: auto   # auto | on | off
   tokens: {}             # optional overrides of docs/design/tokens.yaml keys, e.g. { color.glass.tint_opacity: 0.5 }

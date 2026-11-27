@@ -3,7 +3,7 @@ Each task becomes one GitHub issue. Issue numbers equal task numbers (T01 -> #1)
 """
 import os, json
 
-M = {0: "Phase 0 · Spike", 1: "Phase 1 · Daily driver", 2: "Phase 2 · System", 3: "Phase 3 · Control", 4: "Phase 4 · Polish"}
+M = {0: "Phase 0 · Spike", 1: "Phase 1 · Daily driver", 2: "Phase 2 · System", 3: "Phase 3 · Control", 4: "Phase 4 · Polish", 5: "Phase 5 · Extras"}
 
 T = []
 def t(title, phase, area, deps, context, scope, out, refs, notes, accept, ask=()):
@@ -511,6 +511,140 @@ t("Reduced motion and motion scale", 4, "render", [3, 11],
   ["docs/DESIGN.md#motion-map", "docs/design/tokens.yaml motion"],
   [],
   ["Turning off Windows animations switches Nutch to fades live."])
+
+# ---------------- Phase 5 ----------------
+t("File shelf: catch zone and drop target", 5, "core", [10, 17],
+  "Park files on the island for a moment (D26). This task makes the island take file drops; T45 shows and returns them.",
+  ["During a drag seen by `DragWatch` (`EVENT_SYSTEM_CAPTURESTART`, not move/size), grow the `NutchHit` region to the catch zone: the island shape inflated by `widgets.shelf.radius` px. Back to the island shape when the drag ends.",
+   "`OleInitialize` on the UI thread and `RegisterDragDrop` on each `NutchHit` window with our `IDropTarget`.",
+   "`DragEnter` with `CF_HDROP`, or with `CFSTR_FILEDESCRIPTORW` + `CFSTR_FILECONTENTS` (virtual files: an image from a browser, a mail attachment): island state `DropTarget`, shown as the drop prompt (`docs/DESIGN.md#file-shelf`). Without either: set the region back to the island shape at once and return `DROPEFFECT_NONE`, so the app below gets the drop; drag-through ghosting goes on as today.",
+   "Virtual files are written on a worker thread (read `FILECONTENTS` as `IStream` or `HGLOBAL`) to `%LOCALAPPDATA%\\nutch\\shelf\\<id>\\<file name>`; they are the shelf's own copies and are deleted when they leave the shelf. Over `max_saved_mb` (default 1024) in total, the drop is refused with a popup. The prompt shows while the copy runs; a failed copy shows a popup and adds nothing.",
+   "Drop: add the paths (references for real files) to the shelf store, de-duplicated, capped at `max_items`; `shelf.added` popup; back to the previous state.",
+   "Shelf store in `nutch-core` (pure, unit-tested): add, remove, clear, prune missing. With `persist: true` it is saved to `%LOCALAPPDATA%\\nutch\\shelf.json` (atomic write) and loaded on start.",
+   "State machine rows for `DropTarget` per `docs/ARCHITECTURE.md#island-state-machine`, with unit tests.",
+   "Config `widgets.shelf` and activity `shelf.added`: schema, settings app (Widgets page card), `docs/CONFIG.md`."],
+  ["The shelf view, the compact glyph and dragging out (T45).", "Dropped text and links (not files)."],
+  ["docs/DECISIONS.md D7, D26", "docs/DESIGN.md#file-shelf", "docs/ARCHITECTURE.md#island-state-machine", "crates/nutch/src/gestures.rs"],
+  ["The hit window is shown at 1/255 opacity; check that OLE treats it as a drop target. If it does not, ask before changing the window model."],
+  ["A file dragged from Explorer to within the radius grows the island into the prompt without expanding; leaving the zone puts it back.",
+   "Dropping adds it; the popup shows the count.",
+   "Dragging text from a browser over the island ghosts it as before, and dropping it on the app under the zone works.",
+   "`radius: 0` reacts only over the island itself.",
+   "An image dragged from Chrome and an attachment dragged from Outlook land on the shelf as files; removing them deletes the saved copies.",
+   "A drop while Expanded adds to the shelf without changing page.",
+   BUDGET])
+
+t("Shelf view and drag-out", 5, "widgets", [12, 44],
+  "Show the parked files and let them be dragged into any app (D26).",
+  ["Compact: while the shelf holds files, a shelf glyph with the count joins the right slot (`shelf` widget). Dragging the glyph drags every file; clicking it opens the island on the Shelf view.",
+   "Shelf view per `docs/DESIGN.md#file-shelf`: present only while the shelf holds files (added and removed only while the island is closed, as other pages).",
+   "Tiles: `IShellItemImageFactory::GetImage` at 48 px (thumbnail, falling back to the icon), decoded only while the view is open and released on collapse.",
+   "Drag out: `SHCreateDataObject` (or `IShellItemArray::BindToHandler(BHID_DataObject)`) + `SHDoDragDrop`. The returned effect decides removal per `remove_on_drag_out` (`moved` | `always` | `never`).",
+   "Click opens with the default app (`ShellExecuteExW`); a remove glyph on hover; a clear tile at the end. Removing a saved virtual file deletes it.",
+   "Settings rows for `remove_on_drag_out` and `persist`; `docs/CONFIG.md`."],
+  [],
+  ["docs/DECISIONS.md D26", "docs/DESIGN.md#file-shelf", "docs/DESIGN.md#components"],
+  ["Thumbnail handlers are shell extensions and some run in-process. Measure the working set with 20 mixed files (images, PDFs, Office files) shown and then collapsed. If the budget breaks, report it and ask before switching to icons only."],
+  ["Dragging a tile into an Explorer folder copies it and it stays; with Shift it moves and leaves the shelf.",
+   "Dragging the compact glyph into a mail or chat app attaches every file.",
+   "The view is absent while the shelf is empty and returns after the next drop once the island has closed.",
+   "The shelf survives a restart with `persist: true`; files deleted meanwhile are dropped.",
+   BUDGET])
+
+t("Claude Code sessions: hook route and reducer", 5, "core", [33],
+  "See what each Claude Code session is doing and when it needs you (D27). This task brings the data in; T47 shows it.",
+  ["Route `POST /claude` on the hook endpoint (`docs/SCRIPTS.md`): the body is the hook's stdin JSON, unchanged. Same loopback and `Origin` rules as the other routes; `204` / `400`.",
+   "Session reducer in `nutch-core` (pure, unit-tested per event): `SessionStart`, `UserPromptSubmit` → working; `PreToolUse` → working with tool and a short detail (file name, or the first 40 characters of a command); `Notification` → needs you (permission) or idle (waiting for input), by its `message`; `Stop` → idle; `SessionEnd` → removed. Unknown events and fields are ignored. Sessions with no event for `stale_after` leave.",
+   "Keep only the session id, the folder name of `cwd`, state, tool, detail, the time of the last prompt and the client pid. Never log or store prompts or tool input.",
+   "Client pid: `GetExtendedTcpTable` for the loopback connection of the request, kept for T47's focus.",
+   "Settings app, Widgets page, Claude card: \"Connect Claude Code\" merges the hooks into `%CLAUDE_CONFIG_DIR%` or `~/.claude/settings.json` (copy to `settings.json.nutch-backup` first, keep every other key, turn on `hooks.enabled`), and \"Disconnect\" removes only Nutch's entries.",
+   "Config `widgets.claude.sessions`: schema, settings, `docs/CONFIG.md`; `docs/SCRIPTS.md` documents the route and the hook command."],
+  ["Agents other than Claude Code (D27)."],
+  ["docs/DECISIONS.md D16, D27", "docs/SCRIPTS.md", "https://docs.claude.com/en/docs/claude-code/hooks"],
+  ["Hook command: `curl -s -m 1 -X POST http://127.0.0.1:<port>/claude --data-binary @-`. Claude Code runs hooks through Git Bash on Windows, where `curl` exists."],
+  ["Every hook event moves a session as the reducer tests say.",
+   "Connect then Disconnect leaves `settings.json` as it was, apart from formatting.",
+   "No prompt or tool input appears in the log.",
+   BUDGET])
+
+t("Claude view, compact state and popups", 5, "widgets", [12, 32, 46],
+  "Show Claude Code sessions in the island (D27).",
+  ["Compact: the `claude` ring sweeps (Composition keyframes, like the media bars) while any session works, and carries a `state.warn` dot while one needs you.",
+   "Popups `claude.needs_you` (comes out of stash) and `claude.done`, layout per `docs/DESIGN.md#claude-view`.",
+   "Claude view per `docs/DESIGN.md#claude-view`: session rows above the 5 h and 7 d bars from T32. Present while a session exists.",
+   "Click on a row: raise the window of the first ancestor of the session's client pid that has a visible top-level window, through the activation path the media tile already uses. Best effort; nothing happens when none is found.",
+   "Activities and view in the schema, settings and `docs/CONFIG.md`."],
+  [],
+  ["docs/DECISIONS.md D27", "docs/DESIGN.md#claude-view", "docs/DESIGN.md#components"],
+  [],
+  ["The ring sweeps while Claude works and stops when it finishes.",
+   "A permission prompt shows the dot and the popup, also while stashed.",
+   "Clicking that row brings Windows Terminal (or VS Code) forward.",
+   BUDGET])
+
+t("Call detection, mute hotkey and compact chip", 5, "widgets", [11, 19],
+  "Know when a call is on and mute the mic from anywhere (D28).",
+  ["Capture-session watcher in the audio provider: for every active capture endpoint, `IAudioSessionManager2::RegisterSessionNotification` and `IAudioSessionEvents` on each session; endpoints come and go through the existing `IMMNotificationClient`. No polling.",
+   "A session counts when its process, or the first ancestor that matches (Teams and WhatsApp capture from `msedgewebview2.exe`), is in `widgets.call.apps` and not in `ignore`. Nutch's own process never counts.",
+   "Call state in `nutch-core` (pure, unit-tested): starts after `start_after` of an active matching session, ends `end_after` after the last one stops.",
+   "Mute: `IAudioEndpointVolume::SetMute` on the endpoints the call's sessions use, through the T19 command channel; outside changes come back through its callback.",
+   "Hotkey `mute_hotkey` with `RegisterHotKey`, registered only during a call when `hotkey_scope: call`, always when `always`.",
+   "Compact chip in the centre slot for the call: mic glyph and timer, live and muted looks per `docs/DESIGN.md#call-mode`. Clicking it toggles mute and keeps the island closed (D8). The timer is the only per-second redraw.",
+   "Popups `call.started`, `call.ended`; mute changes reuse `audio.mic_mute`.",
+   "Config `widgets.call`: schema, settings (a Call card), `docs/CONFIG.md`. Budget row \"CPU during a call\" measured with `tools/perf.ps1`."],
+  ["The call view (T49).", "A mic level meter (D28).", "The call app's own mute button."],
+  ["docs/DECISIONS.md D28", "docs/DESIGN.md#call-mode", "docs/ARCHITECTURE.md#data-sources", "crates/nutch-providers/src/audio.rs"],
+  [],
+  ["Joining a Teams, Discord and Meet (Chrome or Edge) call shows the chip within 4 s; leaving removes it within 3 s.",
+   "The hotkey mutes and unmutes; the chip and stroke turn `state.crit` while muted.",
+   "Muting from Windows settings shows on the chip within 1 s.",
+   "A short browser voice search under 3 s does not start a call.",
+   "CPU during a call stated in the PR, below 0.2%.",
+   BUDGET])
+
+t("Call view: mute tile and device pickers", 5, "widgets", [12, 48],
+  "Control the call from the island (D28, D29).",
+  ["Call view per `docs/DESIGN.md#call-mode`, first page while a call is on.",
+   "Output and input rows: the default device's name; the chevron opens the active endpoints of that flow in place; picking one calls `IPolicyConfig::SetDefaultEndpoint` for the console, multimedia and communications roles (D29).",
+   "If `IPolicyConfig` cannot be created, the rows open `ms-settings:sound` instead.",
+   "Volume sliders under each row, through T19.",
+   "Share the device picker with T35's source pickers (`nutch-render` component, provider command)."],
+  ["Test tone, camera check, level meter."],
+  ["docs/DECISIONS.md D28, D29", "docs/DESIGN.md#call-mode"],
+  ["`IPolicyConfig` is undocumented: declare it with `#[windows::core::interface]` from the known GUIDs (`870AF99C-171D-4F9E-AF0D-E63DF40C2BC9` CLSID, `F8679F50-850A-41CF-9C72-430F290290C8` IID), behind its own module."],
+  ["Picking an output moves the call audio within 1 s.",
+   "Changing the default device in Windows shows in the rows within 1 s.",
+   "The fallback opens Sound settings when the interface fails.",
+   BUDGET])
+
+t("Modern tray and island menu", 5, "infra", [25],
+  "The tray icon's menu is a classic Win32 menu; it should look like Nutch (D30).",
+  ["A popup menu window drawn with Composition: the island's acrylic and fallback, `radius.concentric`, rows of Fluent icon + label, hover as `tile`, `spring.pop` on open, separators as spacing.",
+   "Opens at the tray icon (above it, right-aligned to the pointer) and at the pointer for the island's right-click; stays on the monitor.",
+   "Keyboard: arrows, Enter, Esc, access keys; closes on click outside, focus loss or Esc.",
+   "Items as T25, plus \"Clear shelf\" while the shelf holds files.",
+   "The window is created on open and destroyed on close."],
+  [],
+  ["docs/DECISIONS.md D30", "docs/DESIGN.md#menu", "crates/nutch/src/tray.rs"],
+  ["`TrackPopupMenu` needed `SetForegroundWindow` to close on click outside; the new window needs the same care with `WS_EX_NOACTIVATE` islands."],
+  ["The menu matches the island's glass in light and dark taskbar themes.",
+   "Every item works with the keyboard alone.",
+   "No extra idle working set while the menu is closed.",
+   BUDGET])
+
+t("Album color on the accent", 5, "render", [18],
+  "While music plays, the album color already washes the glass; the accent should follow it (D31).",
+  ["While media is playing and `appearance.media_tint` and `appearance.media_tint_accent` are on, every accent use in the island (toggle tiles, calendar today, badges, active states, sliders where accent) takes the album color instead of the Windows accent.",
+   "Readability: the album color is moved, in OKLCH, to lightness 0.62–0.80 and chroma at least 0.08, so the accent stays legible on the glass and `ink.primary` stays legible on accent fills. An album too grey (chroma below 0.03) keeps the Windows accent. Pure function in `nutch-core` with unit tests.",
+   "Changes cross-fade with the glass tint (same duration and easing); pausing or stopping returns to the Windows accent the same way.",
+   "Config `appearance.media_tint_accent` (default true): schema, settings Appearance page under the tint row, `docs/CONFIG.md`."],
+  ["The settings app's own accent.", "The menu (T50) follows the island's accent once it exists."],
+  ["docs/DECISIONS.md D4, D31", "docs/DESIGN.md#compact-layout", "crates/nutch/src/island_window.rs"],
+  [],
+  ["Playing a red album turns the toggles and today on the calendar to a readable red; pausing brings the Windows accent back.",
+   "A black-and-white album keeps the Windows accent.",
+   "Turning the option off in settings applies live.",
+   BUDGET])
 
 
 def render():

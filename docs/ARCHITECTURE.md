@@ -10,6 +10,7 @@ These gate every release and every runtime PR. Measure with `tools/perf.ps1` (is
 | Idle CPU | < 0.1% average | `\Process(nutch)\% Processor Time` sampled 1 s for 10 min, divided by logical cores |
 | CPU while animating | No app-thread frames | Morph animations are Composition animations; no timers drive visual properties |
 | CPU while System view visible | < 0.3% average | Same counter while the System view is open |
+| CPU during a call | < 0.2% average | Same counter during a call, compact (the timer redraws once a second) |
 | Cold start to first frame | < 150 ms | Log timestamp from `main` to first `Commit` |
 | Release binary | < 6 MB | `target/release/nutch.exe` |
 | Settings app | Not counted while closed. < 60 MB while open | Separate process |
@@ -101,7 +102,7 @@ DesktopWindowTarget.Root (ContainerVisual)
 
 ## Island state machine (`nutch-core`, pure)
 
-States: `Hidden`, `Compact`, `Peek`, `Activity(kind)`, `Expanded(view_index)`, `Ghost`, `Stashed`.
+States: `Hidden`, `Compact`, `Peek`, `DropTarget`, `Activity(kind)`, `Expanded(view_index)`, `Ghost`, `Stashed`.
 
 | From | Event | To |
 |---|---|---|
@@ -122,6 +123,10 @@ States: `Hidden`, `Compact`, `Peek`, `Activity(kind)`, `Expanded(view_index)`, `
 | any | stash hotkey | Stashed; again → previous |
 | Stashed | activity arrives | Activity(kind) for its duration, then Stashed |
 | Stashed / Hidden | pointer hits top edge of that monitor | Peek |
+| Compact / Peek / Stashed | file drag enters the catch zone | DropTarget |
+| DropTarget | drag leaves the zone, or ends without a drop | previous |
+| DropTarget | drop | Activity(shelf.added), then previous |
+| Expanded | file drop | stays Expanded; file added |
 | any | foreground fullscreen on that monitor | Hidden (unless per-app rule says Strip) |
 
 The state machine is a pure function `(State, Event, Config) -> (State, Vec<Effect>)` with unit tests for every row above.
@@ -152,7 +157,11 @@ The state machine is a pure function `(State, Event, Config) -> (State, Vec<Effe
 | Claude usage | See D14 | Every 60 s, cache 120 s on disk; status page `https://status.claude.com/api/v2/status.json` optional |
 | Notifications | `UserNotificationListener`; `NotificationChanged`, else (Windows refuses it to desktop apps) the undocumented `WNF_SHEL_NOTIFICATIONS` states, as YASB | Push |
 | Updates | `winget upgrade` / `scoop status` parsing; Windows Update via `Microsoft.Update.Session` COM `IUpdateSearcher::Search("IsInstalled=0")` | 4 h / 4 h / 24 h, background thread |
-| Tray | A `WH_CALLWNDPROC` hook of our own on Explorer's taskbar thread copies `Shell_NotifyIcon` messages to a hidden window (D27); clicks go back through each icon's callback message | Push |
+| Tray | A `WH_CALLWNDPROC` hook of our own on Explorer's taskbar thread copies `Shell_NotifyIcon` messages to a hidden window (D33); clicks go back through each icon's callback message | Push |
+| File shelf | OLE `IDropTarget` on `NutchHit` (region grown to the catch zone only during a drag); drag out with `SHCreateDataObject` + `SHDoDragDrop`; tiles via `IShellItemImageFactory` | Push (drag events) |
+| Claude Code sessions | Claude Code hooks → `POST /claude` on the hook endpoint; client pid via `GetExtendedTcpTable` | Push |
+| Calls | `IAudioSessionManager2::RegisterSessionNotification` + `IAudioSessionEvents` per active capture endpoint; pid → exe (walking up from `msedgewebview2.exe`) | Push |
+| Default audio device | `IMMDeviceEnumerator`; switching via `IPolicyConfig` (D29) | Push + command |
 
 All timers pause when the session is locked or the display is off (`WTSRegisterSessionNotification`, `GUID_CONSOLE_DISPLAY_STATE`).
 

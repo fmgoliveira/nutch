@@ -70,6 +70,8 @@ With `hooks.enabled: true` Nutch listens on `127.0.0.1:<port>` and nowhere else.
 | `POST /activity` | a message with `activity` | shows the popup |
 | `POST /widget/<id>` | any message | updates the script widget `id` |
 
+`POST /claude` takes a Claude Code hook's stdin JSON as it is and feeds the Claude view (D27, T46).
+
 It answers `204` when taken, `400` for a body it cannot use, `404` for an unknown path or id. Requests from web pages are refused (`403`): any with an `Origin` header, or whose `Host` is not `127.0.0.1` or `localhost`. Any program running on the machine can call it; there is no authentication.
 
 ```powershell

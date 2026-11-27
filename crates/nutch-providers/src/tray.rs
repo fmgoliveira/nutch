@@ -1,4 +1,4 @@
-//! The notification area of other applications (D27). A hook of our own
+//! The notification area of other applications (D33). A hook of our own
 //! (`nutch_trayhook.dll`) in Explorer copies their messages to a hidden window
 //! on this provider's thread; applications already running are asked to add
 //! their icons again.

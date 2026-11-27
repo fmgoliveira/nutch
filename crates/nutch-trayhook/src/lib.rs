@@ -1,4 +1,4 @@
-//! The tray hook (D27): Windows loads this into Explorer, where it copies what
+//! The tray hook (D33): Windows loads this into Explorer, where it copies what
 //! applications tell the notification area to Nutch.
 //!
 //! It runs inside Explorer, so it does as little as can be: it looks at the
