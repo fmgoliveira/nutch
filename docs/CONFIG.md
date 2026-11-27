@@ -29,11 +29,11 @@ The `claude` widget is a ring of the 5-hour or 7-day usage (`widgets.claude.ring
 
 ## File shelf, Claude sessions and calls
 
-These blocks arrive with T44–T49 (D26–D28):
+These blocks arrive with T44–T49 (D26–D28). `max_saved_mb` caps the copies of virtual files kept in `%LOCALAPPDATA%\nutch\shelf\`.
 
 ```yaml
 widgets:
-  shelf: { radius: 60, persist: true, remove_on_drag_out: moved, max_items: 50 }   # radius 0 = only over the island
+  shelf: { radius: 60, persist: true, remove_on_drag_out: moved, max_items: 50, max_saved_mb: 1024 }   # radius 0 = only over the island
   claude:
     sessions: { enabled: true, max_rows: 4, stale_after: 30m }
   call:
@@ -70,6 +70,7 @@ appearance:
   accent: system         # system | "#RRGGBB"
   media_tint: true       # tint accent from album art while playing
   tint_amount: 0.22      # 0..0.6, how strongly the album color washes the glass
+  media_tint_accent: true  # the accent follows the album color too while playing (D31, T51)
   motion_scale: 1.0      # 0.5..2.0 multiplies spring response and durations
   reduced_motion: auto   # auto | on | off
   tokens: {}             # optional overrides of docs/design/tokens.yaml keys, e.g. { color.glass.tint_opacity: 0.5 }
