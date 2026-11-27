@@ -1,6 +1,7 @@
 //! The expanded views. Each is one page of the pager.
 
 mod calendar;
+mod controls;
 mod detail;
 mod home;
 mod system;
@@ -37,6 +38,23 @@ pub trait Page {
     fn click(&mut self, _ctx: &Ctx, _button: Button, _x: f32, _y: f32) -> Option<Action> {
         None
     }
+
+    /// The left button went down at `(x, y)`. Something dragged, such as a
+    /// slider, answers and then hears every move until the button is up.
+    fn press(&mut self, _ctx: &Ctx, _x: f32, _y: f32) -> Option<Action> {
+        None
+    }
+
+    /// The pointer moved while what [`Page::press`] took is held.
+    fn drag(&mut self, _ctx: &Ctx, _x: f32) -> Option<Action> {
+        None
+    }
+
+    /// The button is up again.
+    fn release(&mut self) {}
+
+    /// Where the pointer rests over the page, or `None` once it has left.
+    fn hover(&mut self, _at: Option<(f32, f32)>) {}
 
     /// The wheel over something that takes it for itself, such as a slider.
     fn wheel(&mut self, _ctx: &Ctx, _x: f32, _y: f32, _delta: i32) -> Option<Action> {
@@ -102,6 +120,7 @@ pub fn create(ctx: &Ctx, view: View) -> Result<Box<dyn Page>> {
         View::Home => Box::new(home::Home::new(ctx)?),
         View::Calendar => Box::new(calendar::Month::new(ctx)?),
         View::System => Box::new(system::System::new(ctx)?),
+        View::Controls => Box::new(controls::Controls::new(ctx)?),
         _ => Box::new(Placeholder::new(ctx, view)?),
     })
 }

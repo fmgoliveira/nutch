@@ -7,7 +7,7 @@ use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Host, Provider, ProviderConfig};
 use nutch_core::tokens;
 use nutch_providers::{
-    audio, bluetooth, brightness, claude, disk, glazewm, gpu, hooks, media, network, power,
+    audio, bluetooth, brightness, claude, disk, dnd, glazewm, gpu, hooks, media, network, power,
     scripts, stats, traffic, weather,
 };
 
@@ -39,10 +39,11 @@ pub struct Commands {
     pub bluetooth: Option<bluetooth::Commands>,
     pub claude: Option<claude::Commands>,
     pub scripts: Option<scripts::Commands>,
-    #[allow(dead_code)] // The Controls view uses these.
     pub audio: Option<audio::Commands>,
-    #[allow(dead_code)]
     pub brightness: Option<brightness::Commands>,
+    pub network: Option<network::Commands>,
+    pub power: Option<power::Commands>,
+    pub dnd: Option<dnd::Commands>,
 }
 
 /// Starts a polled provider, which waits until the screen asks for it.
@@ -122,32 +123,52 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
             start_idle(host, Box::new(provider), tx, config);
         }
     }
+    let controls = has_view(config, View::Controls);
+    let toggle = |name: &str| {
+        controls
+            && config
+                .widgets
+                .controls
+                .toggles
+                .iter()
+                .any(|toggle| toggle == name)
+    };
+    if toggle("dnd") {
+        let (provider, handle) = dnd::DndProvider::new();
+        start(host, Box::new(provider), tx, config);
+        commands.dnd = Some(handle);
+    }
     let activities = &config.activities;
-    if activities.audio_volume.enabled.unwrap_or(true)
+    if controls
+        || activities.audio_volume.enabled.unwrap_or(true)
         || activities.audio_mic_mute.enabled.unwrap_or(true)
     {
         let (provider, handle) = audio::AudioProvider::new();
         start(host, Box::new(provider), tx, config);
         commands.audio = Some(handle);
     }
-    if activities.display_brightness.enabled.unwrap_or(true) {
+    if controls || activities.display_brightness.enabled.unwrap_or(true) {
         let (provider, handle) = brightness::BrightnessProvider::new();
         start(host, Box::new(provider), tx, config);
         commands.brightness = Some(handle);
     }
     let activities = &config.activities;
-    if used(config, "battery")
+    if controls
+        || used(config, "battery")
         || activities.power_plugged.enabled.unwrap_or(true)
         || activities.power_low.enabled.unwrap_or(true)
     {
-        let provider = power::PowerProvider::default();
+        let (provider, handle) = power::PowerProvider::new();
         start(host, Box::new(provider), tx, config);
+        commands.power = Some(handle);
     }
-    if used(config, "wifi") {
-        let provider = network::NetworkProvider::default();
+    if used(config, "wifi") || toggle("wifi") {
+        let (provider, handle) = network::NetworkProvider::new();
         start(host, Box::new(provider), tx, config);
+        commands.network = Some(handle);
     }
-    if used(config, "bluetooth")
+    if toggle("bluetooth")
+        || used(config, "bluetooth")
         || config
             .activities
             .bluetooth_connected

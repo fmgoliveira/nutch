@@ -583,7 +583,7 @@ impl Default for Controls {
     fn default() -> Self {
         Controls {
             toggles: names(&["wifi", "bluetooth", "dnd", "mic_mute"]),
-            sliders: names(&["volume", "brightness"]),
+            sliders: names(&["volume", "brightness", "mic"]),
             power: names(&["lock", "sleep", "restart", "shutdown"]),
         }
     }

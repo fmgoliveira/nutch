@@ -5,6 +5,7 @@ use std::ffi::c_void;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
+use nutch_core::controls::Overlay;
 use nutch_core::msg::Msg;
 use nutch_core::power::{Battery, Mode};
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
@@ -25,11 +26,58 @@ use windows::Win32::System::SystemServices::{
     GUID_ACDC_POWER_SOURCE, GUID_BATTERY_PERCENTAGE_REMAINING, GUID_POWER_SAVING_STATUS,
 };
 use windows::Win32::UI::WindowsAndMessaging::DEVICE_NOTIFY_CALLBACK;
+use windows::core::GUID;
+
+/// The overlay schemes of the Windows 11 power mode; balanced is no overlay.
+const EFFICIENCY: GUID = GUID::from_u128(0x961cc777_2547_4f9d_8174_7d86181b8a7a);
+const PERFORMANCE: GUID = GUID::from_u128(0xded574b5_45a0_4f42_8737_46345c09c238);
+
+windows::core::link!("powrprof.dll" "system" fn PowerGetEffectiveOverlayScheme(scheme: *mut GUID) -> u32);
+windows::core::link!("powrprof.dll" "system" fn PowerSetActiveOverlayScheme(scheme: GUID) -> u32);
 
 enum Signal {
     Changed,
     Mode(Mode),
+    Overlay(Overlay),
     Stop,
+}
+
+#[derive(Clone)]
+pub struct Commands(Sender<Signal>);
+
+impl Commands {
+    pub fn set_mode(&self, mode: Overlay) {
+        // The receiver only goes away on shutdown.
+        let _ = self.0.send(Signal::Overlay(mode));
+    }
+}
+
+fn overlay() -> Option<Overlay> {
+    let mut scheme = GUID::zeroed();
+    // SAFETY: a valid out pointer.
+    if unsafe { PowerGetEffectiveOverlayScheme(&mut scheme) } != 0 {
+        return None;
+    }
+    Some(if scheme == EFFICIENCY {
+        Overlay::Efficiency
+    } else if scheme == PERFORMANCE {
+        Overlay::Performance
+    } else {
+        Overlay::Balanced
+    })
+}
+
+fn set_overlay(mode: Overlay) {
+    let scheme = match mode {
+        Overlay::Efficiency => EFFICIENCY,
+        Overlay::Balanced => GUID::zeroed(),
+        Overlay::Performance => PERFORMANCE,
+    };
+    // SAFETY: the GUID is passed by value.
+    let status = unsafe { PowerSetActiveOverlayScheme(scheme) };
+    if status != 0 {
+        log::warn!("cannot change the power mode: error {status}");
+    }
 }
 
 pub struct PowerProvider {
@@ -37,13 +85,14 @@ pub struct PowerProvider {
     receiver: Option<Receiver<Signal>>,
 }
 
-impl Default for PowerProvider {
-    fn default() -> Self {
+impl PowerProvider {
+    pub fn new() -> (Self, Commands) {
         let (tx, rx) = mpsc::channel();
-        Self {
-            signals: tx,
+        let provider = Self {
+            signals: tx.clone(),
             receiver: Some(rx),
-        }
+        };
+        (provider, Commands(tx))
     }
 }
 
@@ -153,7 +202,15 @@ fn run(tx: &Sender<Msg>, signals: Sender<Signal>, receiver: &Receiver<Signal>) -
 
     let mut mode = None;
     let mut last = None;
+    let mut last_overlay = None;
     loop {
+        let current = overlay();
+        if last_overlay != Some(current) {
+            last_overlay = Some(current);
+            if tx.send(Msg::Overlay(current)).is_err() {
+                break;
+            }
+        }
         let state = read(battery.as_ref(), mode);
         if state != last {
             last = state;
@@ -164,6 +221,7 @@ fn run(tx: &Sender<Msg>, signals: Sender<Signal>, receiver: &Receiver<Signal>) -
         match receiver.recv() {
             Ok(Signal::Changed) => {}
             Ok(Signal::Mode(new)) => mode = Some(new),
+            Ok(Signal::Overlay(wanted)) => set_overlay(wanted),
             Ok(Signal::Stop) | Err(_) => break,
         }
     }

@@ -82,7 +82,7 @@ widgets:               # per-widget options; each widget issue defines its block
   language: { always_show: false }   # show the code on the first layout too
   controls:
     toggles: [wifi, bluetooth, dnd, mic_mute]
-    sliders: [volume, brightness]
+    sliders: [volume, brightness, mic]
     power: [lock, sleep, restart, shutdown]
 
 scripts: []            # script widgets, see docs/SCRIPTS.md

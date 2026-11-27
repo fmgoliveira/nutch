@@ -11,7 +11,9 @@ use windows::Win32::Foundation::{COLORREF, POINT};
 use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, HRGN, RGN_OR, SetWindowRgn,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetWindowLongPtrW, LWA_ALPHA, MSG, SetLayeredWindowAttributes, SetWindowLongPtrW,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
@@ -50,6 +52,19 @@ impl HitWindow {
 
     pub fn window(&self) -> &Window {
         &self.window
+    }
+
+    /// Keeps the mouse messages coming while a button is held, wherever the
+    /// pointer goes.
+    pub fn capture(&self, on: bool) {
+        // SAFETY: our own window; releasing without a capture does nothing.
+        unsafe {
+            if on {
+                SetCapture(self.window.hwnd());
+            } else if let Err(err) = ReleaseCapture() {
+                log::warn!("ReleaseCapture failed: {err}");
+            }
+        }
     }
 
     /// Makes only `shape` catch the mouse.

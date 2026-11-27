@@ -134,7 +134,10 @@ The state machine is a pure function `(State, Event, Config) -> (State, Vec<Effe
 | Active window | `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` + `EVENT_OBJECT_NAMECHANGE` filtered to the foreground hwnd | Push |
 | Fullscreen | Foreground window rect equals monitor rect and is not the desktop/shell; plus `SHQueryUserNotificationState` | Push (on foreground/location change) |
 | Media | WinRT `GlobalSystemMediaTransportControlsSessionManager`: `CurrentSessionChanged`, `MediaPropertiesChanged`, `PlaybackInfoChanged`, `TimelinePropertiesChanged` | Push. Thumbnail decoded with WIC at display size only. |
-| Volume / mic | Core Audio `IMMDeviceEnumerator`, `IAudioEndpointVolume::RegisterControlChangeNotify`, `IMMNotificationClient` for default device changes | Push |
+| Volume / mic | Core Audio `IMMDeviceEnumerator`, `IAudioEndpointVolume::RegisterControlChangeNotify`, `IMMNotificationClient` for device changes; the default device is set with the undocumented `IPolicyConfig` | Push |
+| Do not disturb | Undocumented `IQuietHoursSettings`, changes on the `WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED` state | Push |
+| Radios | `Windows.Devices.Radios` `StateChanged` (Wi-Fi on the network thread, Bluetooth on its own) | Push |
+| Power mode | `PowerGetEffectiveOverlayScheme` / `PowerSetActiveOverlayScheme`, reread on effective power mode notifications | Push |
 | Brightness | WMI `WmiMonitorBrightnessEvent` (root\wmi) for internal panels | Push |
 | Battery / power | `RegisterPowerSettingNotification` (`GUID_BATTERY_PERCENTAGE_REMAINING`, `GUID_ACDC_POWER_SOURCE`, `GUID_POWER_SAVING_STATUS`), `GetSystemPowerStatus`, WinRT `Battery.AggregateBattery.ReportUpdated` for watts | Push |
 | Wi-Fi | `WlanRegisterNotification` (ACM + MSM), `WlanQueryInterface` for SSID/signal | Push |

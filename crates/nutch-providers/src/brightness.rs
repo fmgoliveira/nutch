@@ -130,7 +130,18 @@ fn run(tx: &Sender<Msg>, receiver: &Receiver<Signal>) -> Result<()> {
             &sink,
         )?;
     }
-    while let Ok(Signal::Set(percent)) = receiver.recv() {
+    while let Ok(Signal::Set(mut percent)) = receiver.recv() {
+        let mut stop = false;
+        // A dragged slider sends more than the panel can follow.
+        for signal in receiver.try_iter() {
+            match signal {
+                Signal::Set(newer) => percent = newer,
+                Signal::Stop => stop = true,
+            }
+        }
+        if stop {
+            break;
+        }
         if let Err(err) = set(&services, percent) {
             log::warn!("cannot set the brightness: {err}");
         }

@@ -6,27 +6,39 @@ use std::thread;
 
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
-use nutch_core::store::{Audio, Level};
+use nutch_core::store::{Audio, Device, Devices, Level};
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::{
     IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
 };
 use windows::Win32::Media::Audio::{
-    AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, EDataFlow, ERole, IMMDeviceEnumerator,
-    IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator, eCapture, eConsole,
-    eRender,
+    AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole, IMMDevice,
+    IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator,
+    eCapture, eCommunications, eConsole, eMultimedia, eRender,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, STGM_READ,
 };
-use windows::core::{PCWSTR, implement};
+use windows::core::{GUID, PCWSTR, PWSTR, implement};
 
-#[derive(Clone, Copy)]
+use crate::policy;
+
+/// `PKEY_Device_FriendlyName`.
+const FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
+    pid: 14,
+};
+
+#[derive(Clone)]
 pub enum Command {
     /// Output volume, 0 to 100.
     SetVolume(u8),
     SetMute(bool),
+    /// Microphone level, 0 to 100.
+    SetMicVolume(u8),
     SetMicMute(bool),
+    /// Makes the device of this id the default one for its direction.
+    SetDefault(String),
 }
 
 enum Signal {
@@ -76,14 +88,17 @@ impl IMMNotificationClient_Impl for DeviceCallback_Impl {
     }
 
     fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> windows::core::Result<()> {
+        let _ = self.0.send(Signal::Devices);
         Ok(())
     }
 
     fn OnDeviceAdded(&self, _: &PCWSTR) -> windows::core::Result<()> {
+        let _ = self.0.send(Signal::Devices);
         Ok(())
     }
 
     fn OnDeviceRemoved(&self, _: &PCWSTR) -> windows::core::Result<()> {
+        let _ = self.0.send(Signal::Devices);
         Ok(())
     }
 
@@ -193,6 +208,72 @@ impl Drop for Endpoint {
     }
 }
 
+/// A string the system allocated, which this frees.
+fn take(text: PWSTR) -> String {
+    // SAFETY: a null-terminated string from the system, freed once.
+    unsafe {
+        let owned = text.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(text.0.cast_const().cast()));
+        owned
+    }
+}
+
+fn id_of(device: &IMMDevice) -> Option<String> {
+    // SAFETY: a plain COM call; the string is ours to free.
+    unsafe { device.GetId().ok().map(take) }
+}
+
+fn name_of(device: &IMMDevice) -> Option<String> {
+    // SAFETY: plain COM calls on a live device.
+    unsafe {
+        let store = device.OpenPropertyStore(STGM_READ).ok()?;
+        let value = store.GetValue(&FRIENDLY_NAME).ok()?;
+        let name = value.to_string();
+        (!name.is_empty()).then_some(name)
+    }
+}
+
+/// The devices of one direction that can be used now, by name.
+fn list(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> Vec<Device> {
+    // SAFETY: plain COM calls on live interfaces.
+    let found = unsafe {
+        enumerator
+            .EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)
+            .and_then(|devices| {
+                (0..devices.GetCount()?)
+                    .map(|index| devices.Item(index))
+                    .collect::<windows::core::Result<Vec<_>>>()
+            })
+    };
+    let mut listed: Vec<Device> = found
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|device| {
+            Some(Device {
+                id: id_of(device)?,
+                name: name_of(device)?,
+            })
+        })
+        .collect();
+    listed.sort_by(|a, b| a.name.cmp(&b.name));
+    listed
+}
+
+fn describe(enumerator: &IMMDeviceEnumerator) -> Devices {
+    let default = |flow| {
+        // SAFETY: a plain COM call on a live interface.
+        unsafe { enumerator.GetDefaultAudioEndpoint(flow, eConsole) }
+            .ok()
+            .and_then(|device| id_of(&device))
+    };
+    Devices {
+        outputs: list(enumerator, eRender),
+        inputs: list(enumerator, eCapture),
+        output: default(eRender),
+        input: default(eCapture),
+    }
+}
+
 fn run(tx: &Sender<Msg>, signals: &Sender<Signal>, receiver: &Receiver<Signal>) -> Result<()> {
     // SAFETY: once on this thread, which only uses the multithreaded apartment.
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
@@ -208,8 +289,20 @@ fn run(tx: &Sender<Msg>, signals: &Sender<Signal>, receiver: &Receiver<Signal>) 
     let mut output = open(eRender);
     let mut input = open(eCapture);
     let mut last = Audio::default();
+    let mut last_devices = Devices::default();
     let mut switched = true;
+    // What arrived while a newer value of the same slider was already waiting.
+    let mut queued = None;
     loop {
+        if switched {
+            let now = describe(&enumerator);
+            if now != last_devices {
+                last_devices = now.clone();
+                if tx.send(Msg::Devices(now)).is_err() {
+                    break;
+                }
+            }
+        }
         let audio = Audio {
             output: output.as_ref().and_then(Endpoint::level),
             input: input.as_ref().and_then(Endpoint::level),
@@ -221,7 +314,11 @@ fn run(tx: &Sender<Msg>, signals: &Sender<Signal>, receiver: &Receiver<Signal>) 
         }
         last = audio;
         switched = false;
-        match receiver.recv() {
+        let next = match queued.take() {
+            Some(signal) => Ok(signal),
+            None => receiver.recv(),
+        };
+        match next {
             Ok(Signal::Changed) => {}
             Ok(Signal::Devices) => {
                 output = open(eRender);
@@ -229,7 +326,18 @@ fn run(tx: &Sender<Msg>, signals: &Sender<Signal>, receiver: &Receiver<Signal>) 
                 switched = true;
             }
             Ok(Signal::Command(command)) => match command {
-                Command::SetVolume(percent) => {
+                Command::SetVolume(mut percent) => {
+                    // A dragged slider sends more than Windows needs.
+                    for signal in receiver.try_iter() {
+                        match signal {
+                            Signal::Command(Command::SetVolume(newer)) => percent = newer,
+                            Signal::Changed => {}
+                            other => {
+                                queued = Some(other);
+                                break;
+                            }
+                        }
+                    }
                     if let Some(output) = &output {
                         output.set_percent(percent);
                     }
@@ -239,9 +347,20 @@ fn run(tx: &Sender<Msg>, signals: &Sender<Signal>, receiver: &Receiver<Signal>) 
                         output.set_mute(muted);
                     }
                 }
+                Command::SetMicVolume(percent) => {
+                    if let Some(input) = &input {
+                        input.set_percent(percent);
+                    }
+                }
                 Command::SetMicMute(muted) => {
                     if let Some(input) = &input {
                         input.set_mute(muted);
+                    }
+                }
+                Command::SetDefault(id) => {
+                    let roles: [ERole; 3] = [eConsole, eMultimedia, eCommunications];
+                    if let Err(err) = policy::set_default(&id, &roles) {
+                        log::warn!("cannot change the audio device: {err}");
                     }
                 }
             },

@@ -1,5 +1,6 @@
 //! What a click on content asks the application to do.
 
+use crate::controls::{Overlay, Power};
 use crate::media::Command;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -10,6 +11,20 @@ pub enum Action {
     Workspace(String),
     Media(Command),
     ToggleBluetooth,
+    ToggleWifi,
+    ToggleDnd,
+    ToggleMicMute,
+    /// Output volume, 0 to 100.
+    Volume(u8),
+    /// Microphone level, 0 to 100.
+    MicVolume(u8),
+    Brightness(u8),
+    /// Make the audio device of this id the default.
+    AudioDevice(String),
+    PowerMode(Overlay),
+    Power(Power),
+    /// Switch the window in front to this keyboard layout.
+    Layout(isize),
     RefreshClaude,
     /// Bring up the app of this application user model id.
     OpenApp(String),

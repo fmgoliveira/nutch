@@ -27,6 +27,7 @@ use nutch_core::shape::Variant;
 use nutch_core::store::{Audio, Pixels, Store};
 use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens::{self, Rgb};
+use nutch_providers::audio;
 use windows::System::DispatcherQueueController;
 use windows::UI::Composition::Compositor;
 use windows::Win32::Foundation::{HWND, POINT};
@@ -53,6 +54,7 @@ use crate::logger;
 use crate::monitors;
 use crate::open_app;
 use crate::paint::Paint;
+use crate::power_actions;
 use crate::providers::{self, Commands};
 use crate::system;
 use crate::tray::{self, Menu};
@@ -120,6 +122,9 @@ struct App {
     /// Hidden by the tray menu's Pause.
     hidden: bool,
     tray: Option<tray::Icon>,
+    /// The island whose view holds a slider, and whether the pointer has left
+    /// it meanwhile.
+    held: Option<(usize, bool)>,
     /// A menu to show once the application is no longer borrowed.
     menu: Option<Menu>,
     /// The lock keys as last read.
@@ -170,6 +175,7 @@ impl App {
                 .insert(island.device.clone(), island.state.view());
         }
         self.islands.clear();
+        self.held = None;
         self.paint = None;
         if self.hidden {
             self.watch_expanded();
@@ -272,6 +278,52 @@ impl App {
                     bluetooth.toggle();
                 }
             }
+            Action::ToggleWifi => {
+                if let Some(network) = &self.commands.network {
+                    network.toggle_radio();
+                }
+            }
+            Action::ToggleDnd => {
+                if let Some(dnd) = &self.commands.dnd {
+                    dnd.toggle();
+                }
+            }
+            Action::ToggleMicMute => {
+                if let Some(input) = self.store.audio.input {
+                    self.audio(audio::Command::SetMicMute(!input.muted));
+                }
+            }
+            Action::Volume(percent) => {
+                // Moving the slider of a muted device is asking to hear it.
+                if self.store.audio.output.is_some_and(|output| output.muted) {
+                    self.audio(audio::Command::SetMute(false));
+                }
+                self.audio(audio::Command::SetVolume(percent));
+            }
+            Action::MicVolume(percent) => self.audio(audio::Command::SetMicVolume(percent)),
+            Action::Brightness(percent) => {
+                if let Some(brightness) = &self.commands.brightness {
+                    brightness.set(percent);
+                }
+            }
+            Action::AudioDevice(id) => {
+                self.audio(audio::Command::SetDefault(id));
+                // The list closes now; the new device arrives on its own.
+                self.refresh();
+            }
+            Action::PowerMode(mode) => {
+                if let Some(power) = &self.commands.power {
+                    power.set_mode(mode);
+                }
+            }
+            Action::Power(action) => {
+                self.broadcast(Event::Escape);
+                power_actions::run(action);
+            }
+            Action::Layout(layout) => {
+                language::switch(layout);
+                self.arm(LANGUAGE_TIMER, LANGUAGE_DELAY_MS);
+            }
             Action::Media(command) => {
                 if let Some(media) = &self.commands.media {
                     media.run(command);
@@ -286,6 +338,18 @@ impl App {
             }
             Action::Settings(page) => open_settings(Some(page)),
         }
+    }
+
+    fn audio(&self, command: audio::Command) {
+        if let Some(audio) = &self.commands.audio {
+            audio.run(command);
+        }
+    }
+
+    /// Whether a Controls view is open, where the sliders show the change
+    /// themselves.
+    fn controls_open(&self) -> bool {
+        self.islands.iter().any(|w| w.showing(View::Controls))
     }
 
     fn event(&mut self, island: usize, event: Event) {
@@ -344,7 +408,12 @@ impl App {
     /// changed it; otherwise a change in the same window counts as one too.
     fn update_language(&mut self, switched: bool) {
         let activity = self.config.activities.language_changed.enabled;
-        if !providers::used(&self.config, "language") && activity == Some(false) {
+        let listed = self
+            .config
+            .profiles
+            .values()
+            .any(|profile| profile.views.contains(&View::Controls));
+        if !listed && !providers::used(&self.config, "language") && activity == Some(false) {
             return;
         }
         let window = language::foreground();
@@ -736,6 +805,22 @@ impl App {
             Msg::Media(media) => self.on_media(media),
             Msg::Battery(battery) => self.on_battery(battery),
             Msg::Bluetooth(state) => self.on_bluetooth(state),
+            Msg::Devices(devices) => {
+                self.store.devices = devices;
+                self.refresh();
+            }
+            Msg::Dnd(on) => {
+                self.store.dnd = on;
+                self.refresh();
+            }
+            Msg::WifiRadio(on) => {
+                self.store.wifi_radio = on;
+                self.refresh();
+            }
+            Msg::Overlay(mode) => {
+                self.store.overlay = mode;
+                self.refresh();
+            }
             Msg::Network(network) => {
                 self.store.network = Some(network);
                 self.refresh();
@@ -743,7 +828,8 @@ impl App {
             Msg::Audio(audio, switched) => self.on_audio(audio, switched),
             Msg::Brightness(percent, changed) => {
                 self.store.brightness = Some(percent);
-                if changed {
+                self.refresh();
+                if changed && !self.controls_open() {
                     self.activity(
                         Kind::Brightness,
                         Payload::Level {
@@ -877,7 +963,9 @@ impl App {
     /// Shows what the user changed. A switch of device is not a change.
     fn on_audio(&mut self, audio: Audio, switched: bool) {
         let before = std::mem::replace(&mut self.store.audio, audio);
-        if switched {
+        self.refresh();
+        // The open Controls view shows the change on its own sliders.
+        if switched || self.controls_open() {
             return;
         }
         if let (Some(old), Some(new)) = (before.output, audio.output)
@@ -1063,15 +1151,65 @@ impl App {
         }
     }
 
+    /// Runs `f` on an island with everything drawing needs.
+    fn with_island<R>(
+        &mut self,
+        island: usize,
+        f: impl FnOnce(&mut IslandWindow, &Shared) -> Option<R>,
+    ) -> Option<R> {
+        let paint = self.paint.as_ref()?;
+        let shared = Shared {
+            compositor: &self.compositor,
+            paint,
+            config: &self.config,
+            store: &self.store,
+            accent: self.accent,
+        };
+        f(self.islands.get_mut(island)?, &shared)
+    }
+
     fn on_pointer(&mut self, island: usize, event: PointerEvent) {
         if matches!(event, PointerEvent::Enter | PointerEvent::Move { .. }) {
             let ghost = &self.config.behavior.ghost;
             let held = ghost.enabled && gestures::modifier_down(ghost.modifier);
             self.event(island, Event::GhostModifier(held));
         }
+        // A held slider has the pointer until the button is up.
+        if let Some((held, left)) = self.held
+            && held == island
+        {
+            match event {
+                PointerEvent::Enter => self.held = Some((held, false)),
+                PointerEvent::Leave => self.held = Some((held, true)),
+                PointerEvent::Move { .. } => {
+                    if let Some(action) = self.with_island(island, IslandWindow::drag) {
+                        self.act(action);
+                    }
+                }
+                PointerEvent::Up(Button::Left) => {
+                    self.held = None;
+                    let window = &mut self.islands[island];
+                    window.hit.capture(false);
+                    window.release();
+                    let (x, y) = window.hit.pointer();
+                    let on_screen = nutch_core::geometry::window_rect(window.monitor, window.scale);
+                    let over = window.contains(on_screen.x + x, on_screen.y + y);
+                    if left || !over {
+                        window.hit.forget_hover();
+                        window.hover(false);
+                        self.event(island, Event::PointerLeave);
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
         let event = match event {
             PointerEvent::Enter => Event::PointerEnter,
-            PointerEvent::Leave => Event::PointerLeave,
+            PointerEvent::Leave => {
+                self.islands[island].hover(false);
+                Event::PointerLeave
+            }
             PointerEvent::Wheel { delta } => {
                 let action = self.paint.as_ref().and_then(|paint| {
                     let shared = Shared {
@@ -1121,8 +1259,17 @@ impl App {
                 }
             }
             PointerEvent::Move { .. } => {
+                self.islands[island].hover(true);
                 let over = self.islands[island].over_control();
                 Event::OverControl(over)
+            }
+            PointerEvent::Down(Button::Left) => {
+                if let Some(action) = self.with_island(island, IslandWindow::press) {
+                    self.held = Some((island, false));
+                    self.islands[island].hit.capture(true);
+                    self.act(action);
+                }
+                return;
             }
             PointerEvent::Down(_) => return,
         };
@@ -1392,6 +1539,7 @@ pub fn run(config: Config) -> Result<()> {
         locks: Locks::read(),
         hidden: false,
         tray: None,
+        held: None,
         menu: None,
         scheduler: Scheduler::default(),
         expanded_input: None,

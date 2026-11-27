@@ -25,6 +25,7 @@ mod logger;
 mod monitors;
 mod open_app;
 mod paint;
+mod power_actions;
 mod providers;
 mod session;
 mod system;
