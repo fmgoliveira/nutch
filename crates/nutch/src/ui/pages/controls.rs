@@ -27,6 +27,8 @@ use crate::ui::{Ctx, container, place};
 
 /// `docs/DESIGN.md#expanded-views`: the heights of the rows.
 const TOGGLE: f32 = 56.0;
+/// The round button inside a toggle card.
+const ROUND: f32 = 36.0;
 const SLIDER: f32 = 40.0;
 const SLIDER_GAP: f32 = 8.0;
 const POWER: f32 = 44.0;
@@ -86,6 +88,8 @@ struct Square {
     root: ContainerVisual,
     area: Area,
     back: Panel,
+    /// A toggle card holds a round button, which is what lights up.
+    button: Option<Panel>,
     icon: TextVisual,
     /// The glyph and whether it is lit, as drawn.
     shown: Option<(char, bool)>,
@@ -113,9 +117,44 @@ impl Square {
             root,
             area,
             back,
+            button: None,
             icon,
             shown: None,
         })
+    }
+
+    /// A card with a round button in its middle.
+    fn card(ctx: &Ctx, body: &ContainerVisual, area: Area) -> Result<Self> {
+        let mut square = Self::new(ctx, body, area)?;
+        let side = ctx.px(ROUND);
+        let track = ctx.tokens.color.track;
+        let button = Panel::new(
+            ctx.compositor,
+            side,
+            side,
+            side / 2.0,
+            track.color,
+            track.opacity,
+        )?;
+        place(
+            &button.visual,
+            area.left + (area.width - side) / 2.0,
+            area.top + (area.height - side) / 2.0,
+        )?;
+        // Under the icon.
+        square
+            .root
+            .Children()?
+            .InsertBelow(&button.visual, square.icon.visual())?;
+        square.button = Some(button);
+        Ok(square)
+    }
+
+    /// Whether a point of the page is on the round button.
+    fn on_button(&self, ctx: &Ctx, x: f32, y: f32) -> bool {
+        let dx = x - (self.area.left + self.area.width / 2.0);
+        let dy = y - (self.area.top + self.area.height / 2.0);
+        self.button.is_some() && dx.hypot(dy) <= ctx.px(ROUND) / 2.0
     }
 
     fn show(&mut self, ctx: &Ctx, glyph: char, on: bool, token: TypeToken) -> Result<()> {
@@ -124,12 +163,26 @@ impl Square {
         }
         self.shown = Some((glyph, on));
         let color = &ctx.tokens.color;
-        if on {
+        let mut ink = if on { ctx.primary() } else { ctx.secondary() };
+        if let Some(button) = &self.button {
+            if on {
+                button.set_color(ctx.accent, 1.0)?;
+                // Dark on a light accent, as Windows draws it.
+                let (r, g, b) = ctx.accent.channels();
+                let light =
+                    0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b) > 150.0;
+                if light {
+                    ink = (color.glass.tint, 1.0);
+                }
+            } else {
+                button.set_color(color.track.color, color.track.opacity)?;
+                ink = ctx.primary();
+            }
+        } else if on {
             self.back.set_color(ctx.accent, color.accent_tile_opacity)?;
         } else {
             self.back.set_color(color.tile.color, color.tile.opacity)?;
         }
-        let ink = if on { ctx.primary() } else { ctx.secondary() };
         ctx.set_label(&mut self.icon, &glyph.to_string(), token, ink)?;
         let (width, height) = self.icon.size();
         place(
@@ -434,7 +487,7 @@ impl Controls {
             for (index, &toggle) in wanted.toggles.iter().enumerate() {
                 let area = columns(wanted.toggles.len(), index, top, height);
                 self.toggles
-                    .push((toggle, Square::new(ctx, &self.body, area)?));
+                    .push((toggle, Square::card(ctx, &self.body, area)?));
             }
             top += height + gap;
         }
@@ -771,24 +824,28 @@ impl Page for Controls {
             .iter()
             .find(|(_, square)| square.area.holds(x, y))
         {
-            // The radios grow into their lists; a right click switches them.
-            // The others switch, with a right click to their settings.
+            // As in Windows: the round button switches, and the rest of a
+            // radio's card grows into its list. The others have nothing to
+            // open, so their whole card switches.
             let (toggle, area) = (*toggle, square.area);
+            let on_button = square.on_button(ctx, x, y);
             let kind = match toggle {
                 Toggle::Wifi => Some(Kind::Wifi),
                 Toggle::Bluetooth => Some(Kind::Bluetooth),
                 Toggle::Dnd | Toggle::MicMute => None,
             };
+            let switch = match toggle {
+                Toggle::Wifi => Action::ToggleWifi,
+                Toggle::Bluetooth => Action::ToggleBluetooth,
+                Toggle::Dnd => Action::ToggleDnd,
+                Toggle::MicMute => Action::ToggleMicMute,
+            };
             return match (button, kind) {
-                (Button::Left, Some(kind)) => self.open_kind(ctx, kind, area),
-                (Button::Left, None) => Some(match toggle {
-                    Toggle::Dnd => Action::ToggleDnd,
-                    _ => Action::ToggleMicMute,
-                }),
-                (Button::Right, Some(Kind::Wifi)) => Some(Action::ToggleWifi),
-                (Button::Right, Some(_)) => Some(Action::ToggleBluetooth),
-                (Button::Right, None) => Some(Action::Open(settings_of(toggle).to_owned())),
-                (Button::Middle, _) => Some(Action::Open(settings_of(toggle).to_owned())),
+                (Button::Left, Some(kind)) if !on_button => self.open_kind(ctx, kind, area),
+                (Button::Left, _) | (Button::Right, Some(_)) => Some(switch),
+                (Button::Right, None) | (Button::Middle, _) => {
+                    Some(Action::Open(settings_of(toggle).to_owned()))
+                }
             };
         }
         if button != Button::Left {
