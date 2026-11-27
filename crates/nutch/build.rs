@@ -1,6 +1,8 @@
 fn main() {
     println!("cargo:rerun-if-changed=nutch.exe.manifest");
-    println!("cargo:rerun-if-changed=assets/nutch.ico");
+    for icon in ["nutch", "nutch-light", "nutch-dark"] {
+        println!("cargo:rerun-if-changed=assets/{icon}.ico");
+    }
     embed_resource::compile("nutch.rc", embed_resource::NONE)
         .manifest_required()
         .expect("failed to embed the application manifest and icon");

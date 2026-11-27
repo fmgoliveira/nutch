@@ -1,5 +1,8 @@
-"""Regenerates crates/nutch/assets/nutch.ico: a white capsule with a thin dark outline
-(so it shows on light and dark taskbars) on transparent.
+"""Regenerates the icons in crates/nutch/assets: a capsule on transparent.
+
+  nutch.ico        white with a thin dark outline (the exe icon, any background)
+  nutch-light.ico  plain white, for the tray on a dark taskbar
+  nutch-dark.ico   plain dark, for the tray on a light taskbar
 
 Usage: python tools/make_icon.py   (needs Pillow)
 """
@@ -9,10 +12,11 @@ from PIL import Image, ImageDraw
 SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 SUPER = 16  # supersampling factor
 WIDTH, HEIGHT = 0.90, 0.38  # outer capsule size as a fraction of the canvas
-OUTLINE = (24, 24, 24, 230)
+DARK = (24, 24, 24, 255)
+WHITE = (255, 255, 255, 255)
 
 
-def render(size: int) -> Image.Image:
+def render(size: int, fill, outline) -> Image.Image:
     big = size * SUPER
     w, h = WIDTH * size, HEIGHT * size
     if size <= 48:  # snap to whole pixels so small sizes stay crisp
@@ -26,16 +30,25 @@ def render(size: int) -> Image.Image:
     img = Image.new("RGBA", (big, big), (255, 255, 255, 0))
     draw = ImageDraw.Draw(img)
     x1, y1 = x0 + w * SUPER - 1, y0 + h * SUPER - 1
-    draw.rounded_rectangle((x0, y0, x1, y1), radius=h * SUPER / 2, fill=OUTLINE)
-    draw.rounded_rectangle(
-        (x0 + stroke, y0 + stroke, x1 - stroke, y1 - stroke),
-        radius=h * SUPER / 2 - stroke,
-        fill=(255, 255, 255, 255),
-    )
+    if outline is None:
+        draw.rounded_rectangle((x0, y0, x1, y1), radius=h * SUPER / 2, fill=fill)
+    else:
+        draw.rounded_rectangle((x0, y0, x1, y1), radius=h * SUPER / 2, fill=outline)
+        draw.rounded_rectangle(
+            (x0 + stroke, y0 + stroke, x1 - stroke, y1 - stroke),
+            radius=h * SUPER / 2 - stroke,
+            fill=fill,
+        )
     return img.resize((size, size), Image.LANCZOS)
 
 
-out = Path(__file__).resolve().parent.parent / "crates/nutch/assets/nutch.ico"
-frames = [render(s) for s in SIZES]
-frames[-1].save(out, format="ICO", sizes=[(s, s) for s in SIZES], append_images=frames[:-1])
-print(out, out.stat().st_size, "bytes")
+assets = Path(__file__).resolve().parent.parent / "crates/nutch/assets"
+for name, fill, outline in [
+    ("nutch.ico", WHITE, DARK),
+    ("nutch-light.ico", WHITE, None),
+    ("nutch-dark.ico", DARK, None),
+]:
+    frames = [render(s, fill, outline) for s in SIZES]
+    out = assets / name
+    frames[-1].save(out, format="ICO", sizes=[(s, s) for s in SIZES], append_images=frames[:-1])
+    print(out, out.stat().st_size, "bytes")
