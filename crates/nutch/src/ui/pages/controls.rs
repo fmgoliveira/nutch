@@ -1,5 +1,5 @@
-//! The Controls view: a card each for Wi-Fi and Bluetooth, small cards for the
-//! other switches and the tray beside the power mode, the sliders together,
+//! The Controls view: a card each for Wi-Fi, a wired connection while there is
+//! one, and Bluetooth, small cards for the other switches and the tray beside the power mode, the sliders together,
 //! and a footer with the power buttons, the keyboard layouts and the battery.
 //! Only what the machine has is shown.
 
@@ -10,7 +10,7 @@ use nutch_core::controls::{
     CONFIRM_MS, Overlay, Power, Slider, Toggle, confirmed, parse, value_at, wheeled,
 };
 use nutch_core::hit::Button;
-use nutch_core::network::Link;
+use nutch_core::network::{Link, Network};
 use nutch_core::power;
 use nutch_core::store::Level;
 use nutch_core::text::TypeToken;
@@ -48,6 +48,9 @@ const ARMED_OPACITY: f32 = 0.45;
 
 const WIFI: char = '\u{E701}';
 const BLUETOOTH: char = '\u{E702}';
+const ETHERNET: char = '\u{E839}';
+/// Where a click on the wired connection's card leads.
+const ETHERNET_SETTINGS: &str = "ms-settings:network-ethernet";
 const DND: char = '\u{E7ED}';
 const TRAY: char = '\u{E8A9}';
 const LOCK: char = '\u{E72E}';
@@ -81,6 +84,8 @@ impl Area {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Structure {
     toggles: Vec<Toggle>,
+    /// The connection is wired, and Wi-Fi is among the switches asked for.
+    ethernet: bool,
     sliders: Vec<Slider>,
     power: Vec<Power>,
     layouts: Vec<(isize, String)>,
@@ -134,10 +139,18 @@ fn middle(visual: &TextVisual, area: Area) -> Result<()> {
     )
 }
 
-/// The Wi-Fi or Bluetooth card: a round switch, what it is connected to, and a
-/// way in.
+/// What a wide card is about.
+#[derive(Clone, Copy, PartialEq)]
+enum About {
+    /// Wi-Fi or Bluetooth.
+    Radio(Toggle),
+    Ethernet,
+}
+
+/// The Wi-Fi, wired or Bluetooth card: a round switch, what it is connected
+/// to, and a way in. A wired connection has nothing to switch.
 struct Card {
-    toggle: Toggle,
+    about: About,
     root: ContainerVisual,
     area: Area,
     button: Panel,
@@ -148,7 +161,7 @@ struct Card {
 }
 
 impl Card {
-    fn new(ctx: &Ctx, body: &ContainerVisual, toggle: Toggle, area: Area) -> Result<Self> {
+    fn new(ctx: &Ctx, body: &ContainerVisual, about: About, area: Area) -> Result<Self> {
         let size = &ctx.tokens.size.expanded;
         let root = container(ctx.compositor, ctx.px(size.width), ctx.px(size.max_height))?;
         body.Children()?.InsertAtTop(&root)?;
@@ -186,7 +199,7 @@ impl Card {
         middle(&chevron, end)?;
         children.InsertAtTop(chevron.visual())?;
         Ok(Self {
-            toggle,
+            about,
             root,
             area,
             button,
@@ -198,8 +211,16 @@ impl Card {
     }
 
     fn show(&mut self, ctx: &Ctx) -> Result<()> {
-        let on = state(ctx, self.toggle).unwrap_or(false);
-        let (glyph, title, caption) = describe(ctx, self.toggle, on);
+        let (on, (glyph, title, caption)) = match self.about {
+            About::Radio(toggle) => {
+                let on = state(ctx, toggle).unwrap_or(false);
+                (on, describe(ctx, toggle, on))
+            }
+            About::Ethernet => (
+                true,
+                (ETHERNET, "Ethernet".to_owned(), "Connected".to_owned()),
+            ),
+        };
         let ink = if on { on_accent(ctx) } else { ctx.primary() };
         if on {
             self.button.set_color(ctx.accent, 1.0)?;
@@ -239,15 +260,21 @@ fn describe(ctx: &Ctx, toggle: Toggle, on: bool) -> (char, String, String) {
     let off = || "Off".to_owned();
     if toggle == Toggle::Wifi {
         let network = ctx.store.network.as_ref();
-        return match network.filter(|network| network.link == Link::Wifi) {
+        // Joined, whether or not the traffic goes over it.
+        let joined = |network: &&Network| network.link == Link::Wifi || !network.ssid.is_empty();
+        return match network.filter(joined) {
             Some(network) if on => {
                 let name = if network.ssid.is_empty() {
                     "Wi-Fi".to_owned()
                 } else {
                     network.ssid.clone()
                 };
+                let wireless = Network {
+                    link: Link::Wifi,
+                    ..network.clone()
+                };
                 (
-                    nutch_core::network::glyph(network),
+                    nutch_core::network::glyph(&wireless),
                     name,
                     "Connected".to_owned(),
                 )
@@ -603,8 +630,16 @@ impl Controls {
                     .collect()
             })
             .unwrap_or_default();
+        let wired = ctx
+            .store
+            .network
+            .as_ref()
+            .is_some_and(|network| network.link == Link::Ethernet);
+        // A machine without Wi-Fi still has its wire.
+        let ethernet = wired && config.toggles.iter().any(|name| name == "wifi");
         Structure {
             toggles,
+            ethernet,
             sliders,
             power: parse(&config.power, Power::from_name),
             layouts,
@@ -631,18 +666,24 @@ impl Controls {
         let radius = ctx.px(t.radius.island_max - t.island.padding);
         let mut top = padding;
 
-        // Wi-Fi and Bluetooth.
-        let radios: Vec<Toggle> = wanted
+        // Wi-Fi, the wire and Bluetooth.
+        let mut cards: Vec<About> = wanted
             .toggles
             .iter()
             .copied()
             .filter(|&toggle| is_radio(toggle))
+            .map(About::Radio)
             .collect();
-        if !radios.is_empty() {
+        if wanted.ethernet {
+            let wifi = About::Radio(Toggle::Wifi);
+            let after = cards.iter().position(|&card| card == wifi);
+            cards.insert(after.map_or(0, |index| index + 1), About::Ethernet);
+        }
+        if !cards.is_empty() {
             let height = ctx.px(CARD);
-            let areas = columns(padding, inner, gap, radios.len(), top, height);
-            for (toggle, area) in radios.into_iter().zip(areas) {
-                self.cards.push(Card::new(ctx, &self.body, toggle, area)?);
+            let areas = columns(padding, inner, gap, cards.len(), top, height);
+            for (about, area) in cards.into_iter().zip(areas) {
+                self.cards.push(Card::new(ctx, &self.body, about, area)?);
             }
             top += height + gap;
         }
@@ -1042,7 +1083,10 @@ impl Page for Controls {
         // The round button switches a radio; the rest of its card grows into
         // its list.
         if let Some(card) = self.cards.iter().find(|card| card.area.holds(x, y)) {
-            let (toggle, area) = (card.toggle, card.area);
+            let About::Radio(toggle) = card.about else {
+                return Some(Action::Open(ETHERNET_SETTINGS.to_owned()));
+            };
+            let area = card.area;
             let on_button = card.button_area.holds(x, y);
             let (kind, switch) = if toggle == Toggle::Wifi {
                 (Kind::Wifi, Action::ToggleWifi)

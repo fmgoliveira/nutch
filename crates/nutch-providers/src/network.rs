@@ -361,10 +361,13 @@ fn read(wlan: Option<&Wlan>) -> Network {
     };
     let ip = address_of(&profile).unwrap_or_default();
     if !profile.IsWlanConnectionProfile().unwrap_or(false) {
+        // Wi-Fi usually stays joined beside a wire.
+        let (ssid, quality) = wlan.and_then(Wlan::connected).unwrap_or_default();
         return Network {
             link: Link::Ethernet,
+            ssid,
+            quality,
             ip,
-            ..offline
         };
     }
     let bars = || {
