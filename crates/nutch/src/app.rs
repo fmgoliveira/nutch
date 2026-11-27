@@ -487,6 +487,10 @@ impl App {
         for effect in window.handle(event, &self.config) {
             self.effect(island, effect);
         }
+        // A view that waits to be looked at is drawn now.
+        if !was_open && self.islands.get(island).is_some_and(IslandWindow::expanded) {
+            self.refresh();
+        }
         if was_open && self.islands.get(island).is_some_and(|w| !w.expanded()) {
             let wait = tokens::get().motion.content.out_ms + SETTLE_AFTER_MS;
             self.arm(SETTLE_TIMER, wait as u32);
