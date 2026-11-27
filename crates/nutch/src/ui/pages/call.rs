@@ -179,7 +179,7 @@ impl Call {
             true => (t.color.glass.tint, 1.0),
             false => ctx.primary(),
         };
-        let picture = glyph(ctx, microphone, TypeToken::DisplayLg, ink)?;
+        let picture = glyph(ctx, microphone, TypeToken::IconLarge, ink)?;
         place(
             picture.visual(),
             area.left + (side - picture.size().0) / 2.0,

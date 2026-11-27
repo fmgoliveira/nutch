@@ -28,6 +28,8 @@ pub enum TypeToken {
     Icon,
     IconToggle,
     IconMediaControls,
+    /// An icon the size of `display_lg`, for the call's mute tile.
+    IconLarge,
 }
 
 impl TypeToken {
@@ -46,6 +48,7 @@ impl TypeToken {
             TypeToken::Icon => (t.icon.size, 400),
             TypeToken::IconToggle => (t.icon.size_toggle, 400),
             TypeToken::IconMediaControls => (t.icon.size_media_controls, 400),
+            TypeToken::IconLarge => (scale.display_lg.size, 400),
         }
     }
 
@@ -54,7 +57,10 @@ impl TypeToken {
         match self {
             TypeToken::DisplayLg | TypeToken::DisplayMd | TypeToken::Title => Family::Display,
             TypeToken::Body | TypeToken::Compact | TypeToken::Caption => Family::Text,
-            TypeToken::Icon | TypeToken::IconToggle | TypeToken::IconMediaControls => Family::Icons,
+            TypeToken::Icon
+            | TypeToken::IconToggle
+            | TypeToken::IconMediaControls
+            | TypeToken::IconLarge => Family::Icons,
         }
     }
 }
@@ -118,6 +124,18 @@ impl<K: Clone + Eq + Hash, V: Clone> BoundedCache<K, V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_icon_size_uses_the_icon_font() {
+        for token in [
+            TypeToken::Icon,
+            TypeToken::IconToggle,
+            TypeToken::IconMediaControls,
+            TypeToken::IconLarge,
+        ] {
+            assert_eq!(token.family(), Family::Icons, "{token:?}");
+        }
+    }
 
     #[test]
     fn shortens_by_characters() {
