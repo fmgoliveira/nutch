@@ -67,16 +67,6 @@ pub fn crossed(before: &Battery, now: &Battery, levels: &[u8]) -> Option<u8> {
         .min()
 }
 
-/// `1 h 5 min`, `45 min`.
-pub fn natural_time(seconds: u32) -> String {
-    let minutes = seconds.div_ceil(60);
-    match (minutes / 60, minutes % 60) {
-        (0, m) => format!("{m} min"),
-        (h, 0) => format!("{h} h"),
-        (h, m) => format!("{h} h {m} min"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,12 +115,5 @@ mod tests {
         assert_eq!(glyph(55, false), '\u{E855}');
         assert_eq!(glyph(100, false), '\u{E83F}');
         assert_eq!(glyph(100, true), '\u{EA93}');
-    }
-
-    #[test]
-    fn writes_time_naturally() {
-        assert_eq!(natural_time(2700), "45 min");
-        assert_eq!(natural_time(3600), "1 h");
-        assert_eq!(natural_time(3900), "1 h 5 min");
     }
 }

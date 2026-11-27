@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use nutch_core::action::Action;
 use nutch_core::controls::{
-    CONFIRM_MS, Overlay, Power, Slider, Toggle, battery_line, confirmed, parse, value_at, wheeled,
+    CONFIRM_MS, Overlay, Power, Slider, Toggle, confirmed, parse, value_at, wheeled,
 };
 use nutch_core::hit::Button;
 use nutch_core::network::Link;
@@ -925,7 +925,7 @@ impl Controls {
             )?;
             ctx.set_label(
                 text,
-                &battery_line(battery),
+                &format!("{}%", battery.percent),
                 TypeToken::Compact,
                 ctx.primary(),
             )?;

@@ -1,8 +1,6 @@
 //! The Controls view: what it can show, and the arithmetic of its sliders and
 //! power buttons.
 
-use crate::power::{Battery, natural_time};
-
 /// One notch of a classic wheel.
 const WHEEL_DELTA: i32 = 120;
 /// `docs/DESIGN.md#components`: the wheel over a slider moves it by this much.
@@ -117,19 +115,6 @@ pub fn wheeled(value: u8, delta: i32) -> u8 {
     (i32::from(value) + notches * WHEEL_STEP).clamp(0, 100) as u8
 }
 
-/// `87% · −12 W · 3 h 20 min`, leaving out what is not known.
-pub fn battery_line(battery: &Battery) -> String {
-    let mut parts = vec![format!("{}%", battery.percent)];
-    if let Some(watts) = battery.watts.filter(|watts| watts.abs() >= 0.5) {
-        let sign = if watts < 0.0 { "\u{2212}" } else { "+" };
-        parts.push(format!("{sign}{:.0} W", watts.abs()));
-    }
-    if let Some(seconds) = battery.seconds_left.filter(|_| !battery.on_ac) {
-        parts.push(natural_time(seconds));
-    }
-    parts.join(" \u{b7} ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,27 +149,5 @@ mod tests {
         assert_eq!(wheeled(50, 30), 52);
         assert_eq!(wheeled(99, 120), 100);
         assert_eq!(wheeled(1, -120), 0);
-    }
-
-    #[test]
-    fn says_what_the_battery_is_doing() {
-        let battery = Battery {
-            percent: 87,
-            on_ac: false,
-            charging: false,
-            watts: Some(-12.3),
-            seconds_left: Some(12000),
-            mode: None,
-        };
-        assert_eq!(
-            battery_line(&battery),
-            "87% \u{b7} \u{2212}12 W \u{b7} 3 h 20 min"
-        );
-        let plugged = Battery {
-            on_ac: true,
-            watts: Some(0.0),
-            ..battery
-        };
-        assert_eq!(battery_line(&plugged), "87%");
     }
 }

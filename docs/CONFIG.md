@@ -33,7 +33,7 @@ The Home view's right tile. With `widgets.weather.location: auto` Windows is ask
 
 While a line is typed, a window of Nutch's own off the screen has the keyboard, and the island stays open.
 
-Below them are the keyboard layouts (only with more than one), the battery (percent, watts, time left) and the Windows power mode.
+Below them are the keyboard layouts (only with more than one), the battery and its percent and the Windows power mode.
 
 Do not disturb and changing the default audio device use undocumented Windows interfaces, so a Windows update can break them; they then do nothing and say why in the log.
 
