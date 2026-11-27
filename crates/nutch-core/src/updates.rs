@@ -168,6 +168,12 @@ fn safe(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "._-+".contains(c))
 }
 
+/// The event "Update all" sets when it is through, so that the source is
+/// asked again at once.
+pub fn done_event(source: Source) -> String {
+    format!(r"Local\nutch-updated-{}", source.name().replace(' ', "_"))
+}
+
 /// The PowerShell lines "Update all" runs; `None` where there is no command.
 pub fn script(source: Source, packages: &[Package]) -> Option<String> {
     let ids = packages.iter().map(|p| p.id.as_str()).filter(|id| safe(id));
@@ -178,7 +184,14 @@ pub fn script(source: Source, packages: &[Package]) -> Option<String> {
         Source::Scoop => ids.map(|id| format!("scoop update '{id}'")).collect(),
         Source::Windows => Vec::new(),
     };
-    (!lines.is_empty()).then(|| lines.join("\n"))
+    (!lines.is_empty()).then(|| {
+        let event = done_event(source);
+        // Without Nutch listening there is nothing to tell.
+        format!(
+            "{}\ntry {{ $null = [Threading.EventWaitHandle]::OpenExisting('{event}').Set() }} catch {{}}",
+            lines.join("\n")
+        )
+    })
 }
 
 /// `winget 11 · scoop 1`, of the sources that have any.
@@ -264,10 +277,15 @@ vim  9.0                              gawk
     #[test]
     fn writes_only_safe_commands() {
         let list = [package("a.b"), package("x'; calc")];
+        // The one command, then the word that it is done.
+        let lines = script(Source::Winget, &list).unwrap();
+        let (command, done) = lines.split_once('\n').unwrap();
         assert_eq!(
-            script(Source::Winget, &list).unwrap(),
+            command,
             "winget upgrade --id 'a.b' --exact --include-unknown"
         );
+        assert!(done.contains(r"OpenExisting('Local\nutch-updated-winget').Set()"));
+        assert!(!done.contains('\n'));
         assert_eq!(script(Source::Windows, &list), None);
         assert_eq!(
             summary([(&Source::Winget, 11), (&Source::Scoop, 0)]),

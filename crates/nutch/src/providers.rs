@@ -47,6 +47,7 @@ pub struct Commands {
     pub power: Option<power::Commands>,
     pub dnd: Option<dnd::Commands>,
     pub notifications: Option<notifications::Commands>,
+    pub updates: Option<updates::Commands>,
 }
 
 /// Starts a polled provider, which waits until the screen asks for it.
@@ -146,8 +147,9 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         commands.notifications = Some(handle);
     }
     if has_view(config, View::Inbox) || used(config, "updates_badge") {
-        let provider = updates::UpdatesProvider::new();
+        let (provider, handle) = updates::UpdatesProvider::new();
         start(host, Box::new(provider), tx, config);
+        commands.updates = Some(handle);
     }
     // Popups for notifications stay away while Do not disturb is on.
     if (has_view(config, View::Tray) || controls) && config.widgets.tray.hook {

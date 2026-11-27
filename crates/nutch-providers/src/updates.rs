@@ -6,6 +6,8 @@
 use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::Duration;
@@ -13,14 +15,17 @@ use std::time::Duration;
 use nutch_core::config::Updates as Settings;
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
-use nutch_core::updates::{Package, Source, parse_scoop, parse_winget, without};
+use nutch_core::updates::{Package, Source, done_event, parse_scoop, parse_winget, without};
 use serde::{Deserialize, Serialize};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
-use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows::Win32::System::Threading::{
+    CREATE_NO_WINDOW, CreateEventW, INFINITE, SetEvent, WaitForSingleObject,
+};
 use windows::Win32::System::UpdateAgent::{IUpdateSession, UpdateSession};
-use windows::core::BSTR;
+use windows::core::{BSTR, HSTRING};
 
 use crate::http::{read_cache, unix_now, write_cache};
 use crate::job::Job;
@@ -35,22 +40,52 @@ const SETTLE: u64 = 30;
 const RETRY: u64 = 900;
 /// No interval is shorter than this.
 const SHORTEST: u64 = 300;
+/// Looking at pending updates does not ask again within this.
+const FRESH: u64 = 60;
 
 enum Signal {
     Awake(bool),
+    /// An upgrade ran: ask now.
+    Done,
+    /// The updates are on screen: ask now if the answer is not fresh.
+    Look,
     Stop,
+}
+
+#[derive(Clone)]
+pub struct Commands(Vec<Sender<Signal>>);
+
+impl Commands {
+    /// The pending updates came on screen. They may have been installed some
+    /// other way since they were found.
+    pub fn look(&self) {
+        for sender in &self.0 {
+            // A thread without its command has ended.
+            let _ = sender.send(Signal::Look);
+        }
+    }
 }
 
 pub struct UpdatesProvider {
     senders: Vec<Sender<Signal>>,
+    receivers: Vec<Receiver<Signal>>,
+    /// The events "Update all" sets, each with a thread waiting on it.
+    events: Vec<isize>,
+    stopped: Arc<AtomicBool>,
 }
 
 impl UpdatesProvider {
     #[allow(clippy::new_without_default)]
-    pub fn new() -> Self {
-        Self {
-            senders: Vec::new(),
-        }
+    pub fn new() -> (Self, Commands) {
+        let (senders, receivers): (Vec<_>, Vec<_>) = (0..3).map(|_| mpsc::channel()).unzip();
+        let commands = Commands(senders.clone());
+        let provider = Self {
+            senders,
+            receivers,
+            events: Vec::new(),
+            stopped: Arc::default(),
+        };
+        (provider, commands)
     }
 
     fn all(&self, signal: impl Fn() -> Signal) {
@@ -58,6 +93,29 @@ impl UpdatesProvider {
             // A thread without its command has ended.
             let _ = sender.send(signal());
         }
+    }
+
+    /// Passes the end of an upgrade on to the thread of its source.
+    fn wait_for_upgrades(&mut self, source: Source, sender: Sender<Signal>) -> Result<()> {
+        let name = HSTRING::from(done_event(source));
+        // SAFETY: a named auto-reset event; the waiting thread closes it.
+        let event = unsafe { CreateEventW(None, false, false, &name)? }.0 as isize;
+        let stopped = self.stopped.clone();
+        thread::Builder::new()
+            .name(format!("upgraded {}", source.name()))
+            .spawn(move || {
+                let handle = HANDLE(event as *mut _);
+                // SAFETY: the handle stays open until this thread closes it.
+                while unsafe { WaitForSingleObject(handle, INFINITE) } == WAIT_OBJECT_0 {
+                    if stopped.load(Ordering::SeqCst) || sender.send(Signal::Done).is_err() {
+                        break;
+                    }
+                }
+                // SAFETY: nobody waits on it any more.
+                let _ = unsafe { CloseHandle(handle) };
+            })?;
+        self.events.push(event);
+        Ok(())
     }
 }
 
@@ -105,10 +163,14 @@ impl Provider for UpdatesProvider {
     }
 
     fn start(&mut self, tx: Sender<Msg>, cfg: &ProviderConfig) -> Result<()> {
-        let job = std::sync::Arc::new(Job::new()?);
-        for check in checks(&cfg.widgets.updates) {
-            let (signals, receiver) = mpsc::channel();
-            self.senders.push(signals);
+        let job = Arc::new(Job::new()?);
+        let receivers = std::mem::take(&mut self.receivers);
+        let checks = checks(&cfg.widgets.updates).into_iter().zip(receivers);
+        for (index, (check, receiver)) in checks.enumerate() {
+            // Windows Update has no command whose end could be told.
+            if check.source != Source::Windows {
+                self.wait_for_upgrades(check.source, self.senders[index].clone())?;
+            }
             let tx = tx.clone();
             let job = job.clone();
             thread::Builder::new()
@@ -125,6 +187,13 @@ impl Provider for UpdatesProvider {
 
     fn stop(&mut self) {
         self.all(|| Signal::Stop);
+        self.stopped.store(true, Ordering::SeqCst);
+        for event in self.events.drain(..) {
+            // SAFETY: its thread closes it only after waking up.
+            if let Err(err) = unsafe { SetEvent(HANDLE(event as *mut _)) } {
+                log::debug!("updates: {err}");
+            }
+        }
     }
 }
 
@@ -220,8 +289,12 @@ fn run(check: &Check, tx: &Sender<Msg>, job: &Job, receiver: &Receiver<Signal>) 
         tx.send(Msg::Updates(source, packages)).is_ok()
     };
     let mut due = unix_now() + SETTLE;
+    // When it was last asked, and whether anything was pending then.
+    let (mut asked, mut pending) = (0, false);
     if let Some(cached) = read_cache::<Cached>(&cache) {
         due = due.max(cached.checked + check.interval);
+        asked = cached.checked;
+        pending = !cached.packages.is_empty();
         if !send(cached.packages) {
             return;
         }
@@ -234,10 +307,12 @@ fn run(check: &Check, tx: &Sender<Msg>, job: &Job, receiver: &Receiver<Signal>) 
             match receiver.recv_timeout(Duration::from_secs(wait)) {
                 Ok(signal) => signal,
                 Err(RecvTimeoutError::Timeout) => {
+                    asked = unix_now();
                     match read(source, job) {
                         Ok(packages) => {
                             log::info!("{}: {} to update", source.name(), packages.len());
                             due = unix_now() + check.interval;
+                            pending = !packages.is_empty();
                             write_cache(
                                 &cache,
                                 &Cached {
@@ -266,6 +341,11 @@ fn run(check: &Check, tx: &Sender<Msg>, job: &Job, receiver: &Receiver<Signal>) 
         };
         match signal {
             Signal::Awake(now) => awake = now,
+            Signal::Done => due = unix_now(),
+            Signal::Look if pending && unix_now().saturating_sub(asked) >= FRESH => {
+                due = unix_now();
+            }
+            Signal::Look => {}
             Signal::Stop => return,
         }
     }
