@@ -6,6 +6,7 @@ members = [
     "crates/nutch-providers",
     "crates/nutch-render",
     "crates/nutch-settings",
+    "crates/nutch-trayhook",
 ]
 
 [workspace.package]

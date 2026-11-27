@@ -57,6 +57,14 @@ A source whose command is missing stays silent. Checks run only while a profile 
 
 The Inbox lists the sources that have updates. "Update all" opens a terminal that stays open and upgrades the listed packages by name (so exclusions hold); for Windows Update it opens its Settings page. `updates_badge` shows while anything is pending, and once a day a popup (`activities.updates.available`) sums them up, 90 s after the first source answers.
 
+## Tray view
+
+With `widgets.tray.hook` on (the default) and a profile that lists the Tray view, `nutch_trayhook.dll` (next to `nutch.exe`) is loaded into Explorer and copies the notification icons to Nutch (D27, `research/tray.md`). Left, double, right and middle clicks go to the application. Icons hidden by their application are left out, and a few applications only appear after they restart. Windows removes the hook when Nutch exits.
+
+With it off, the view is one button that opens Windows' own overflow (Win+B, then Enter).
+
+Security software may object to a library loaded into Explorer. If it does, turn the switch off; do not work around it.
+
 ## Claude usage
 
 The `claude` widget is a ring of the 5-hour or 7-day usage (`widgets.claude.ring`); right-click switches, middle-click fetches now, and a dot marks figures that are stale because Claude Code's token has expired. Nutch reads the token from `%CLAUDE_CONFIG_DIR%` or `~/.claude/.credentials.json`, never renews or logs it, and sends it only to `api.anthropic.com`. It asks every `interval`, unless the cached answer is younger than `cache_ttl`. Without a credentials file the widget and its System view tile are absent. The `claude.threshold` popup fires when the 5-hour, 7-day or a per-model limit goes up past a level of `activities.claude.threshold.at`, or of `widgets.claude.thresholds` when `at` is not set.
@@ -157,6 +165,7 @@ widgets:               # per-widget options; each widget issue defines its block
     toggles: [wifi, bluetooth, dnd, mic_mute]
     sliders: [volume, brightness, mic]
     power: [lock, sleep, restart, shutdown]
+  tray: { hook: true }           # false: the Tray view opens Windows' own overflow
 
 scripts: []            # script widgets, see docs/SCRIPTS.md
 hooks: { enabled: false, port: 18923 }   # local hook endpoint, loopback only

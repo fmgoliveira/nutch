@@ -20,7 +20,7 @@ $ErrorActionPreference = 'Stop'
 $stage = Join-Path $Out "nutch-$Version"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force -Confirm:$false }
 New-Item -ItemType Directory -Force $stage | Out-Null
-foreach ($exe in 'nutch.exe', 'nutch-settings.exe') {
+foreach ($exe in 'nutch.exe', 'nutch-settings.exe', 'nutch_trayhook.dll') {
     Copy-Item (Join-Path $Build $exe) $stage
 }
 Copy-Item (Join-Path $PSScriptRoot '..\packaging\assets') $stage -Recurse

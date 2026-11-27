@@ -152,7 +152,7 @@ The state machine is a pure function `(State, Event, Config) -> (State, Vec<Effe
 | Claude usage | See D14 | Every 60 s, cache 120 s on disk; status page `https://status.claude.com/api/v2/status.json` optional |
 | Notifications | `UserNotificationListener`; `NotificationChanged`, else (Windows refuses it to desktop apps) the undocumented `WNF_SHEL_NOTIFICATIONS` states, as YASB | Push |
 | Updates | `winget upgrade` / `scoop status` parsing; Windows Update via `Microsoft.Update.Session` COM `IUpdateSearcher::Search("IsInstalled=0")` | 4 h / 4 h / 24 h, background thread |
-| Tray | Research issue first | TBD |
+| Tray | A `WH_CALLWNDPROC` hook of our own on Explorer's taskbar thread copies `Shell_NotifyIcon` messages to a hidden window (D27); clicks go back through each icon's callback message | Push |
 
 All timers pause when the session is locked or the display is off (`WTSRegisterSessionNotification`, `GUID_CONSOLE_DISPLAY_STATE`).
 

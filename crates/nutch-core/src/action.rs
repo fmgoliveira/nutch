@@ -32,6 +32,14 @@ pub enum Action {
     Wifi(crate::wifi::Command),
     /// Something for the Bluetooth devices.
     Bluetooth(crate::bluetooth::Command),
+    /// A click on a notification icon.
+    Tray {
+        key: crate::tray::Key,
+        button: crate::hit::Button,
+        double: bool,
+    },
+    /// Open Windows' own overflow of notification icons.
+    TrayOverflow,
     /// Run a source's "Update all".
     UpdateAll(crate::updates::Source),
     /// Open the island on this view.

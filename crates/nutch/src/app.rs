@@ -30,6 +30,7 @@ use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens::{self, Rgb};
 use nutch_core::updates::{self, Package, Source};
 use nutch_providers::audio;
+use nutch_providers::tray as tray_icons;
 use windows::System::DispatcherQueueController;
 use windows::UI::Composition::Compositor;
 use windows::Win32::Foundation::{HWND, POINT};
@@ -367,6 +368,28 @@ impl App {
                     bluetooth.manage(command);
                 }
                 self.refresh();
+            }
+            Action::Tray {
+                key,
+                button,
+                double,
+            } => {
+                let icon = self.store.tray.iter().find(|icon| icon.key == key).cloned();
+                if let Some(icon) = icon {
+                    // The island steps aside for what the application opens.
+                    self.broadcast(Event::Escape);
+                    let press = match button {
+                        Button::Left if double => tray_icons::Press::Double,
+                        Button::Left => tray_icons::Press::Left,
+                        Button::Right => tray_icons::Press::Right,
+                        Button::Middle => tray_icons::Press::Middle,
+                    };
+                    tray_icons::press(&icon, press);
+                }
+            }
+            Action::TrayOverflow => {
+                self.broadcast(Event::Escape);
+                system::open_overflow();
             }
             Action::UpdateAll(source) => {
                 self.broadcast(Event::Escape);
@@ -1029,6 +1052,10 @@ impl App {
             Msg::Bluetooth(state) => self.on_bluetooth(state),
             Msg::Notifications(inbox) => self.on_notifications(inbox),
             Msg::Updates(source, packages) => self.on_updates(source, packages),
+            Msg::Tray(icons) => {
+                self.store.tray = icons;
+                self.refresh();
+            }
             Msg::WifiScan(scan) => {
                 self.store.wifi = scan;
                 self.refresh();

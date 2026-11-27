@@ -16,6 +16,10 @@ use windows::Win32::System::SystemServices::GUID_POWER_SAVING_STATUS;
 use windows::Win32::System::Threading::{
     CreateEventW, INFINITE, RegisterWaitForSingleObject, UnregisterWaitEx, WT_EXECUTEONLYONCE,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_B,
+    VK_LWIN, VK_RETURN,
+};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::DEVICE_NOTIFY_WINDOW_HANDLE;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -192,4 +196,42 @@ impl Drop for DeviceWatch {
             let _ = CloseHandle(self.event);
         }
     }
+}
+
+/// Opens Windows' overflow of notification icons: Win+B puts the focus on its
+/// button, and Enter presses it. Only ever in answer to a click.
+pub fn open_overflow() {
+    let key = |key: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: key,
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    Default::default()
+                },
+                ..Default::default()
+            },
+        },
+    };
+    let focus = [
+        key(VK_LWIN, false),
+        key(VK_B, false),
+        key(VK_B, true),
+        key(VK_LWIN, true),
+    ];
+    let enter = [key(VK_RETURN, false), key(VK_RETURN, true)];
+    // SAFETY: complete keyboard inputs, each pressed key released.
+    unsafe {
+        SendInput(&focus, size_of::<INPUT>() as i32);
+    }
+    std::thread::spawn(move || {
+        // The taskbar takes a moment to take the focus.
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        // SAFETY: as above.
+        unsafe {
+            SendInput(&enter, size_of::<INPUT>() as i32);
+        }
+    });
 }

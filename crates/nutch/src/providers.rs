@@ -7,10 +7,10 @@ use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Host, Provider, ProviderConfig};
 use nutch_core::tokens;
 
-use crate::ui::pages::inbox;
+use crate::ui::pages::{inbox, tray as tray_view};
 use nutch_providers::{
     audio, bluetooth, brightness, claude, disk, dnd, glazewm, gpu, hooks, media, network,
-    notifications, power, scripts, stats, traffic, updates, weather,
+    notifications, power, scripts, stats, traffic, tray, updates, weather,
 };
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
@@ -144,6 +144,11 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         let (provider, handle) = notifications::NotificationsProvider::new(side);
         start(host, Box::new(provider), tx, config);
         commands.notifications = Some(handle);
+    }
+    if has_view(config, View::Tray) && config.widgets.tray.hook {
+        let side = (tray_view::ICON * scale).round() as u32;
+        let provider = tray::TrayProvider::new(side);
+        start(host, Box::new(provider), tx, config);
     }
     if has_view(config, View::Inbox) || used(config, "updates_badge") {
         let provider = updates::UpdatesProvider::new();
