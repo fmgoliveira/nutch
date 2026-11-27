@@ -10,7 +10,8 @@ pub enum Link {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Network {
     pub link: Link,
-    /// The Wi-Fi network name; empty otherwise or if Windows withholds it.
+    /// The Wi-Fi network name, also of one joined beside a wired connection;
+    /// empty without one or if Windows withholds it.
     pub ssid: String,
     /// Wi-Fi signal, 0 to 100.
     pub quality: u8,

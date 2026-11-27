@@ -68,6 +68,12 @@ impl Wlan {
 
     /// The signal of the first connected interface, if Windows will tell.
     pub fn quality(&self) -> Option<u8> {
+        self.connected().map(|(_, quality)| quality)
+    }
+
+    /// The network name and signal of the first connected interface, if
+    /// Windows will tell.
+    pub fn connected(&self) -> Option<(String, u8)> {
         let (guid, _) = self.interfaces().into_iter().find(|&(_, on)| on)?;
         // SAFETY: the answer is allocated by the API, read only if large
         // enough, and freed.
@@ -86,15 +92,18 @@ impl Wlan {
             if status != 0 || data.is_null() {
                 return None;
             }
-            let quality = (size as usize >= size_of::<WLAN_CONNECTION_ATTRIBUTES>()).then(|| {
+            let found = (size as usize >= size_of::<WLAN_CONNECTION_ATTRIBUTES>()).then(|| {
                 let attributes = &*data.cast::<WLAN_CONNECTION_ATTRIBUTES>();
-                attributes
-                    .wlanAssociationAttributes
-                    .wlanSignalQuality
-                    .min(100) as u8
+                let association = &attributes.wlanAssociationAttributes;
+                let ssid = &association.dot11Ssid;
+                let length = (ssid.uSSIDLength as usize).min(ssid.ucSSID.len());
+                (
+                    String::from_utf8_lossy(&ssid.ucSSID[..length]).into_owned(),
+                    association.wlanSignalQuality.min(100) as u8,
+                )
             });
             WlanFreeMemory(data);
-            quality
+            found
         }
     }
 
