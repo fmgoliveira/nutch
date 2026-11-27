@@ -354,6 +354,8 @@ fn read(wlan: Option<&Wlan>) -> Network {
         ssid: String::new(),
         quality: 0,
         ip: String::new(),
+        name: String::new(),
+        speed: 0,
     };
     // Without a connection this is an error.
     let Ok(profile) = NetworkInformation::GetInternetConnectionProfile() else {
@@ -368,6 +370,14 @@ fn read(wlan: Option<&Wlan>) -> Network {
             ssid,
             quality,
             ip,
+            name: profile
+                .ProfileName()
+                .map(|name| name.to_string())
+                .unwrap_or_default(),
+            speed: profile
+                .NetworkAdapter()
+                .and_then(|adapter| adapter.InboundMaxBitsPerSecond())
+                .unwrap_or(0),
         };
     }
     let bars = || {
@@ -382,6 +392,8 @@ fn read(wlan: Option<&Wlan>) -> Network {
             .unwrap_or_default(),
         quality: wlan.and_then(Wlan::quality).or_else(bars).unwrap_or(0),
         ip,
+        name: String::new(),
+        speed: 0,
     }
 }
 

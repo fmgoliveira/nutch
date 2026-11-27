@@ -49,7 +49,7 @@ const ARMED_OPACITY: f32 = 0.45;
 const WIFI: char = '\u{E701}';
 const BLUETOOTH: char = '\u{E702}';
 const ETHERNET: char = '\u{E839}';
-/// Where a click on the wired connection's card leads.
+/// Windows' own page of the wired connection.
 const ETHERNET_SETTINGS: &str = "ms-settings:network-ethernet";
 const DND: char = '\u{E7ED}';
 const TRAY: char = '\u{E8A9}';
@@ -1083,10 +1083,13 @@ impl Page for Controls {
         // The round button switches a radio; the rest of its card grows into
         // its list.
         if let Some(card) = self.cards.iter().find(|card| card.area.holds(x, y)) {
-            let About::Radio(toggle) = card.about else {
-                return Some(Action::Open(ETHERNET_SETTINGS.to_owned()));
-            };
             let area = card.area;
+            let About::Radio(toggle) = card.about else {
+                return match button {
+                    Button::Left => self.open_kind(ctx, Kind::Ethernet, area),
+                    _ => Some(Action::Open(ETHERNET_SETTINGS.to_owned())),
+                };
+            };
             let on_button = card.button_area.holds(x, y);
             let (kind, switch) = if toggle == Toggle::Wifi {
                 (Kind::Wifi, Action::ToggleWifi)
