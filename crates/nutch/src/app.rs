@@ -40,7 +40,7 @@ use windows::Win32::System::WinRT::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetCursorPos, GetMessageW, KillTimer, MSG, PostQuitMessage, SetTimer,
-    TranslateMessage, WM_CHAR, WM_HOTKEY, WM_INPUT, WM_MOUSEMOVE, WM_TIMER,
+    TranslateMessage, WM_CHAR, WM_HOTKEY, WM_INPUT, WM_MOUSEMOVE, WM_SYSCHAR, WM_TIMER,
 };
 use windows::core::Result;
 
@@ -55,6 +55,7 @@ use crate::keys;
 use crate::language;
 use crate::lock_keys::{self, Locks};
 use crate::logger;
+use crate::menu::{self, Menu};
 use crate::monitors;
 use crate::open_app;
 use crate::paint::Paint;
@@ -62,7 +63,7 @@ use crate::power_actions;
 use crate::providers::{self, Commands};
 use crate::system;
 use crate::text_input::TextInput;
-use crate::tray::{self, Menu};
+use crate::tray;
 use crate::ui::Shared;
 use crate::update_all;
 use crate::window::{self, REBUILD_TIMER, Window, session_event};
@@ -175,8 +176,8 @@ struct App {
     /// The island taking typed text, and the window that has the keyboard.
     typing: Option<(usize, TextInput)>,
     pinned: Option<Pinned>,
-    /// A menu to show once the application is no longer borrowed.
-    menu: Option<Menu>,
+    /// The open menu, with the drawing device it made if there was none.
+    menu: Option<(menu::Popup, Option<Paint>)>,
     /// The lock keys as last read.
     locks: Locks,
     /// The window the layout was last read from.
@@ -213,6 +214,7 @@ impl App {
 
     /// Replaces every island window with a fresh one for the current monitors.
     fn rebuild(&mut self) {
+        self.close_menu();
         // A stashed island stays stashed through it.
         let stashed: Vec<String> = self
             .islands
@@ -312,9 +314,7 @@ impl App {
         self.store
             .media
             .as_ref()
-            .filter(|media| {
-                media.playing && appearance.media_tint && appearance.media_tint_accent
-            })
+            .filter(|media| media.playing && appearance.media_tint && appearance.media_tint_accent)
             .and_then(|media| media.tint)
             .and_then(accent::album)
             // Light glass takes album colors darker (D35).
@@ -1075,8 +1075,76 @@ impl App {
         }
     }
 
-    fn command(&mut self, command: tray::Command) {
-        use tray::Command;
+    fn open_menu(&mut self, kind: Menu) {
+        self.close_menu();
+        // While paused there are no islands and nothing to draw with.
+        let own = match self.paint {
+            Some(_) => None,
+            None => match Paint::new(&self.compositor, &self.controller) {
+                Ok(paint) => Some(paint),
+                Err(err) => return log::warn!("no menu: {err}"),
+            },
+        };
+        let Some(paint) = own.as_ref().or(self.paint.as_ref()) else {
+            return;
+        };
+        if let Some(own) = &own {
+            let soft = tokens::get().color.accent_tile_opacity;
+            if let Err(err) = own.accents.set(self.accent, soft, None) {
+                log::warn!("accent: {err}");
+            }
+        }
+        let shared = Shared {
+            compositor: &self.compositor,
+            paint,
+            config: &self.config,
+            store: &self.store,
+            accent: self.accent,
+        };
+        let popup = menu::Popup::new(
+            kind,
+            &self.compositor,
+            &self.controller,
+            &shared,
+            self.look.acrylic,
+        );
+        match popup {
+            Ok(popup) => self.menu = Some((popup, own)),
+            Err(err) => log::warn!("no menu: {err}"),
+        }
+    }
+
+    fn close_menu(&mut self) {
+        if let Some((popup, _paint)) = self.menu.take() {
+            popup.close();
+        }
+    }
+
+    /// Returns whether the message was consumed.
+    fn menu_message(&mut self, message: &MSG) -> bool {
+        let Some((popup, _)) = &mut self.menu else {
+            return false;
+        };
+        let answer = popup.message(message);
+        self.menu_answer(answer);
+        // Dispatching it would only beep; the rest goes on, so that keys
+        // become characters.
+        message.message == WM_SYSCHAR
+    }
+
+    fn menu_answer(&mut self, answer: menu::Answer) {
+        match answer {
+            menu::Answer::Stay => {}
+            menu::Answer::Close => self.close_menu(),
+            menu::Answer::Choose(command) => {
+                self.close_menu();
+                self.command(command);
+            }
+        }
+    }
+
+    fn command(&mut self, command: menu::Command) {
+        use menu::Command;
         match command {
             Command::Settings => open_settings(None),
             Command::TogglePause => {
@@ -1137,6 +1205,13 @@ impl App {
                 self.event(island, Event::OpenHotkey);
             }
             hotkeys::STASH => self.broadcast(Event::StashHotkey),
+            // An open menu is what Esc closes first.
+            hotkeys::ESCAPE if self.menu.is_some() => {
+                if let Some((menu, _)) = &mut self.menu {
+                    let answer = menu.escape();
+                    self.menu_answer(answer);
+                }
+            }
             // While a line is typed, Esc only gives up on it.
             hotkeys::ESCAPE if self.typing.is_some() => self.typed('\u{1b}'),
             hotkeys::ESCAPE => self.dismiss(Event::Escape),
@@ -1155,6 +1230,10 @@ impl App {
     }
 
     fn mouse_down(&mut self, x: i32, y: i32) {
+        // A click on the menu is not a click outside the island.
+        if self.menu.as_ref().is_some_and(|(m, _)| m.contains(x, y)) {
+            return;
+        }
         // A click on an expanded island is that island's business.
         if self
             .islands
@@ -1684,8 +1763,9 @@ impl App {
                     }
                     None if button == Button::Left => Event::Click,
                     None if button == Button::Right => {
-                        self.menu = Some(Menu::Island);
-                        return;
+                        // The island must not open under the menu.
+                        self.event(island, Event::ControlUsed);
+                        return self.open_menu(Menu::Island);
                     }
                     None => return,
                 }
@@ -1778,9 +1858,21 @@ impl App {
                     return true;
                 }
                 window::WM_APP_TRAY_MENU => {
-                    self.menu = Some(Menu::Tray {
+                    self.open_menu(Menu::Tray {
                         paused: self.hidden,
                     });
+                    return true;
+                }
+                window::WM_APP_MENU_CLOSE => {
+                    // Not a menu that has been replaced since.
+                    let of = message.wParam.0;
+                    if self
+                        .menu
+                        .as_ref()
+                        .is_some_and(|(m, _)| m.hwnd().0 as usize == of)
+                    {
+                        self.close_menu();
+                    }
                     return true;
                 }
                 window::WM_APP_SECOND_LAUNCH => {
@@ -1838,6 +1930,13 @@ impl App {
                 self.typed(key);
             }
             return true;
+        }
+        if self
+            .menu
+            .as_ref()
+            .is_some_and(|(m, _)| m.hwnd() == message.hwnd)
+        {
+            return self.menu_message(message);
         }
         if !self.edge_message(message) {
             self.pointer_message(message);
@@ -2061,13 +2160,6 @@ fn message_loop() -> Result<()> {
             _ => {}
         }
         let consumed = with_app(|app| app.window_message(&message)) == Some(true);
-        // Shown here: a menu runs a message loop of its own.
-        let menu = with_app(|app| app.menu.take().map(|menu| (app.controller.hwnd(), menu)));
-        if let Some((window, menu)) = menu.flatten()
-            && let Some(command) = tray::show(window, menu)
-        {
-            with_app(|app| app.command(command));
-        }
         if !consumed {
             // The application is not borrowed here: dispatching may run queued
             // dispatcher work, which borrows it.

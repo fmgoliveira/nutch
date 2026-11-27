@@ -17,6 +17,7 @@ pub mod hit;
 pub mod hotkey;
 pub mod island;
 pub mod media;
+pub mod menu;
 pub mod msg;
 pub mod network;
 pub mod notifications;

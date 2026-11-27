@@ -104,7 +104,10 @@ mod tests {
         for color in [0x3C0000, 0xFF0000, 0x102060, 0xFFFF40, 0x20A040, 0x907060] {
             let (lightness, chroma, hue) = lch(album(Rgb(color)).unwrap());
             let before = lch(Rgb(color));
-            assert!((0.61..=0.81).contains(&lightness), "{color:06X} {lightness}");
+            assert!(
+                (0.61..=0.81).contains(&lightness),
+                "{color:06X} {lightness}"
+            );
             assert!(chroma >= 0.07, "{color:06X} {chroma}");
             assert!((hue - before.2).abs() < 0.05, "{color:06X} {hue}");
         }

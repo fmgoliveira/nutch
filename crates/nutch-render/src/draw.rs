@@ -6,8 +6,7 @@ use nutch_core::tokens::Rgb;
 use windows::UI::Composition::{
     CompositionColorBrush, CompositionDrawingSurface, CompositionEllipseGeometry,
     CompositionPathGeometry, CompositionRoundedRectangleGeometry, CompositionSpriteShape,
-    CompositionStretch, Compositor,
-    ShapeVisual, SpriteVisual,
+    CompositionStretch, Compositor, ShapeVisual, SpriteVisual,
 };
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT,

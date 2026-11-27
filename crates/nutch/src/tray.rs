@@ -1,45 +1,21 @@
-//! The notification area icon and the menus.
-//!
-//! Menus run their own message loop, so they are shown while the application
-//! is not borrowed.
+//! The notification area icon. Its menu is `crate::menu`.
 
 use std::cell::Cell;
 
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
     Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetSystemMetrics, HICON, IMAGE_ICON,
-    LR_DEFAULTCOLOR, LR_SHARED, LoadImageW, MF_CHECKED, MF_SEPARATOR, MF_STRING, PostMessageW,
-    RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow, TPM_NONOTIFY,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_NULL,
+    GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, LoadImageW,
+    RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON,
 };
 use windows::core::{PCWSTR, w};
 
 use crate::system;
 use crate::window::WM_APP_TRAY;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Command {
-    Settings,
-    TogglePause,
-    Reload,
-    OpenConfigFolder,
-    OpenLogs,
-    Quit,
-}
-
-/// Which menu to show.
-#[derive(Clone, Copy, Debug)]
-pub enum Menu {
-    /// From the notification area; `paused` checks its item.
-    Tray { paused: bool },
-    /// From a right-click on the island.
-    Island,
-}
 
 /// The message the shell sends when the taskbar is (re)created.
 pub fn taskbar_created() -> u32 {
@@ -135,71 +111,5 @@ impl Drop for Icon {
     fn drop(&mut self) {
         // SAFETY: removes the icon added for our window.
         let _ = unsafe { Shell_NotifyIconW(NIM_DELETE, &data(self.window)) };
-    }
-}
-
-fn items(menu: Menu) -> Vec<Option<(Command, PCWSTR, bool)>> {
-    match menu {
-        Menu::Island => vec![Some((Command::Settings, w!("Settings"), false))],
-        Menu::Tray { paused } => vec![
-            Some((Command::Settings, w!("Settings"), false)),
-            Some((Command::TogglePause, w!("Pause"), paused)),
-            Some((Command::Reload, w!("Reload config"), false)),
-            Some((Command::OpenConfigFolder, w!("Open config folder"), false)),
-            Some((Command::OpenLogs, w!("Open logs"), false)),
-            None,
-            Some((Command::Quit, w!("Quit"), false)),
-        ],
-    }
-}
-
-/// Shows a menu at the pointer and waits for the choice.
-pub fn show(window: HWND, menu: Menu) -> Option<Command> {
-    let items = items(menu);
-    // SAFETY: the menu is destroyed before returning; the strings are static.
-    unsafe {
-        let popup = CreatePopupMenu().ok()?;
-        for (index, item) in items.iter().enumerate() {
-            let result = match item {
-                Some((_, label, checked)) => {
-                    let mut flags = MF_STRING;
-                    if *checked {
-                        flags |= MF_CHECKED;
-                    }
-                    // Ids start at 1; 0 means nothing was chosen.
-                    AppendMenuW(popup, flags, index + 1, *label)
-                }
-                None => AppendMenuW(popup, MF_SEPARATOR, 0, None),
-            };
-            if let Err(err) = result {
-                log::warn!("menu: {err}");
-            }
-        }
-        let mut point = POINT::default();
-        let _ = GetCursorPos(&mut point);
-        // Without these two calls the menu does not close on an outside click.
-        let _ = SetForegroundWindow(window);
-        let chosen = TrackPopupMenu(
-            popup,
-            TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
-            point.x,
-            point.y,
-            None,
-            window,
-            None,
-        );
-        let _ = PostMessageW(
-            Some(window),
-            WM_NULL,
-            Default::default(),
-            Default::default(),
-        );
-        let _ = DestroyMenu(popup);
-        let index = usize::try_from(chosen.0).ok()?.checked_sub(1)?;
-        items
-            .get(index)
-            .copied()
-            .flatten()
-            .map(|(command, ..)| command)
     }
 }

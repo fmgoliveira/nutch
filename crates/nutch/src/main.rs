@@ -22,6 +22,7 @@ mod keys;
 mod language;
 mod lock_keys;
 mod logger;
+mod menu;
 mod monitors;
 mod open_app;
 mod paint;
