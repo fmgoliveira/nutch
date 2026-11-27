@@ -1,0 +1,57 @@
+<#
+.SYNOPSIS
+Installs Nutch from an unpacked release for the current user.
+
+.DESCRIPTION
+Copies the programs to %LOCALAPPDATA%\Programs\nutch, trusts the release's
+certificate for packages (one administrator prompt, for that alone), registers
+the sparse package that gives Nutch its identity, starts Nutch with Windows and
+starts it now. Run it again to update.
+
+    powershell -ExecutionPolicy Bypass -File install.ps1
+
+.PARAMETER NoAutostart
+Leave "start with Windows" as it is.
+#>
+param([switch]$NoAutostart)
+$ErrorActionPreference = 'Stop'
+
+$source = $PSScriptRoot
+$target = Join-Path $env:LOCALAPPDATA 'Programs\nutch'
+$files = 'nutch.exe', 'nutch-settings.exe', 'nutch.msix', 'nutch.cer', 'uninstall.ps1'
+foreach ($file in $files + 'assets') {
+    if (-not (Test-Path (Join-Path $source $file))) {
+        throw "$file is missing: run this from the unpacked release zip"
+    }
+}
+
+# The running copy holds its files.
+Get-Process nutch, nutch-settings -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith($target, [StringComparison]::OrdinalIgnoreCase) } |
+    ForEach-Object { Stop-Process -Id $_.Id -Force; $_.WaitForExit(5000) | Out-Null }
+
+New-Item -ItemType Directory -Force $target | Out-Null
+foreach ($file in $files) { Copy-Item (Join-Path $source $file) $target -Force }
+Copy-Item (Join-Path $source 'assets') $target -Recurse -Force
+
+$cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (Join-Path $target 'nutch.cer')
+$trusted = "Cert:\LocalMachine\TrustedPeople\$($cert.Thumbprint)"
+if (-not (Test-Path $trusted)) {
+    Write-Host 'Trusting the release certificate for packages (administrator prompt)'
+    $public = (Join-Path $target 'nutch.cer') -replace "'", "''"
+    $import = "Import-Certificate -FilePath '$public' -CertStoreLocation Cert:\LocalMachine\TrustedPeople"
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($import))
+    Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList '-NoProfile', '-EncodedCommand', $encoded
+    if (-not (Test-Path $trusted)) { throw 'the certificate was not trusted' }
+}
+
+Get-AppxPackage Nutch.Island | Remove-AppxPackage
+Add-AppxPackage -Path (Join-Path $target 'nutch.msix') -ExternalLocation $target
+
+$island = Join-Path $target 'nutch.exe'
+if (-not $NoAutostart) {
+    # The same value the settings app's "Start with Windows" switch writes.
+    Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Nutch' -Value "`"$island`""
+}
+Start-Process $island
+Write-Host "Nutch is installed in $target"

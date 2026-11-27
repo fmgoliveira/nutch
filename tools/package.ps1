@@ -9,7 +9,8 @@ Windows SDK.
 #>
 param(
     [Parameter(Mandatory)] [string]$Thumbprint,
-    [Parameter(Mandatory)] [string]$Out
+    [Parameter(Mandatory)] [string]$Out,
+    [string]$Version = '0.1.0'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -28,7 +29,11 @@ $package = Join-Path (Resolve-Path $Out) 'nutch.msix'
 $stage = Join-Path ([IO.Path]::GetTempPath()) "nutch-msix-$PID"
 New-Item -ItemType Directory -Force $stage | Out-Null
 try {
-    Copy-Item (Join-Path $manifest 'AppxManifest.xml') $stage
+    # A package version has four numbers.
+    $four = (($Version -split '[-+]')[0] -split '\.') + @('0', '0', '0')
+    $four = $four[0..3] -join '.'
+    (Get-Content (Join-Path $manifest 'AppxManifest.xml') -Raw) -creplace '(?<= )Version="[\d.]+"', "Version=`"$four`"" |
+        Set-Content (Join-Path $stage 'AppxManifest.xml') -Encoding utf8
     & (Find-SdkTool 'makeappx.exe') pack /o /nv /d $stage /p $package | Out-Null
     if ($LASTEXITCODE) { throw "makeappx failed ($LASTEXITCODE)" }
     & (Find-SdkTool 'signtool.exe') sign /q /fd SHA256 /sha1 $Thumbprint $package
