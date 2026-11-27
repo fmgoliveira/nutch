@@ -4,6 +4,7 @@ mod calendar;
 mod controls;
 mod detail;
 mod home;
+pub mod inbox;
 mod system;
 mod tile;
 mod weather;
@@ -121,6 +122,7 @@ pub fn create(ctx: &Ctx, view: View) -> Result<Box<dyn Page>> {
         View::Calendar => Box::new(calendar::Month::new(ctx)?),
         View::System => Box::new(system::System::new(ctx)?),
         View::Controls => Box::new(controls::Controls::new(ctx)?),
+        View::Inbox => Box::new(inbox::Inbox::new(ctx)?),
         _ => Box::new(Placeholder::new(ctx, view)?),
     })
 }

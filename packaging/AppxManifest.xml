@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The sparse package that gives the unpackaged executables a package identity
+  (D22). It holds only this file; the programs stay in their own folder, which
+  is named when the package is registered. Name, Publisher and Application Id
+  must match the msix element of crates/nutch/nutch.exe.manifest.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 uap10 desktop6 rescap">
+
+  <Identity Name="Nutch.Island" Publisher="CN=Nutch Dev" Version="0.1.0.0" ProcessorArchitecture="neutral" />
+
+  <Properties>
+    <DisplayName>Nutch</DisplayName>
+    <PublisherDisplayName>Nutch Dev</PublisherDisplayName>
+    <Logo>assets\StoreLogo.png</Logo>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+    <!-- Logs, caches and the autostart key stay where they are without a
+         package, and survive its removal. -->
+    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
+    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
+  </Properties>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22631.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+    <uap3:Capability Name="userNotificationListener" />
+    <DeviceCapability Name="location" />
+    <!-- With an identity, Windows also asks these of Wi-Fi and the radios. -->
+    <DeviceCapability Name="wiFiControl" />
+    <DeviceCapability Name="radios" />
+    <DeviceCapability Name="bluetooth" />
+  </Capabilities>
+
+  <Applications>
+    <Application Id="Nutch" Executable="nutch.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements
+        DisplayName="Nutch"
+        Description="A notch for Windows"
+        BackgroundColor="transparent"
+        Square150x150Logo="assets\Square150x150Logo.png"
+        Square44x44Logo="assets\Square44x44Logo.png"
+        AppListEntry="none" />
+    </Application>
+  </Applications>
+</Package>

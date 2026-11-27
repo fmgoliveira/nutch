@@ -102,6 +102,10 @@ pub struct Store {
     /// `None` until first read.
     pub language: Option<Language>,
     /// `None` until first read.
+    pub notifications: Option<crate::notifications::Inbox>,
+    /// A notification arrived since the Inbox was last on screen.
+    pub unread: bool,
+    /// `None` until first read.
     pub bluetooth: Option<Bluetooth>,
     /// `None` until first read.
     pub network: Option<Network>,

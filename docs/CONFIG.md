@@ -31,6 +31,14 @@ Below them are the keyboard layouts (only with more than one), the battery (perc
 
 Do not disturb and changing the default audio device use undocumented Windows interfaces, so a Windows update can break them; they then do nothing and say why in the log.
 
+## Notifications
+
+The Inbox view lists Windows' notification center grouped by app, newest first. A click brings the app up; the cross on a row, or a middle click, removes that notification, and the bin removes all. The wheel scrolls a long list and changes view at its ends. The `notifications_badge` compact widget is a bell with a dot, shown while something arrived since the Inbox was last on screen; clicking it opens the Inbox.
+
+New notifications also pop up (`activities.notification`), except while Do not disturb is on or an Inbox is open. Windows' own banners are not touched.
+
+Windows must allow access to notifications (Settings > Privacy & security > Notifications). `tools/dev-cert.ps1` gives a local build the package identity of D22. Windows hands the list over slowly, about 70 ms for each notification it holds, so popups trail Windows' banner by a few seconds when the notification center is full.
+
 ## Claude usage
 
 The `claude` widget is a ring of the 5-hour or 7-day usage (`widgets.claude.ring`); right-click switches, middle-click fetches now, and a dot marks figures that are stale because Claude Code's token has expired. Nutch reads the token from `%CLAUDE_CONFIG_DIR%` or `~/.claude/.credentials.json`, never renews or logs it, and sends it only to `api.anthropic.com`. It asks every `interval`, unless the cached answer is younger than `cache_ttl`. Without a credentials file the widget and its System view tile are absent. The `claude.threshold` popup fires when the 5-hour, 7-day or a per-model limit goes up past a level of `activities.claude.threshold.at`, or of `widgets.claude.thresholds` when `at` is not set.

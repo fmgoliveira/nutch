@@ -1,5 +1,6 @@
 //! What a click on content asks the application to do.
 
+use crate::config::View;
 use crate::controls::{Overlay, Power};
 use crate::media::Command;
 
@@ -25,6 +26,12 @@ pub enum Action {
     Power(Power),
     /// Switch the window in front to this keyboard layout.
     Layout(isize),
+    /// Remove these from the notification center.
+    Dismiss(Vec<u32>),
+    /// Open the island on this view.
+    ShowView(View),
+    /// Taken care of by the view itself.
+    Handled,
     RefreshClaude,
     /// Bring up the app of this application user model id.
     OpenApp(String),

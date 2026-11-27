@@ -71,10 +71,26 @@ fn main() {
         eprintln!("nutch: logging disabled: {err}");
     }
     log::info!("nutch {} starting", env!("CARGO_PKG_VERSION"));
+    match package() {
+        Some(name) => log::info!("package identity: {name}"),
+        None => log::info!("no package identity (see tools/dev-cert.ps1)"),
+    }
     if let Err(err) = app::run(config_boot::load()) {
         log::error!("nutch stopped: {err}");
         std::process::exit(1);
     }
+}
+
+/// The sparse package this process runs with, if it is registered.
+fn package() -> Option<String> {
+    use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    let mut name = [0u16; 256];
+    let mut length = name.len() as u32;
+    // SAFETY: a buffer with its length. Without a package this is an error.
+    let status = unsafe {
+        GetCurrentPackageFullName(&mut length, Some(windows::core::PWSTR(name.as_mut_ptr())))
+    };
+    (status.0 == 0).then(|| String::from_utf16_lossy(&name[..length.saturating_sub(1) as usize]))
 }
 
 /// A release build has no console of its own. Borrow the caller's so `--version`
