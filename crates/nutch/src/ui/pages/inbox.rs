@@ -1,63 +1,74 @@
-//! The Inbox view: the notification center grouped by app, newest first, then
-//! the pending updates. A click brings an app up, the cross or a middle click
-//! removes a notification, and the wheel scrolls what does not fit.
+//! The Inbox view: the notification center as cards grouped by app, newest
+//! first, then the pending updates, under a header with Do not disturb and
+//! "Clear all" and over a link to Windows' own. A click on a card brings the
+//! app up, the cross or a middle click removes it, and the wheel scrolls what
+//! does not fit.
 //!
 //! A notification center can hold dozens of entries, and the surfaces of their
-//! text are memory Windows does not give back. So only what is in view is ever
-//! drawn, and only while the island is open.
+//! text and pictures are memory Windows does not give back. So only what is in
+//! view is ever drawn, and only while the island is open.
+
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use nutch_core::action::Action;
 use nutch_core::hit::Button;
-use nutch_core::notifications::{Inbox as Notes, Notification, grouped};
+use nutch_core::notifications::{Inbox as Notes, Notification, ago, grouped};
+use nutch_core::store::Pixels;
 use nutch_core::text::TypeToken;
 use nutch_core::updates::{Package, Source};
 use nutch_render::anim;
-use nutch_render::draw::{Panel, v2};
+use nutch_render::draw::{Bitmap, Panel, v2};
 use nutch_render::text::TextVisual;
 use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::Result;
 
 use super::Page;
-use crate::ui::parts::{art, glyph};
+use crate::ui::parts::glyph;
 use crate::ui::{Ctx, container, place};
 
-/// The line with the button that clears everything.
-const HEADER: f32 = 28.0;
-/// An app's name over its notifications.
-const GROUP: f32 = 24.0;
-const ROW: f32 = 48.0;
-const ROW_GAP: f32 = 4.0;
-/// `docs/DESIGN.md#components`: the app icon of a notification.
+/// The title and the buttons over the list.
+const HEADER: f32 = 36.0;
+/// The link under it.
+const FOOTER: f32 = 24.0;
+/// An app's icon and name over its cards.
+const GROUP: f32 = 28.0;
+const GROUP_ICON: f32 = 18.0;
+const CARD_PADDING: f32 = 12.0;
+const CARD_GAP: f32 = 6.0;
+/// `docs/DESIGN.md#components`: the app icon of a popup.
 pub const ICON: f32 = 34.0;
-const BUTTON: f32 = 28.0;
+/// A toast's own picture beside its text, and the one over it.
+const AVATAR: f32 = 40.0;
+const HERO: f32 = 136.0;
+const BODY_LINES: u32 = 3;
+const BUTTON: f32 = 32.0;
+const PILL: f32 = 28.0;
 /// One notch of the wheel moves this far.
-const STEP: f32 = 52.0;
+const STEP: f32 = 64.0;
 const WHEEL_DELTA: f32 = 120.0;
-/// `docs/DESIGN.md#components`: tile padding.
-const PADDING: f32 = 14.0;
 
 const CLOSE: char = '\u{E711}';
-const CLEAR: char = '\u{E74D}';
 const BELL: char = '\u{EA8F}';
+const QUIET: char = '\u{E7ED}';
 const DOWNLOAD: char = '\u{E896}';
-const DENIED: char = '\u{E7ED}';
 
 /// The pending updates of each source that has some.
 type Pending = Vec<(Source, Vec<Package>)>;
 
 /// One line of the list.
 enum Entry {
-    /// An app's name, or "Updates".
-    Name(String),
-    Note(Notification),
+    /// An app's name with its icon, or "Updates".
+    Name(String, Option<std::sync::Arc<Pixels>>),
+    Note(Box<Notification>),
     Updates(Source, Vec<Package>),
 }
 
 /// What an entry looks like while it is in view.
 struct Drawn {
     root: ContainerVisual,
-    /// The tile and cross of a notification, for hovering.
-    row: Option<(Panel, TextVisual)>,
+    /// A card's tile, and what changes places under the pointer.
+    card: Option<(Panel, Option<(TextVisual, TextVisual)>)>,
 }
 
 struct Slot {
@@ -68,33 +79,97 @@ struct Slot {
     drawn: Option<Drawn>,
 }
 
-/// The names and rows of what there is, with their places.
+/// The sizes of a card, in pixels.
+struct Sizes {
+    /// The left edge and width of a card on the page.
+    left: f32,
+    width: f32,
+    padding: f32,
+}
+
+fn sizes(ctx: &Ctx) -> Sizes {
+    let t = &ctx.tokens;
+    let left = ctx.px(t.island.padding);
+    Sizes {
+        left,
+        width: ctx.px(t.size.expanded.width) - 2.0 * left,
+        padding: ctx.px(CARD_PADDING),
+    }
+}
+
+/// How much of a card's width its text has.
+fn text_width(ctx: &Ctx, avatar: bool) -> f32 {
+    let size = sizes(ctx);
+    let beside = if avatar {
+        ctx.px(AVATAR) + size.padding
+    } else {
+        0.0
+    };
+    size.width - 2.0 * size.padding - beside
+}
+
+fn line_height(ctx: &Ctx, token: TypeToken) -> f32 {
+    ctx.paragraph_height("Ag", token, ctx.px(100.0), 1)
+}
+
+fn card_height(ctx: &Ctx, notification: &Notification) -> f32 {
+    let size = sizes(ctx);
+    let avatar = notification.avatar.is_some();
+    let body = if notification.body.is_empty() {
+        0.0
+    } else {
+        ctx.paragraph_height(
+            &notification.body,
+            TypeToken::Body,
+            text_width(ctx, avatar),
+            BODY_LINES,
+        )
+    };
+    let mut text = line_height(ctx, TypeToken::Body) + body;
+    if avatar {
+        text = text.max(ctx.px(AVATAR));
+    }
+    let hero = if notification.hero.is_some() {
+        ctx.px(HERO) + size.padding
+    } else {
+        0.0
+    };
+    2.0 * size.padding + hero + text
+}
+
+/// The names and cards of what there is, with their places.
 fn lay_out(ctx: &Ctx, notes: Option<&Notes>, pending: &Pending) -> (Vec<Slot>, f32) {
     let mut slots = Vec::new();
     let mut top = 0.0;
-    let mut add = |entry: Entry| {
-        let (height, step) = match entry {
-            Entry::Name(_) => (ctx.px(GROUP), ctx.px(GROUP)),
-            _ => (ctx.px(ROW), ctx.px(ROW) + ctx.px(ROW_GAP)),
-        };
+    let gap = ctx.px(CARD_GAP);
+    let mut add = |entry: Entry, height: f32, after: f32| {
         slots.push(Slot {
             top,
             height,
             entry,
             drawn: None,
         });
-        top += step;
+        top += height + after;
     };
     for group in grouped(notes.map_or(&[][..], Notes::list)) {
-        add(Entry::Name(group.app_name.to_owned()));
+        let icon = group.items.first().and_then(|n| n.icon.clone());
+        add(
+            Entry::Name(group.app_name.to_owned(), icon),
+            ctx.px(GROUP),
+            0.0,
+        );
         for notification in group.items {
-            add(Entry::Note(notification.clone()));
+            let height = card_height(ctx, notification);
+            add(Entry::Note(Box::new(notification.clone())), height, gap);
         }
     }
     if !pending.is_empty() {
-        add(Entry::Name("Updates".to_owned()));
+        add(Entry::Name("Updates".to_owned(), None), ctx.px(GROUP), 0.0);
+        let height = 2.0 * ctx.px(CARD_PADDING)
+            + line_height(ctx, TypeToken::Body)
+            + line_height(ctx, TypeToken::Caption);
         for (source, packages) in pending {
-            add(Entry::Updates(*source, packages.clone()));
+            add(Entry::Updates(*source, packages.clone()), height, gap);
         }
     }
     (slots, top)
@@ -105,16 +180,18 @@ pub struct Inbox {
     /// Clips the list; the list moves under it.
     window: ContainerVisual,
     list: ContainerVisual,
-    header: ContainerVisual,
+    /// The header and the footer, which do not scroll.
+    fixed: ContainerVisual,
     slots: Vec<Slot>,
     /// The view of the list: top and height, on the page.
     view: (f32, f32),
     content: f32,
     scroll: f32,
-    /// What the list was laid out from.
-    shown: Option<(Option<Notes>, Pending)>,
-    /// The "clear all" button: left, top and side.
-    clear: Option<(f32, f32, f32)>,
+    /// What was laid out, and whether Do not disturb was on.
+    shown: Option<(Option<Notes>, Pending, Option<bool>)>,
+    /// The "Clear all" button and the bell: left and width.
+    clear: Option<(f32, f32)>,
+    bell: Option<(f32, f32)>,
     height: f32,
     /// The island is open; while it is not, nothing is kept drawn.
     open: bool,
@@ -125,24 +202,25 @@ impl Inbox {
         let size = &ctx.tokens.size.expanded;
         let (width, height) = (ctx.px(size.width), ctx.px(size.max_height));
         let root = container(ctx.compositor, width, height)?;
-        let header = container(ctx.compositor, width, height)?;
+        let fixed = container(ctx.compositor, width, height)?;
         let window = container(ctx.compositor, width, height)?;
         let list = container(ctx.compositor, width, height)?;
         window.SetClip(&ctx.compositor.CreateInsetClip()?)?;
         window.Children()?.InsertAtTop(&list)?;
         root.Children()?.InsertAtTop(&window)?;
-        root.Children()?.InsertAtTop(&header)?;
+        root.Children()?.InsertAtTop(&fixed)?;
         let mut page = Self {
             root,
             window,
             list,
-            header,
+            fixed,
             slots: Vec::new(),
             view: (0.0, 0.0),
             content: 0.0,
             scroll: 0.0,
             shown: None,
             clear: None,
+            bell: None,
             height: size.min_height,
             open: false,
         };
@@ -155,15 +233,15 @@ impl Inbox {
         (self.content - self.view.1).max(0.0)
     }
 
-    /// Draws what lies between the two places of the list, and a row to each
+    /// Draws what lies between the two places of the list, and a little to each
     /// side; takes away the rest.
     fn draw_between(&mut self, ctx: &Ctx, from: f32, to: f32) -> Result<()> {
-        let margin = ctx.px(ROW);
+        let margin = ctx.px(STEP);
         let list = self.list.Children()?;
         for slot in &mut self.slots {
             let wanted = slot.top + slot.height > from - margin && slot.top < to + margin;
             if wanted && slot.drawn.is_none() {
-                let drawn = draw(ctx, &slot.entry)?;
+                let drawn = draw(ctx, &slot.entry, slot.height)?;
                 place(&drawn.root, 0.0, slot.top)?;
                 list.InsertAtTop(&drawn.root)?;
                 slot.drawn = Some(drawn);
@@ -197,36 +275,106 @@ impl Inbox {
         }
     }
 
-    /// An icon in the middle of the view, for when there is nothing to list.
-    fn empty(&mut self, ctx: &Ctx, icon: char, words: &str) -> Result<()> {
-        let t = &ctx.tokens;
-        let width = ctx.px(t.size.expanded.width);
-        let height = ctx.px(t.size.expanded.min_height);
-        let picture = glyph(ctx, icon, TypeToken::IconToggle, ctx.secondary())?;
-        let side = picture.size().0;
-        let y = ((height - side) / 2.0 - ctx.px(t.island.gap)).round();
-        place(picture.visual(), (width - side) / 2.0, y)?;
-        self.header.Children()?.InsertAtTop(picture.visual())?;
-        if !words.is_empty() {
-            let text = ctx.label(words, TypeToken::Caption, ctx.secondary(), None)?;
-            place(
-                text.visual(),
-                (width - text.size().0) / 2.0,
-                y + side + ctx.px(t.space[1]),
-            )?;
-            self.header.Children()?.InsertAtTop(text.visual())?;
-        }
-        Ok(())
-    }
-
     /// Takes everything drawn off the page.
     fn wipe(&mut self) -> Result<()> {
         self.list.Children()?.RemoveAll()?;
-        self.header.Children()?.RemoveAll()?;
+        self.fixed.Children()?.RemoveAll()?;
         self.slots.clear();
         self.clear = None;
+        self.bell = None;
         self.shown = None;
         Ok(())
+    }
+
+    /// The title, "Clear all" and the bell, and the link at the bottom.
+    fn frame(&mut self, ctx: &Ctx, notes: Option<&Notes>) -> Result<()> {
+        let t = &ctx.tokens;
+        let size = sizes(ctx);
+        let (top, header) = (size.left, ctx.px(HEADER));
+        let children = self.fixed.Children()?;
+        let title = ctx.label("Notifications", TypeToken::Title, ctx.primary(), None)?;
+        place(
+            title.visual(),
+            size.left + ctx.px(t.space[0]),
+            top + (header - title.size().1) / 2.0,
+        )?;
+        children.InsertAtTop(title.visual())?;
+
+        let button = |left: f32, width: f32, tall: f32, lit: bool| -> Result<Panel> {
+            let (color, opacity) = if lit {
+                (ctx.accent, 1.0)
+            } else {
+                (t.color.tile.color, t.color.tile.hover_opacity)
+            };
+            let back = Panel::new(
+                ctx.compositor,
+                width,
+                tall,
+                ctx.px(t.radius.control),
+                color,
+                opacity,
+            )?;
+            place(&back.visual, left, top + ((header - tall) / 2.0).round())?;
+            children.InsertAtTop(&back.visual)?;
+            Ok(back)
+        };
+        let mut end = size.left + size.width;
+        if notes.is_some_and(|notes| !notes.list().is_empty()) {
+            let label = ctx.label("Clear all", TypeToken::Compact, ctx.primary(), None)?;
+            let width = label.size().0 + 2.0 * ctx.px(t.space[2]);
+            end -= width;
+            button(end, width, ctx.px(PILL), false)?;
+            place(
+                label.visual(),
+                end + (width - label.size().0) / 2.0,
+                top + (header - label.size().1) / 2.0,
+            )?;
+            children.InsertAtTop(label.visual())?;
+            self.clear = Some((end, width));
+            end -= ctx.px(t.space[1]);
+        }
+        if let Some(quiet) = ctx.store.dnd {
+            let width = ctx.px(BUTTON);
+            end -= width;
+            button(end, width, ctx.px(PILL), quiet)?;
+            let icon = glyph(
+                ctx,
+                if quiet { QUIET } else { BELL },
+                TypeToken::IconMediaControls,
+                ctx.primary(),
+            )?;
+            let (w, h) = icon.size();
+            place(
+                icon.visual(),
+                end + (width - w) / 2.0,
+                top + (header - h) / 2.0,
+            )?;
+            children.InsertAtTop(icon.visual())?;
+            self.bell = Some((end, width));
+        }
+
+        let link = ctx.label(
+            "Open Notification Center",
+            TypeToken::Caption,
+            ctx.accent_ink(),
+            None,
+        )?;
+        let (footer_top, footer) = self.footer(ctx);
+        place(
+            link.visual(),
+            size.left + ctx.px(t.space[0]),
+            footer_top + (footer - link.size().1) / 2.0,
+        )?;
+        children.InsertAtTop(link.visual())?;
+        Ok(())
+    }
+
+    /// Where the link's line is.
+    fn footer(&self, ctx: &Ctx) -> (f32, f32) {
+        let t = &ctx.tokens;
+        let height = ctx.px(FOOTER);
+        let below = ctx.px(t.island.gap) + ctx.px(t.indicator.dot) + ctx.px(t.space[1]);
+        (ctx.px(self.height) - below - height, height)
     }
 
     fn build(&mut self, ctx: &Ctx, notes: Option<&Notes>, pending: &Pending) -> Result<()> {
@@ -234,48 +382,41 @@ impl Inbox {
         let (slots, content) = lay_out(ctx, notes, pending);
         self.slots = slots;
         self.content = content;
-        if self.slots.is_empty() {
-            self.view = (0.0, 0.0);
-            match notes {
-                Some(Notes::Denied) => self.empty(
-                    ctx,
-                    DENIED,
-                    "No access to notifications. Click to allow it.",
-                )?,
-                _ => self.empty(ctx, BELL, "")?,
-            }
-            return self.scroll_to(ctx, 0.0, false);
-        }
+        self.frame(ctx, notes)?;
 
         let t = &ctx.tokens;
-        let padding = ctx.px(t.island.padding);
-        let width = ctx.px(t.size.expanded.width);
-        if notes.is_some_and(|notes| !notes.list().is_empty()) {
-            let (header, button) = (ctx.px(HEADER), ctx.px(BUTTON));
-            let clear = glyph(ctx, CLEAR, TypeToken::Icon, ctx.secondary())?;
-            let left = width - padding - button;
-            place(
-                clear.visual(),
-                left + (button - clear.size().0) / 2.0,
-                padding + (header - clear.size().1) / 2.0,
-            )?;
-            self.header.Children()?.InsertAtTop(clear.visual())?;
-            self.clear = Some((left, padding, button));
-        }
+        let top = ctx.px(t.island.padding) + ctx.px(HEADER) + ctx.px(t.space[0]);
+        let shown = self.footer(ctx).0 - top - ctx.px(t.space[0]);
+        self.view = (top, shown);
+        place(&self.window, 0.0, top)?;
+        self.window
+            .SetSize(v2(ctx.px(t.size.expanded.width), shown))?;
 
-        // The list starts level with the clear button, so the first app's name
-        // shares its line.
-        let below = 2.0 * ctx.px(t.island.gap) + ctx.px(t.indicator.dot);
-        let shown = ctx.px(self.height) - padding - below;
-        self.view = (padding, shown);
-        place(&self.window, 0.0, padding)?;
-        self.window.SetSize(v2(width, shown))?;
+        if self.slots.is_empty() {
+            let (words, icon) = match notes {
+                Some(Notes::Denied) => ("No access to notifications. Click to allow it.", QUIET),
+                _ => ("No notifications", BELL),
+            };
+            let picture = glyph(ctx, icon, TypeToken::IconToggle, ctx.secondary())?;
+            let text = ctx.label(words, TypeToken::Caption, ctx.secondary(), None)?;
+            let width = ctx.px(t.size.expanded.width);
+            let side = picture.size().0;
+            let y = top + ((shown - side - text.size().1) / 2.0).round();
+            place(picture.visual(), (width - side) / 2.0, y)?;
+            place(
+                text.visual(),
+                (width - text.size().0) / 2.0,
+                y + side + ctx.px(t.space[1]),
+            )?;
+            self.fixed.Children()?.InsertAtTop(picture.visual())?;
+            self.fixed.Children()?.InsertAtTop(text.visual())?;
+        }
         let scroll = self.scroll;
         self.scroll_to(ctx, scroll, false)
     }
 
-    /// The entry at a point of the page.
-    fn at(&self, y: f32) -> Option<usize> {
+    /// The entry at a point of the page, and how far down it the point is.
+    fn at(&self, y: f32) -> Option<(usize, f32)> {
         let (top, height) = self.view;
         if y < top || y >= top + height {
             return None;
@@ -284,126 +425,189 @@ impl Inbox {
         self.slots
             .iter()
             .position(|slot| y >= slot.top && y < slot.top + slot.height)
+            .map(|index| (index, y - self.slots[index].top))
     }
 }
 
-/// Whether `x` is on the button at the end of a row.
+/// Whether `x` is on the button at the right of a card.
 fn on_button(ctx: &Ctx, x: f32) -> bool {
-    let t = &ctx.tokens;
-    let end = ctx.px(t.size.expanded.width) - ctx.px(t.island.padding);
-    x >= end - ctx.px(BUTTON) - ctx.px(PADDING)
+    let size = sizes(ctx);
+    x >= size.left + size.width - ctx.px(BUTTON) - size.padding
+}
+
+/// Whether `down` pixels from a card's top is about its title's line.
+fn on_title(ctx: &Ctx, notification: &Notification, down: f32) -> bool {
+    let padding = ctx.px(CARD_PADDING);
+    let above = if notification.hero.is_some() {
+        ctx.px(HERO) + padding
+    } else {
+        0.0
+    };
+    let top = padding + above;
+    down >= top - padding && down < top + line_height(ctx, TypeToken::Body) + padding
+}
+
+/// A picture of a toast, or nothing if it cannot be read.
+fn picture(ctx: &Ctx, path: &Path, width: f32, height: f32, radius: f32) -> Option<Result<Bitmap>> {
+    let pixels = nutch_providers::image::cover(path, width as u32, height as u32)
+        .inspect_err(|err| log::debug!("notification picture: {err}"))
+        .ok()?;
+    Some(Bitmap::new(
+        ctx.graphics,
+        ctx.compositor,
+        &pixels,
+        width,
+        height,
+        radius,
+    ))
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 /// An entry, from the top left corner of its own container.
-fn draw(ctx: &Ctx, entry: &Entry) -> Result<Drawn> {
+fn draw(ctx: &Ctx, entry: &Entry, height: f32) -> Result<Drawn> {
     let t = &ctx.tokens;
-    let padding = ctx.px(t.island.padding);
-    let width = ctx.px(t.size.expanded.width) - 2.0 * padding;
-    let height = ctx.px(ROW);
-    let inset = ctx.px(PADDING) / 2.0;
-    let root = container(ctx.compositor, width + 2.0 * padding, height)?;
+    let size = sizes(ctx);
+    let root = container(ctx.compositor, size.width + 2.0 * size.left, height)?;
     let children = root.Children()?;
-    if let Entry::Name(name) = entry {
-        let label = ctx.label(
-            name,
-            TypeToken::Caption,
-            ctx.secondary(),
-            Some((width - ctx.px(BUTTON)) / ctx.scale),
-        )?;
-        place(
-            label.visual(),
-            padding + inset,
-            (ctx.px(GROUP) - label.size().1) / 2.0,
-        )?;
+    let inner = size.left + size.padding;
+
+    if let Entry::Name(name, icon) = entry {
+        let mut x = size.left + ctx.px(t.space[0]);
+        if let Some(pixels) = icon {
+            let side = ctx.px(GROUP_ICON);
+            let bitmap = Bitmap::new(ctx.graphics, ctx.compositor, pixels, side, side, 0.0)?;
+            place(&bitmap.visual, x, (height - side) / 2.0)?;
+            children.InsertAtTop(&bitmap.visual)?;
+            x += side + ctx.px(t.space[1]);
+        }
+        let label = ctx.label(name, TypeToken::Body, ctx.secondary(), None)?;
+        place(label.visual(), x, (height - label.size().1) / 2.0)?;
         children.InsertAtTop(label.visual())?;
-        return Ok(Drawn { root, row: None });
+        return Ok(Drawn { root, card: None });
     }
 
     let back = Panel::new(
         ctx.compositor,
-        width,
+        size.width,
         height,
-        ctx.px(t.radius.control),
+        ctx.px(t.radius.island_max - t.island.padding),
         t.color.tile.color,
         t.color.tile.opacity,
     )?;
-    place(&back.visual, padding, 0.0)?;
+    place(&back.visual, size.left, 0.0)?;
     children.InsertAtTop(&back.visual)?;
-
-    let side = ctx.px(ICON);
-    let gap = ctx.px(t.island.gap);
     let button = ctx.px(BUTTON);
-    let x = padding + inset + side + gap;
-    let room = (padding + width - x - button - gap) / ctx.scale;
-    // The title over one quiet line, centered together.
-    let words = |title: &str, below: &str| -> Result<()> {
-        let title = ctx.label(title, TypeToken::Body, ctx.primary(), Some(room))?;
-        let below = (!below.is_empty())
-            .then(|| ctx.label(below, TypeToken::Caption, ctx.secondary(), Some(room)))
-            .transpose()?;
-        let second = below.as_ref().map_or(0.0, |line| line.size().1);
-        let y = ((height - title.size().1 - second) / 2.0).round();
-        place(title.visual(), x, y)?;
-        children.InsertAtTop(title.visual())?;
-        if let Some(below) = below {
-            place(below.visual(), x, y + title.size().1)?;
-            children.InsertAtTop(below.visual())?;
-        }
-        Ok(())
-    };
-    let end = padding + width - button - inset;
-    let at_end = |icon: &TextVisual| {
-        let (w, h) = icon.size();
-        place(icon.visual(), end + (button - w) / 2.0, (height - h) / 2.0)
-    };
-    let row = match entry {
-        Entry::Name(_) => None,
+    let end = size.left + size.width - size.padding;
+
+    let swap = match entry {
+        Entry::Name(..) => None,
         Entry::Note(notification) => {
-            let picture = logo(ctx, notification, side)?;
-            place(&picture, padding + inset, (height - side) / 2.0)?;
-            children.InsertAtTop(&picture)?;
-            words(&notification.title, &notification.body)?;
-            let cross = glyph(ctx, CLOSE, TypeToken::Icon, ctx.secondary())?;
-            at_end(&cross)?;
-            cross.visual().SetIsVisible(false)?;
-            children.InsertAtTop(cross.visual())?;
-            Some((back, cross))
-        }
-        Entry::Updates(source, packages) => {
-            let count = ctx.label(
-                &packages.len().to_string(),
-                TypeToken::DisplayMd,
-                ctx.primary(),
+            let mut top = size.padding;
+            if let Some(path) = &notification.hero {
+                let (width, tall) = (size.width - 2.0 * size.padding, ctx.px(HERO));
+                if let Some(bitmap) = picture(ctx, path, width, tall, ctx.px(t.radius.control)) {
+                    let bitmap = bitmap?;
+                    place(&bitmap.visual, inner, top)?;
+                    children.InsertAtTop(&bitmap.visual)?;
+                }
+                top += tall + size.padding;
+            }
+            let mut x = inner;
+            if let Some(path) = &notification.avatar {
+                let side = ctx.px(AVATAR);
+                let radius = if notification.round {
+                    side / 2.0
+                } else {
+                    ctx.px(t.radius.control)
+                };
+                if let Some(bitmap) = picture(ctx, path, side, side, radius) {
+                    let bitmap = bitmap?;
+                    place(&bitmap.visual, inner, top)?;
+                    children.InsertAtTop(&bitmap.visual)?;
+                }
+                x += side + size.padding;
+            }
+            let room = text_width(ctx, notification.avatar.is_some());
+            let when = ctx.label(
+                &ago(notification.created, now()),
+                TypeToken::Caption,
+                ctx.secondary(),
                 None,
             )?;
-            place(
-                count.visual(),
-                padding + inset + (side - count.size().0) / 2.0,
-                (height - count.size().1) / 2.0,
+            let title = ctx.paragraph(
+                &notification.title,
+                TypeToken::Body,
+                ctx.primary(),
+                room - button,
+                1,
             )?;
-            children.InsertAtTop(count.visual())?;
+            place(title.visual(), x, top)?;
+            children.InsertAtTop(title.visual())?;
+            let line = title.size().1;
+            place(
+                when.visual(),
+                end - when.size().0,
+                top + (line - when.size().1) / 2.0,
+            )?;
+            children.InsertAtTop(when.visual())?;
+            let cross = glyph(ctx, CLOSE, TypeToken::Icon, ctx.primary())?;
+            place(
+                cross.visual(),
+                end - cross.size().0,
+                top + (line - cross.size().1) / 2.0,
+            )?;
+            cross.visual().SetIsVisible(false)?;
+            children.InsertAtTop(cross.visual())?;
+            if !notification.body.is_empty() {
+                let body = ctx.paragraph(
+                    &notification.body,
+                    TypeToken::Body,
+                    ctx.secondary(),
+                    room,
+                    BODY_LINES,
+                )?;
+                place(body.visual(), x, top + line)?;
+                children.InsertAtTop(body.visual())?;
+            }
+            Some((when, cross))
+        }
+        Entry::Updates(source, packages) => {
+            let room = text_width(ctx, false) - button - size.padding;
+            let title = ctx.paragraph(
+                &format!("{} \u{b7} {}", source.name(), packages.len()),
+                TypeToken::Body,
+                ctx.primary(),
+                room,
+                1,
+            )?;
+            place(title.visual(), inner, size.padding)?;
+            children.InsertAtTop(title.visual())?;
             let names: Vec<&str> = packages.iter().map(|p| p.name.as_str()).collect();
-            words(source.name(), &names.join(", "))?;
+            let names = ctx.paragraph(
+                &names.join(", "),
+                TypeToken::Caption,
+                ctx.secondary(),
+                room,
+                1,
+            )?;
+            place(names.visual(), inner, size.padding + title.size().1)?;
+            children.InsertAtTop(names.visual())?;
             let icon = glyph(ctx, DOWNLOAD, TypeToken::IconToggle, ctx.primary())?;
-            at_end(&icon)?;
+            let (w, h) = icon.size();
+            place(icon.visual(), end - w, (height - h) / 2.0)?;
             children.InsertAtTop(icon.visual())?;
             None
         }
     };
-    Ok(Drawn { root, row })
-}
-
-/// The app's logo, or a bell.
-fn logo(ctx: &Ctx, notification: &Notification, side: f32) -> Result<ContainerVisual> {
-    if let Some(pixels) = notification.icon.as_deref() {
-        return art(ctx, Some(pixels), side, ctx.px(ctx.tokens.radius.control));
-    }
-    let root = container(ctx.compositor, side, side)?;
-    let bell = glyph(ctx, BELL, TypeToken::IconToggle, ctx.secondary())?;
-    let (width, height) = bell.size();
-    place(bell.visual(), (side - width) / 2.0, (side - height) / 2.0)?;
-    root.Children()?.InsertAtTop(bell.visual())?;
-    Ok(root)
+    Ok(Drawn {
+        root,
+        card: Some((back, swap)),
+    })
 }
 
 impl Page for Inbox {
@@ -420,6 +624,8 @@ impl Page for Inbox {
     }
 
     fn update(&mut self, ctx: &Ctx) -> Result<()> {
+        // Closed, nothing is laid out or drawn; the island opens to the full
+        // height only if there is something to show.
         let pending: Pending = ctx
             .store
             .updates
@@ -428,26 +634,20 @@ impl Page for Inbox {
             .map(|(source, packages)| (*source, packages.clone()))
             .collect();
         let notes = ctx.store.notifications.as_ref();
-
-        // The height is known without drawing, for the island to open to.
         let t = &ctx.tokens;
-        let (slots, content) = lay_out(ctx, notes, &pending);
-        let below = 2.0 * ctx.px(t.island.gap) + ctx.px(t.indicator.dot);
-        let around = ctx.px(t.island.padding) + below;
-        self.height = if slots.is_empty() {
-            t.size.expanded.min_height
+        let anything = !pending.is_empty() || notes.is_some_and(|n| !n.list().is_empty());
+        self.height = if anything {
+            t.size.expanded.max_height
         } else {
-            ((around + content) / ctx.scale)
-                .clamp(t.size.expanded.min_height, t.size.expanded.max_height)
+            t.size.expanded.min_height
         };
-
         if !self.open {
             if self.shown.is_some() {
                 self.wipe()?;
             }
             return Ok(());
         }
-        let wanted = (notes.cloned(), pending);
+        let wanted = (notes.cloned(), pending, ctx.store.dnd);
         if self.shown.as_ref() != Some(&wanted) {
             self.build(ctx, wanted.0.as_ref(), &wanted.1)?;
             self.shown = Some(wanted);
@@ -456,30 +656,40 @@ impl Page for Inbox {
     }
 
     fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {
-        if let Some((left, top, side)) = self.clear
-            && button == Button::Left
-            && x >= left
-            && x < left + side
-            && y >= top
-            && y < top + side
-        {
-            let all = self.shown.as_ref()?.0.as_ref()?.list();
-            return Some(Action::Dismiss(all.iter().map(|n| n.id).collect()));
+        let left = button == Button::Left;
+        let size = sizes(ctx);
+        let on = |place: Option<(f32, f32)>| {
+            place.is_some_and(|(from, width)| x >= from && x < from + width)
+        };
+        if y < size.left + ctx.px(HEADER) {
+            if left && on(self.clear) {
+                let all = self.shown.as_ref()?.0.as_ref()?.list();
+                return Some(Action::Dismiss(all.iter().map(|n| n.id).collect()));
+            }
+            return (left && on(self.bell)).then_some(Action::ToggleDnd);
         }
-        match self.at(y).map(|index| &self.slots[index].entry) {
-            Some(Entry::Note(notification)) => match button {
+        let (footer_top, footer) = self.footer(ctx);
+        if y >= footer_top && y < footer_top + footer {
+            return left.then(|| Action::Open("ms-actioncenter:".to_owned()));
+        }
+        let (index, down) = self.at(y)?;
+        match &self.slots[index].entry {
+            Entry::Note(notification) => match button {
                 Button::Middle => Some(Action::Dismiss(vec![notification.id])),
-                Button::Left if on_button(ctx, x) => Some(Action::Dismiss(vec![notification.id])),
+                // The cross is at the right of the title's line.
+                Button::Left if on_button(ctx, x) && on_title(ctx, notification, down) => {
+                    Some(Action::Dismiss(vec![notification.id]))
+                }
                 Button::Left => (!notification.app.is_empty())
                     .then(|| Action::OpenApp(notification.app.clone())),
                 Button::Right => None,
             },
-            Some(Entry::Updates(source, _)) => {
-                (button == Button::Left && on_button(ctx, x)).then_some(Action::UpdateAll(*source))
+            Entry::Updates(source, _) => {
+                (left && on_button(ctx, x)).then_some(Action::UpdateAll(*source))
             }
-            _ => {
-                let denied = matches!(&self.shown, Some((Some(Notes::Denied), _)));
-                (denied && button == Button::Left)
+            Entry::Name(..) => {
+                let denied = matches!(&self.shown, Some((Some(Notes::Denied), ..)));
+                (denied && left)
                     .then(|| Action::Open("ms-settings:privacy-notifications".to_owned()))
             }
         }
@@ -501,20 +711,23 @@ impl Page for Inbox {
     }
 
     fn hover(&mut self, at: Option<(f32, f32)>) {
-        let over = at.and_then(|(_, y)| self.at(y));
+        let over = at.and_then(|(_, y)| self.at(y)).map(|(index, _)| index);
         let tile = &nutch_core::tokens::get().color.tile;
         for (index, slot) in self.slots.iter().enumerate() {
-            let Some((back, cross)) = slot.drawn.as_ref().and_then(|drawn| drawn.row.as_ref())
+            let Some((back, swap)) = slot.drawn.as_ref().and_then(|drawn| drawn.card.as_ref())
             else {
                 continue;
             };
             let on = over == Some(index);
             let opacity = if on { tile.hover_opacity } else { tile.opacity };
-            if let Err(err) = cross
-                .visual()
-                .SetIsVisible(on)
-                .and_then(|()| back.set_color(tile.color, opacity))
-            {
+            let mut result = back.set_color(tile.color, opacity);
+            // The time makes way for the cross.
+            if let Some((when, cross)) = swap {
+                result = result
+                    .and_then(|()| when.visual().SetIsVisible(!on))
+                    .and_then(|()| cross.visual().SetIsVisible(on));
+            }
+            if let Err(err) = result {
                 log::warn!("inbox: {err}");
             }
         }

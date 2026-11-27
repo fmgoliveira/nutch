@@ -1,6 +1,7 @@
 //! The notifications in Windows' notification center, as the Inbox shows them.
 
 use std::collections::BTreeSet;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use crate::store::Pixels;
@@ -16,7 +17,14 @@ pub struct Notification {
     pub body: String,
     /// When it arrived, in any unit that grows with time.
     pub created: i64,
+    /// The app's icon.
     pub icon: Option<Arc<Pixels>>,
+    /// The toast's own picture beside its text, such as who wrote.
+    pub avatar: Option<PathBuf>,
+    /// Whether that picture is shown as a circle.
+    pub round: bool,
+    /// A large picture over the text.
+    pub hero: Option<PathBuf>,
 }
 
 /// What Windows lets Nutch see.
@@ -80,7 +88,76 @@ pub fn unread(list: &[Notification], seen: &BTreeSet<u32>) -> bool {
     list.iter().any(|n| !seen.contains(&n.id))
 }
 
-/// The title and the one-line body of a toast's text lines.
+/// The local file an image of a toast points to. Pictures on the web and on
+/// shares are not fetched (a share would hand the sender's server the user's
+/// credentials), and paths that climb out are refused. `local` is
+/// `%LOCALAPPDATA%` and `family` the sender's package family, if it has one.
+pub fn image_path(source: &str, local: &Path, family: &str) -> Option<PathBuf> {
+    let source = source.trim();
+    let lower = source.to_ascii_lowercase();
+    let path = if let Some(rest) = lower
+        .starts_with("file:///")
+        .then(|| &source["file:///".len()..])
+    {
+        PathBuf::from(unescape(rest).replace('/', "\\"))
+    } else if lower.starts_with("ms-appdata:///local/") && !family.is_empty() {
+        let rest = &source["ms-appdata:///local/".len()..];
+        local
+            .join("Packages")
+            .join(family)
+            .join("LocalState")
+            .join(unescape(rest).replace('/', "\\"))
+    } else if source.as_bytes().get(1) == Some(&b':') {
+        PathBuf::from(source)
+    } else {
+        return None;
+    };
+    let climbs = path.components().any(|part| part == Component::ParentDir);
+    let text = path.to_string_lossy();
+    (!climbs && path.is_absolute() && !text.starts_with("\\\\")).then_some(path)
+}
+
+/// `%20` and its like.
+fn unescape(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let code = (bytes[at] == b'%')
+            .then(|| text.get(at + 1..at + 3))
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match code {
+            Some(byte) => {
+                out.push(byte);
+                at += 3;
+            }
+            None => {
+                out.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Seconds between 1601 and 1970.
+const EPOCH: i64 = 11_644_473_600;
+
+/// How long ago something created at `created` (100 ns since 1601) was, at
+/// `now` seconds since 1970: `now`, `5m`, `3h`, `2d`.
+pub fn ago(created: i64, now: u64) -> String {
+    let then = created / 10_000_000 - EPOCH;
+    let seconds = (i64::try_from(now).unwrap_or(i64::MAX) - then).max(0);
+    match seconds {
+        0..60 => "now".to_owned(),
+        60..3600 => format!("{}m", seconds / 60),
+        3600..86_400 => format!("{}h", seconds / 3600),
+        _ => format!("{}d", seconds / 86_400),
+    }
+}
+
+/// The title and the body of a toast's text lines, each on one line.
 pub fn lines(texts: &[String]) -> (String, String) {
     let mut texts = texts
         .iter()
@@ -109,6 +186,9 @@ mod tests {
             body: String::new(),
             created,
             icon: None,
+            avatar: None,
+            round: false,
+            hero: None,
         }
     }
 
@@ -131,6 +211,35 @@ mod tests {
         assert_eq!(new, [2, 3]);
         assert!(unread(&now, &ids(&before)));
         assert!(!unread(&before, &ids(&now)));
+    }
+
+    #[test]
+    fn takes_only_local_pictures() {
+        let local = Path::new("C:\\Users\\a\\AppData\\Local");
+        let at = |source: &str| image_path(source, local, "App_1");
+        assert_eq!(
+            at("file:///C:/Temp/a%20b.png"),
+            Some(PathBuf::from("C:\\Temp\\a b.png"))
+        );
+        assert_eq!(at("D:\\x.png"), Some(PathBuf::from("D:\\x.png")));
+        assert_eq!(
+            at("ms-appdata:///local/pics/c.png"),
+            Some(local.join("Packages\\App_1\\LocalState\\pics\\c.png"))
+        );
+        assert_eq!(at("https://example.com/a.png"), None);
+        assert_eq!(at("file://server/share/a.png"), None);
+        assert_eq!(at("\\\\server\\share\\a.png"), None);
+        assert_eq!(at("file:///C:/a/%2E%2E/b.png"), None);
+        assert_eq!(image_path("ms-appdata:///local/c.png", local, ""), None);
+    }
+
+    #[test]
+    fn says_how_long_ago() {
+        let created = (EPOCH + 1_000_000) * 10_000_000;
+        assert_eq!(ago(created, 1_000_030), "now");
+        assert_eq!(ago(created, 1_000_300), "5m");
+        assert_eq!(ago(created, 1_007_200), "2h");
+        assert_eq!(ago(created, 1_200_000), "2d");
     }
 
     #[test]

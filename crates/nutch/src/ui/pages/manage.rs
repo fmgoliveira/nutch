@@ -6,10 +6,13 @@ use std::time::Instant;
 use nutch_core::action::Action;
 use nutch_core::bluetooth::{self, Prompt};
 use nutch_core::controls::{Slider, confirmed};
+use nutch_core::hit::Button;
 use nutch_core::secret::Secret;
 use nutch_core::wifi;
 
-use super::sheet::{Hit, Row, Sheet};
+use super::sheet::{
+    CONNECT, Cell, DISCONNECT, Hit, LOCKED, NO, PAIR, REMOVE, Row, Sheet, YES, grid,
+};
 use crate::ui::Ctx;
 
 const WIFI: char = '\u{E701}';
@@ -19,12 +22,8 @@ const MICROPHONE: char = '\u{E720}';
 const CHOSEN: char = '\u{E73E}';
 const LOCK: char = '\u{E72E}';
 const LOCATION: char = '\u{E707}';
-const CONNECT: char = '\u{E71B}';
-const DISCONNECT: char = '\u{E711}';
-const REMOVE: char = '\u{E74D}';
-const YES: char = '\u{E73E}';
-const NO: char = '\u{E711}';
 const ADD: char = '\u{E710}';
+const TRAY: char = '\u{E8A9}';
 
 /// The longest line taken: a Wi-Fi key in hexadecimal.
 const LONGEST: usize = 64;
@@ -36,6 +35,8 @@ pub enum Kind {
     Bluetooth,
     /// The device list of a slider.
     Devices(Slider),
+    /// Other applications' notification icons.
+    Tray,
 }
 
 #[derive(Debug, PartialEq)]
@@ -85,7 +86,7 @@ impl Manage {
         match self.kind {
             Kind::Wifi => Some(Action::Wifi(wifi::Command::Scan)),
             Kind::Bluetooth => Some(Action::Bluetooth(bluetooth::Command::Watch(true))),
-            Kind::Devices(_) => None,
+            Kind::Devices(_) | Kind::Tray => None,
         }
     }
 
@@ -104,6 +105,7 @@ impl Manage {
             Kind::Wifi => self.wifi(ctx),
             Kind::Bluetooth => self.bluetooth(ctx),
             Kind::Devices(slider) => devices(ctx, slider),
+            Kind::Tray => tray(ctx),
         }
     }
 
@@ -166,9 +168,8 @@ impl Manage {
                 }
                 if network.profile.is_some() {
                     buttons.push(REMOVE);
-                }
-                if network.needs_password() && !network.connected {
-                    buttons.push(LOCK);
+                } else if network.secured() {
+                    buttons.push(LOCKED);
                 }
                 rows.push(Row::Item {
                     key,
@@ -288,7 +289,7 @@ impl Manage {
                     title: device.name.clone(),
                     caption: caption.to_owned(),
                     lit: false,
-                    buttons: Vec::new(),
+                    buttons: vec![PAIR],
                 });
             }
             if manage.nearby.is_empty() {
@@ -307,7 +308,18 @@ impl Manage {
         }
     }
 
-    pub fn click(&mut self, ctx: &Ctx, hit: Hit) -> Outcome {
+    pub fn click(&mut self, ctx: &Ctx, hit: Hit, button: Button) -> Outcome {
+        // Only tray icons answer to the other buttons.
+        if let Hit::Cell(key) = hit {
+            return Outcome::Do(Action::Tray {
+                key,
+                button,
+                double: false,
+            });
+        }
+        if button != Button::Left {
+            return Outcome::Nothing;
+        }
         match (hit, self.kind) {
             (Hit::Back, _) => Outcome::Close,
             (Hit::Switch, Kind::Wifi) => Outcome::Do(Action::ToggleWifi),
@@ -502,6 +514,39 @@ fn devices(ctx: &Ctx, slider: Slider) -> Sheet {
     Sheet {
         icon,
         title: title.to_owned(),
+        switch: None,
+        refresh: false,
+        gear: false,
+        rows,
+    }
+}
+
+/// The notification icons, each with the first line of its tooltip.
+fn tray(ctx: &Ctx) -> Sheet {
+    let cells: Vec<Cell> = ctx
+        .store
+        .tray
+        .iter()
+        .map(|icon| Cell {
+            key: icon.key,
+            image: icon.image.clone(),
+            label: icon
+                .tip
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+        })
+        .collect();
+    let rows = if cells.is_empty() {
+        vec![Row::Note("No icons".to_owned())]
+    } else {
+        grid(cells)
+    };
+    Sheet {
+        icon: TRAY,
+        title: "Tray".to_owned(),
         switch: None,
         refresh: false,
         gear: false,

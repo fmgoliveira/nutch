@@ -19,7 +19,8 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
     DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_METRICS,
     DWRITE_TEXT_RANGE, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
-    DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextLayout,
+    DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory,
+    IDWriteTextLayout,
 };
 use windows::Win32::System::WinRT::Composition::ICompositionDrawingSurfaceInterop;
 use windows::core::{Interface, PCWSTR, Result, w};
@@ -37,6 +38,8 @@ struct LayoutKey {
     dpi: u32,
     /// Longer text ends in an ellipsis; pixels.
     max_width: Option<u32>,
+    /// More than one wraps at `max_width`, onto at most this many.
+    lines: u32,
 }
 
 /// A laid-out string and the surface size, in pixels, that holds it.
@@ -63,6 +66,26 @@ impl TextEngine {
             layouts: RefCell::new(BoundedCache::new(LAYOUT_CACHE_SIZE)),
             redraws: Cell::new(0),
         })
+    }
+
+    /// The size in pixels `text` would take, wrapped onto at most `lines`
+    /// lines of `max_width` pixels.
+    pub fn size(
+        &self,
+        text: &str,
+        token: TypeToken,
+        dpi: u32,
+        max_width: u32,
+        lines: u32,
+    ) -> Result<(f32, f32)> {
+        let measured = self.measure(LayoutKey {
+            text: text.to_owned(),
+            token,
+            dpi,
+            max_width: Some(max_width),
+            lines,
+        })?;
+        Ok((measured.width as f32, measured.height as f32))
     }
 
     fn measure(&self, key: LayoutKey) -> Result<Measured> {
@@ -135,6 +158,26 @@ impl TextEngine {
             let mut metrics = DWRITE_TEXT_METRICS::default();
             layout.GetMetrics(&mut metrics)?;
             if let Some(max) = key.max_width
+                && key.lines > 1
+            {
+                format.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
+                layout.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
+                layout.SetMaxWidth(max as f32)?;
+                layout.SetMaxHeight(f32::from(u16::MAX))?;
+                layout.GetMetrics(&mut metrics)?;
+                if metrics.lineCount > key.lines {
+                    let line = metrics.height / metrics.lineCount as f32;
+                    let trimming = DWRITE_TRIMMING {
+                        granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                        delimiter: 0,
+                        delimiterCount: 0,
+                    };
+                    let sign = self.factory.CreateEllipsisTrimmingSign(&format)?;
+                    layout.SetTrimming(&trimming, &sign)?;
+                    layout.SetMaxHeight(line * key.lines as f32 + 0.5)?;
+                    layout.GetMetrics(&mut metrics)?;
+                }
+            } else if let Some(max) = key.max_width
                 && metrics.widthIncludingTrailingWhitespace > max as f32
             {
                 let trimming = DWRITE_TRIMMING {
@@ -170,6 +213,7 @@ pub struct TextVisual {
     surface: Option<CompositionDrawingSurface>,
     shown: Option<Shown>,
     max_width: Option<u32>,
+    lines: u32,
     size: (f32, f32),
 }
 
@@ -185,6 +229,7 @@ impl TextVisual {
             surface: None,
             shown: None,
             max_width: None,
+            lines: 1,
             size: (0.0, 0.0),
         })
     }
@@ -196,6 +241,11 @@ impl TextVisual {
     /// Limits the width, in pixels, from the next [`TextVisual::set`] on.
     pub fn set_max_width(&mut self, max_width: Option<u32>) {
         self.max_width = max_width;
+    }
+
+    /// Wraps onto at most this many lines, with a maximum width set.
+    pub fn set_lines(&mut self, lines: u32) {
+        self.lines = lines.max(1);
     }
 
     /// The size of what is shown, in pixels.
@@ -222,6 +272,7 @@ impl TextVisual {
                 token,
                 dpi,
                 max_width: self.max_width,
+                lines: self.lines,
             },
             color,
             opacity,

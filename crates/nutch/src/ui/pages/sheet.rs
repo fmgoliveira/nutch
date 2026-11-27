@@ -2,9 +2,13 @@
 //! springs out of the tile or slider it belongs to, as the System tiles do.
 //! It only draws what it is given and says what was clicked.
 
+use std::sync::Arc;
+
+use nutch_core::store::Pixels;
 use nutch_core::text::TypeToken;
+use nutch_core::tray::Key;
 use nutch_render::anim;
-use nutch_render::draw::{Panel, v2};
+use nutch_render::draw::{Bitmap, Panel, v2};
 use nutch_render::layer::Layer;
 use nutch_render::text::TextVisual;
 use windows::UI::Composition::ContainerVisual;
@@ -14,23 +18,61 @@ use super::detail::{Rect, spring_to, surface};
 use crate::ui::parts::glyph;
 use crate::ui::{Ctx, container, place};
 
-const HEADER: f32 = 36.0;
-const SECTION: f32 = 24.0;
-const ROW: f32 = 44.0;
+const HEADER: f32 = 40.0;
+const SECTION: f32 = 26.0;
+const ROW: f32 = 48.0;
+/// The one in use stands taller.
+const FEATURED: f32 = 60.0;
 const ROW_GAP: f32 = 4.0;
+/// A round button of the header, and the circle behind a row's icon.
+const ROUND: f32 = 32.0;
+const PILL: f32 = 28.0;
 const BUTTON: f32 = 30.0;
+/// A tray icon with its name under it.
+const CELL: f32 = 68.0;
+const CELL_COLUMNS: usize = 6;
+const CELL_ICON: f32 = 24.0;
+const CELL_TOP: f32 = 12.0;
 /// The on/off switch.
-const SWITCH: (f32, f32) = (36.0, 20.0);
+const SWITCH: (f32, f32) = (40.0, 20.0);
 const KNOB: f32 = 14.0;
 /// One notch of the wheel moves this far.
-const STEP: f32 = 48.0;
+const STEP: f32 = 56.0;
 const WHEEL_DELTA: f32 = 120.0;
-const INSET: f32 = 8.0;
+const INSET: f32 = 10.0;
 
 const BACK: char = '\u{E72B}';
 const GEAR: char = '\u{E713}';
 const REFRESH: char = '\u{E72C}';
 const SUBMIT: char = '\u{E73E}';
+
+/// The buttons a row can carry, named by an icon. Some are drawn as words.
+pub const CONNECT: char = '\u{E71B}';
+pub const DISCONNECT: char = '\u{E711}';
+pub const PAIR: char = '\u{E710}';
+pub const YES: char = '\u{E73E}';
+pub const NO: char = '\u{E8BB}';
+pub const REMOVE: char = '\u{E74D}';
+pub const LOCKED: char = '\u{E72E}';
+
+fn word_of(button: char) -> Option<&'static str> {
+    match button {
+        CONNECT => Some("Connect"),
+        DISCONNECT => Some("Disconnect"),
+        PAIR => Some("Pair"),
+        YES => Some("Yes"),
+        NO => Some("No"),
+        _ => None,
+    }
+}
+
+/// One entry of a grid.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cell {
+    pub key: Key,
+    pub image: Option<Arc<Pixels>>,
+    pub label: String,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
@@ -43,13 +85,23 @@ pub enum Row {
         caption: String,
         /// The one in use.
         lit: bool,
-        /// Icons at the end, in order.
+        /// At the end, in order.
         buttons: Vec<char>,
     },
+    /// Up to six icons side by side.
+    Cells(Vec<Cell>),
     /// What is being typed, with a button that sends it.
     Field { shown: String, hint: String },
     /// A line of explanation.
     Note(String),
+}
+
+/// A list of cells, six to a row.
+pub fn grid(cells: Vec<Cell>) -> Vec<Row> {
+    cells
+        .chunks(CELL_COLUMNS)
+        .map(|row| Row::Cells(row.to_vec()))
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -72,14 +124,17 @@ pub enum Hit {
     Gear,
     Row(String),
     Button(String, char),
+    Cell(Key),
     Submit,
 }
 
 fn height_of(ctx: &Ctx, row: &Row) -> f32 {
-    match row {
-        Row::Section(_) | Row::Note(_) => ctx.px(SECTION),
-        _ => ctx.px(ROW) + ctx.px(ROW_GAP),
-    }
+    ctx.px(match row {
+        Row::Section(_) | Row::Note(_) => SECTION,
+        Row::Item { lit: true, .. } => FEATURED + ROW_GAP,
+        Row::Cells(_) => CELL + ROW_GAP,
+        _ => ROW + ROW_GAP,
+    })
 }
 
 /// The island height the sheet wants, in device-independent pixels.
@@ -90,15 +145,22 @@ pub fn height(ctx: &Ctx, sheet: &Sheet) -> f32 {
         + ctx.px(HEADER)
         + 2.0 * ctx.px(t.island.gap)
         + ctx.px(t.indicator.dot)
-        + ctx.px(t.space[1]);
+        + ctx.px(t.space[2]);
     ((around + rows) / ctx.scale).clamp(t.size.expanded.min_height, t.size.expanded.max_height)
+}
+
+/// What is on screen of a row.
+struct Drawn {
+    root: ContainerVisual,
+    back: Option<Panel>,
+    /// Each button's left edge, width and name.
+    buttons: Vec<(f32, f32, char)>,
 }
 
 struct Placed {
     top: f32,
     row: Row,
-    /// The visual and, for an item, its tile.
-    drawn: Option<(ContainerVisual, Option<Panel>)>,
+    drawn: Option<Drawn>,
 }
 
 pub struct Grown {
@@ -191,7 +253,7 @@ impl Grown {
         }
 
         let t = &ctx.tokens;
-        let top = ctx.px(t.island.padding) + ctx.px(HEADER);
+        let top = ctx.px(t.island.padding) + ctx.px(HEADER) + ctx.px(t.space[1]);
         let height = area.1 + area.3 - top - ctx.px(t.space[1]);
         self.view = (top, height);
         place(&self.window, 0.0, top)?;
@@ -219,38 +281,48 @@ impl Grown {
         let children = self.header.Children()?;
         children.RemoveAll()?;
         let (padding, height) = (ctx.px(t.island.padding), ctx.px(HEADER));
-        let top = padding;
-        let button = ctx.px(BUTTON);
-        let put = |icon: char, left: f32, ink| -> Result<()> {
-            let visual = glyph(ctx, icon, TypeToken::IconMediaControls, ink)?;
+        let side = ctx.px(ROUND);
+        let y = padding + ((height - side) / 2.0).round();
+        // A round button with its icon.
+        let round = |icon: char, left: f32| -> Result<()> {
+            let back = Panel::new(
+                ctx.compositor,
+                side,
+                side,
+                side / 2.0,
+                t.color.tile.color,
+                t.color.tile.hover_opacity,
+            )?;
+            place(&back.visual, left, y)?;
+            children.InsertAtTop(&back.visual)?;
+            let visual = glyph(ctx, icon, TypeToken::IconMediaControls, ctx.primary())?;
             let (w, h) = visual.size();
             place(
                 visual.visual(),
-                left + (button - w) / 2.0,
-                top + (height - h) / 2.0,
+                left + (side - w) / 2.0,
+                y + (side - h) / 2.0,
             )?;
             children.InsertAtTop(visual.visual())?;
             Ok(())
         };
-        put(BACK, padding, ctx.secondary())?;
-        put(sheet.icon, padding + button, ctx.primary())?;
+        round(BACK, padding)?;
         let title = ctx.label(&sheet.title, TypeToken::Title, ctx.primary(), None)?;
         place(
             title.visual(),
-            padding + 2.0 * button + ctx.px(t.space[0]),
-            top + (height - title.size().1) / 2.0,
+            padding + side + ctx.px(t.island.gap),
+            padding + (height - title.size().1) / 2.0,
         )?;
         children.InsertAtTop(title.visual())?;
         let places = header_places(ctx, sheet);
         if let Some(left) = places.gear {
-            put(GEAR, left, ctx.secondary())?;
+            round(GEAR, left)?;
         }
         if let Some(left) = places.refresh {
-            put(REFRESH, left, ctx.secondary())?;
+            round(REFRESH, left)?;
         }
         if let (Some(left), Some(on)) = (places.switch, sheet.switch) {
             let (width, tall) = (ctx.px(SWITCH.0), ctx.px(SWITCH.1));
-            let y = top + ((height - tall) / 2.0).round();
+            let y = padding + ((height - tall) / 2.0).round();
             let (color, opacity) = if on {
                 (ctx.accent, 1.0)
             } else {
@@ -293,17 +365,18 @@ impl Grown {
         } else {
             (self.scroll, self.scroll)
         };
-        let (from, to) = (from - ctx.px(ROW), to + self.view.1 + ctx.px(ROW));
+        let margin = ctx.px(CELL);
+        let (from, to) = (from - margin, to + self.view.1 + margin);
         let list = self.list.Children()?;
         for placed in &mut self.rows {
-            let wanted = placed.top + ctx.px(ROW) > from && placed.top < to;
+            let wanted = placed.top + height_of(ctx, &placed.row) > from && placed.top < to;
             if wanted && placed.drawn.is_none() {
                 let drawn = draw(ctx, &placed.row)?;
-                place(&drawn.0, 0.0, placed.top)?;
-                list.InsertAtTop(&drawn.0)?;
+                place(&drawn.root, 0.0, placed.top)?;
+                list.InsertAtTop(&drawn.root)?;
                 placed.drawn = Some(drawn);
             } else if !wanted && let Some(drawn) = placed.drawn.take() {
-                list.Remove(&drawn.0)?;
+                list.Remove(&drawn.root)?;
             }
         }
         if animate {
@@ -326,28 +399,17 @@ impl Grown {
         }
     }
 
-    fn row_at(&self, ctx: &Ctx, y: f32) -> Option<usize> {
-        let (top, height) = self.view;
-        if y < top || y >= top + height {
-            return None;
-        }
-        let y = y - top + self.scroll;
-        self.rows
-            .iter()
-            .position(|p| y >= p.top && y < p.top + height_of(ctx, &p.row))
-    }
-
     /// What is at a point of the page.
     pub fn hit(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Hit> {
         let sheet = self.shown.as_ref()?;
         let t = &ctx.tokens;
-        let (padding, button) = (ctx.px(t.island.padding), ctx.px(BUTTON));
+        let (padding, button) = (ctx.px(t.island.padding), ctx.px(ROUND));
         if y < padding + ctx.px(HEADER) {
             let places = header_places(ctx, sheet);
             let on = |left: Option<f32>, width: f32| {
                 left.is_some_and(|left| x >= left && x < left + width)
             };
-            return if x < padding + 2.0 * button {
+            return if x < padding + button {
                 Some(Hit::Back)
             } else if on(places.switch, ctx.px(SWITCH.0)) {
                 Some(Hit::Switch)
@@ -359,21 +421,41 @@ impl Grown {
                 None
             };
         }
-        let end = ctx.px(t.size.expanded.width) - padding - ctx.px(INSET);
-        match &self.rows[self.row_at(ctx, y)?].row {
-            Row::Item { key, buttons, .. } => {
-                let count = buttons.len();
-                let button_at = buttons.iter().enumerate().find(|(index, _)| {
-                    let left = end - (count - index) as f32 * button;
-                    x >= left && x < left + button
+        let (top, height) = self.view;
+        if y < top || y >= top + height {
+            return None;
+        }
+        let y = y - top + self.scroll;
+        let placed = self
+            .rows
+            .iter()
+            .find(|p| y >= p.top && y < p.top + height_of(ctx, &p.row))?;
+        match &placed.row {
+            Row::Item { key, .. } => {
+                let named = placed.drawn.as_ref().and_then(|drawn| {
+                    drawn
+                        .buttons
+                        .iter()
+                        .find(|(left, width, _)| x >= *left && x < left + width)
                 });
-                Some(match button_at {
-                    Some((_, &icon)) => Hit::Button(key.clone(), icon),
+                Some(match named {
+                    Some(&(.., name)) => Hit::Button(key.clone(), name),
                     None => Hit::Row(key.clone()),
                 })
             }
-            Row::Field { .. } => (x >= end - button).then_some(Hit::Submit),
-            _ => None,
+            Row::Cells(cells) => {
+                let (left, width) = cell_places(ctx);
+                let column = ((x - left) / width).floor();
+                (column >= 0.0)
+                    .then(|| cells.get(column as usize))
+                    .flatten()
+                    .map(|cell| Hit::Cell(cell.key))
+            }
+            Row::Field { .. } => {
+                let end = ctx.px(t.size.expanded.width) - padding;
+                (x >= end - ctx.px(BUTTON) - ctx.px(INSET)).then_some(Hit::Submit)
+            }
+            Row::Section(_) | Row::Note(_) => None,
         }
     }
 
@@ -390,16 +472,19 @@ impl Grown {
         let tokens = nutch_core::tokens::get();
         let tile = &tokens.color.tile;
         for (index, placed) in self.rows.iter().enumerate() {
-            let Some((_, Some(back))) = &placed.drawn else {
+            // The one in use keeps its card; the others show one on hover.
+            let Row::Item { lit: false, .. } = placed.row else {
+                continue;
+            };
+            let Some(back) = placed.drawn.as_ref().and_then(|d| d.back.as_ref()) else {
                 continue;
             };
             let opacity = if over == Some(index) {
                 tile.hover_opacity
             } else {
-                tile.opacity
+                0.0
             };
-            let lit = matches!(placed.row, Row::Item { lit: true, .. });
-            if !lit && let Err(err) = back.set_color(tile.color, opacity) {
+            if let Err(err) = back.set_color(tile.color, opacity) {
                 log::warn!("sheet: {err}");
             }
         }
@@ -431,7 +516,8 @@ struct HeaderPlaces {
 /// Where the buttons at the right of the header start: the switch last.
 fn header_places(ctx: &Ctx, sheet: &Sheet) -> HeaderPlaces {
     let t = &ctx.tokens;
-    let button = ctx.px(BUTTON);
+    let button = ctx.px(ROUND);
+    let tight = ctx.px(t.space[1]);
     let mut end = ctx.px(t.size.expanded.width) - ctx.px(t.island.padding);
     let switch = sheet.switch.map(|_| {
         end -= ctx.px(SWITCH.0);
@@ -441,7 +527,9 @@ fn header_places(ctx: &Ctx, sheet: &Sheet) -> HeaderPlaces {
     });
     let gear = sheet.gear.then(|| {
         end -= button;
-        end
+        let left = end;
+        end -= tight;
+        left
     });
     let refresh = sheet.refresh.then(|| {
         end -= button;
@@ -454,18 +542,74 @@ fn header_places(ctx: &Ctx, sheet: &Sheet) -> HeaderPlaces {
     }
 }
 
+/// The left edge of a grid and the width of its cells.
+fn cell_places(ctx: &Ctx) -> (f32, f32) {
+    let t = &ctx.tokens;
+    let padding = ctx.px(t.island.padding);
+    let inner = ctx.px(t.size.expanded.width) - 2.0 * padding;
+    (padding, (inner / CELL_COLUMNS as f32).floor())
+}
+
+fn draw_cells(ctx: &Ctx, cells: &[Cell]) -> Result<Drawn> {
+    let t = &ctx.tokens;
+    let (left, width) = cell_places(ctx);
+    let height = ctx.px(CELL);
+    let root = container(ctx.compositor, ctx.px(t.size.expanded.width), height)?;
+    let children = root.Children()?;
+    let tight = ctx.px(t.space[0]);
+    let side = ctx.px(CELL_ICON);
+    for (index, cell) in cells.iter().enumerate() {
+        let x = left + index as f32 * width;
+        let back = Panel::new(
+            ctx.compositor,
+            width - tight,
+            height,
+            ctx.px(t.radius.control),
+            t.color.tile.color,
+            t.color.tile.opacity,
+        )?;
+        place(&back.visual, x + tight / 2.0, 0.0)?;
+        children.InsertAtTop(&back.visual)?;
+        if let Some(pixels) = &cell.image {
+            let bitmap = Bitmap::new(ctx.graphics, ctx.compositor, pixels, side, side, 0.0)?;
+            place(&bitmap.visual, x + (width - side) / 2.0, ctx.px(CELL_TOP))?;
+            children.InsertAtTop(&bitmap.visual)?;
+        }
+        if !cell.label.is_empty() {
+            let room = (width - 3.0 * tight) / ctx.scale;
+            let label = ctx.label(&cell.label, TypeToken::Caption, ctx.secondary(), Some(room))?;
+            place(
+                label.visual(),
+                x + (width - label.size().0) / 2.0,
+                height - label.size().1 - ctx.px(t.space[1]),
+            )?;
+            children.InsertAtTop(label.visual())?;
+        }
+    }
+    Ok(Drawn {
+        root,
+        back: None,
+        buttons: Vec::new(),
+    })
+}
+
 /// A row, from the top left corner of its own container.
-fn draw(ctx: &Ctx, row: &Row) -> Result<(ContainerVisual, Option<Panel>)> {
+fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
+    if let Row::Cells(cells) = row {
+        return draw_cells(ctx, cells);
+    }
     let t = &ctx.tokens;
     let padding = ctx.px(t.island.padding);
     let width = ctx.px(t.size.expanded.width) - 2.0 * padding;
-    let height = ctx.px(ROW);
+    let lit = matches!(row, Row::Item { lit: true, .. });
+    let height = ctx.px(if lit { FEATURED } else { ROW });
     let inset = ctx.px(INSET);
     let root = container(ctx.compositor, width + 2.0 * padding, height)?;
     let children = root.Children()?;
-    let side = ctx.px(t.icon.size_media_controls);
+    let side = ctx.px(ROUND);
     let text_left = padding + inset + side + ctx.px(t.island.gap);
     let button = ctx.px(BUTTON);
+    let mut drawn_buttons = Vec::new();
 
     if let Row::Section(words) | Row::Note(words) = row {
         let label = ctx.label(
@@ -480,20 +624,25 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<(ContainerVisual, Option<Panel>)> {
             (ctx.px(SECTION) - label.size().1) / 2.0,
         )?;
         children.InsertAtTop(label.visual())?;
-        return Ok((root, None));
+        return Ok(Drawn {
+            root,
+            back: None,
+            buttons: drawn_buttons,
+        });
     }
 
-    let lit = matches!(row, Row::Item { lit: true, .. });
-    let (color, opacity) = if lit {
-        (ctx.accent, t.color.accent_tile_opacity)
-    } else {
-        (t.color.tile.color, t.color.tile.opacity)
+    // The one in use and the line being typed stand on a card; the rest only
+    // when the pointer is over them.
+    let (color, opacity) = match row {
+        _ if lit => (ctx.accent, t.color.accent_tile_opacity),
+        Row::Field { .. } => (t.color.tile.color, t.color.tile.hover_opacity),
+        _ => (t.color.tile.color, 0.0),
     };
     let back = Panel::new(
         ctx.compositor,
         width,
         height,
-        ctx.px(t.radius.control),
+        ctx.px(t.radius.island_max - t.island.padding),
         color,
         opacity,
     )?;
@@ -511,11 +660,58 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<(ContainerVisual, Option<Panel>)> {
             buttons,
             ..
         } => {
+            let (circle_color, circle_opacity) = if lit {
+                (ctx.accent, 1.0)
+            } else {
+                (t.color.tile.color, t.color.tile.hover_opacity)
+            };
+            let circle = Panel::new(
+                ctx.compositor,
+                side,
+                side,
+                side / 2.0,
+                circle_color,
+                circle_opacity,
+            )?;
+            place(&circle.visual, padding + inset, (height - side) / 2.0)?;
+            children.InsertAtTop(&circle.visual)?;
             let picture = glyph(ctx, *icon, TypeToken::IconMediaControls, ctx.primary())?;
-            center(&picture, padding + inset)?;
+            center(&picture, padding + inset + (side - picture.size().0) / 2.0)?;
             children.InsertAtTop(picture.visual())?;
-            let end = padding + width - inset - buttons.len() as f32 * button;
-            let room = (end - text_left - ctx.px(t.space[1])) / ctx.scale;
+
+            // The buttons from the end backwards.
+            let mut end = padding + width - inset;
+            let tight = ctx.px(t.space[1]);
+            for &name in buttons.iter().rev() {
+                if let Some(word) = word_of(name) {
+                    let label = ctx.label(word, TypeToken::Compact, ctx.primary(), None)?;
+                    let wide = label.size().0 + 2.0 * ctx.px(t.space[2]);
+                    let tall = ctx.px(PILL);
+                    let pill = Panel::new(
+                        ctx.compositor,
+                        wide,
+                        tall,
+                        tall / 2.0,
+                        t.color.track.color,
+                        t.color.track.opacity,
+                    )?;
+                    end -= wide;
+                    place(&pill.visual, end, (height - tall) / 2.0)?;
+                    children.InsertAtTop(&pill.visual)?;
+                    center(&label, end + (wide - label.size().0) / 2.0)?;
+                    children.InsertAtTop(label.visual())?;
+                    drawn_buttons.push((end, wide, name));
+                } else {
+                    end -= button;
+                    let visual = glyph(ctx, name, TypeToken::Icon, ctx.secondary())?;
+                    center(&visual, end + (button - visual.size().0) / 2.0)?;
+                    children.InsertAtTop(visual.visual())?;
+                    drawn_buttons.push((end, button, name));
+                }
+                end -= tight;
+            }
+
+            let room = (end - text_left) / ctx.scale;
             let title = ctx.label(title, TypeToken::Body, ctx.primary(), Some(room))?;
             let caption = (!caption.is_empty())
                 .then(|| ctx.label(caption, TypeToken::Caption, ctx.secondary(), Some(room)))
@@ -528,12 +724,6 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<(ContainerVisual, Option<Panel>)> {
                 place(caption.visual(), text_left, y + title.size().1)?;
                 children.InsertAtTop(caption.visual())?;
             }
-            for (index, &icon) in buttons.iter().enumerate() {
-                let visual = glyph(ctx, icon, TypeToken::Icon, ctx.secondary())?;
-                let left = end + index as f32 * button;
-                center(&visual, left + (button - visual.size().0) / 2.0)?;
-                children.InsertAtTop(visual.visual())?;
-            }
         }
         Row::Field { shown, hint } => {
             let (words, ink) = if shown.is_empty() {
@@ -541,29 +731,32 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<(ContainerVisual, Option<Panel>)> {
             } else {
                 (shown.as_str(), ctx.primary())
             };
-            let room = (width - 3.0 * inset - button) / ctx.scale;
+            let room = (width - 3.0 * inset - button - side) / ctx.scale;
             let label = ctx.label(words, TypeToken::Body, ink, Some(room))?;
-            let left = padding + inset;
-            center(&label, left)?;
+            center(&label, text_left)?;
             children.InsertAtTop(label.visual())?;
             // The caret, after what is typed.
             let tall = label.size().1;
             let caret = Panel::new(ctx.compositor, ctx.px(1.0), tall, 0.0, ctx.accent, 1.0)?;
             let after = if shown.is_empty() {
-                left - ctx.px(2.0)
+                text_left - ctx.px(2.0)
             } else {
-                left + label.size().0 + ctx.px(1.0)
+                text_left + label.size().0 + ctx.px(1.0)
             };
             place(&caret.visual, after, (height - tall) / 2.0)?;
             children.InsertAtTop(&caret.visual)?;
-            let send = glyph(ctx, SUBMIT, TypeToken::Icon, ctx.primary())?;
+            let send = glyph(ctx, SUBMIT, TypeToken::IconMediaControls, ctx.primary())?;
             center(
                 &send,
                 padding + width - inset - button + (button - send.size().0) / 2.0,
             )?;
             children.InsertAtTop(send.visual())?;
         }
-        Row::Section(_) | Row::Note(_) => {}
+        Row::Section(_) | Row::Note(_) | Row::Cells(_) => {}
     }
-    Ok((root, Some(back)))
+    Ok(Drawn {
+        root,
+        back: Some(back),
+        buttons: drawn_buttons,
+    })
 }
