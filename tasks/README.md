@@ -45,3 +45,10 @@
 | T41 | Themes: milky glass and graphite | 4 | render | T04, T26 |
 | T42 | Per-app strip mode | 4 | render | T13 |
 | T43 | Reduced motion and motion scale | 4 | render | T03, T11 |
+| T44 | File shelf: catch zone and drop target | 5 | core | T10, T17 |
+| T45 | Shelf view and drag-out | 5 | widgets | T12, T44 |
+| T46 | Claude Code sessions: hook route and reducer | 5 | core | T33 |
+| T47 | Claude view, compact state and popups | 5 | widgets | T12, T32, T46 |
+| T48 | Call detection, mute hotkey and compact chip | 5 | widgets | T11, T19 |
+| T49 | Call view: mute tile and device pickers | 5 | widgets | T12, T48 |
+| T50 | Modern tray and island menu | 5 | infra | T25 |
