@@ -84,8 +84,36 @@ pub fn curve<T: Interface>(
     object.StartAnimation(&HSTRING::from(property), &animation)
 }
 
-/// Springs a scalar property to `to`.
+/// Puts a scalar property at `to` after `delay_ms`, without moving through
+/// what is between. Works on any property an animation can name.
+pub fn snap<T: Interface>(object: &T, property: &str, to: f32, delay_ms: u64) -> Result<()> {
+    let object: CompositionObject = object.cast()?;
+    let animation = object.Compositor()?.CreateScalarKeyFrameAnimation()?;
+    animation.InsertKeyFrame(1.0, to)?;
+    animation.SetDuration(span(1))?;
+    if delay_ms > 0 {
+        animation.SetDelayTime(span(delay_ms))?;
+    }
+    object.StartAnimation(&HSTRING::from(property), &animation)
+}
+
+/// Fades a visual out over `duration_ms` and has it back at once, for the
+/// moment something moves out of sight under reduced motion.
+pub fn dip<T: Interface>(object: &T, duration_ms: u64) -> Result<()> {
+    let object: CompositionObject = object.cast()?;
+    let animation = object.Compositor()?.CreateScalarKeyFrameAnimation()?;
+    animation.InsertKeyFrame(0.99, 0.0)?;
+    animation.InsertKeyFrame(1.0, 1.0)?;
+    animation.SetDuration(span(duration_ms.max(1)))?;
+    object.StartAnimation(&HSTRING::from("Opacity"), &animation)
+}
+
+/// Springs a scalar property to `to`. Under reduced motion it jumps there; what
+/// should be seen to change fades by itself.
 pub fn spring<T: Interface>(object: &T, property: &str, to: f32, spec: Spring) -> Result<()> {
+    if tokens::get().motion.reduced {
+        return snap(object, property, to, 0);
+    }
     let object: CompositionObject = object.cast()?;
     let animation = object.Compositor()?.CreateSpringScalarAnimation()?;
     animation.SetDampingRatio(spec.damping)?;

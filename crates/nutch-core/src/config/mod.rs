@@ -65,6 +65,27 @@ pub enum Surface {
     Solid,
 }
 
+/// A set of token overrides from `themes` in `docs/design/tokens.yaml`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Glass,
+    Milky,
+    Graphite,
+}
+
+impl Theme {
+    /// Its name under `themes`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Theme::Glass => "glass",
+            Theme::Milky => "milky",
+            Theme::Graphite => "graphite",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ReducedMotion {
@@ -77,6 +98,7 @@ pub enum ReducedMotion {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Appearance {
+    pub theme: Theme,
     pub shape: Shape,
     /// 0 to 32 pixels below the top edge; the notch ignores it.
     pub offset_top: f32,
@@ -99,6 +121,7 @@ pub struct Appearance {
 impl Default for Appearance {
     fn default() -> Self {
         Appearance {
+            theme: Theme::Glass,
             shape: Shape::Pill,
             offset_top: 5.0,
             spacing: 12.0,
@@ -892,7 +915,8 @@ impl Config {
     /// the accent and the motion scale.
     pub fn tokens(&self) -> Result<Tokens, ConfigError> {
         let appearance = &self.appearance;
-        let mut tokens = tokens::build(&appearance.tokens).map_err(ConfigError::new)?;
+        let mut tokens = tokens::build_themed(appearance.theme.name(), &appearance.tokens)
+            .map_err(ConfigError::new)?;
         if !appearance.tokens.contains_key("island.offset_top_floating") {
             tokens.island.offset_top_floating = appearance.offset_top;
         }
@@ -927,7 +951,18 @@ impl Config {
         ms(&mut motion.content.in_ms);
         ms(&mut motion.content.stagger_ms);
         ms(&mut motion.ghost_fade_ms);
+        ms(&mut motion.reduced_motion.replace_springs_with_fade_ms);
         Ok(tokens)
+    }
+
+    /// Whether motion is reduced, given whether Windows animates
+    /// ("Animation effects" in its settings).
+    pub fn reduces_motion(&self, windows_animates: bool) -> bool {
+        match self.appearance.reduced_motion {
+            ReducedMotion::Auto => !windows_animates,
+            ReducedMotion::On => true,
+            ReducedMotion::Off => false,
+        }
     }
 
     /// The profile of a monitor: the one named for its device, else `primary`

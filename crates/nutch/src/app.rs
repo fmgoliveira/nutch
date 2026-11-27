@@ -104,6 +104,16 @@ const SETTLE_AFTER_MS: u64 = 40;
 const GLASS_TIMER: usize = 8;
 /// After the popup of the change has gone.
 const GLASS_DELAY_MS: u32 = 2500;
+/// One-shot controller timer that drops the windows of the theme before, once
+/// they have faded.
+const THEME_TIMER: usize = 10;
+
+/// The islands of the theme before, kept while they fade out. The islands go
+/// first, since they draw with the paint.
+struct Fading {
+    _islands: Vec<IslandWindow>,
+    _paint: Option<Paint>,
+}
 
 /// An island held open for what a tray icon put up beside it.
 struct Pinned {
@@ -114,6 +124,9 @@ struct Pinned {
 }
 
 struct App {
+    fading: Option<Fading>,
+    /// The next rebuild cross-fades from what is on screen.
+    cross_fade: bool,
     config: Arc<Config>,
     look: Look,
     battery_saver: bool,
@@ -206,13 +219,17 @@ impl App {
             self.views
                 .insert(island.device.clone(), island.state.view());
         }
-        self.islands.clear();
+        let old = std::mem::take(&mut self.islands);
         self.held = None;
         self.pinned = None;
         if let Some((_, input)) = self.typing.take() {
             input.close();
         }
-        self.paint = None;
+        let old_paint = self.paint.take();
+        // A change of theme lays the new islands over the old and cross-fades.
+        let fade = std::mem::take(&mut self.cross_fade) && !self.hidden;
+        let old = fade.then_some((old, old_paint));
+        self.fading = None;
         if self.hidden {
             self.watch_expanded();
             return;
@@ -260,6 +277,25 @@ impl App {
         }
         let kind = self.scheduler.current().map(|activity| activity.kind);
         self.broadcast(Event::Activity(kind));
+        if let Some((islands, paint)) = old {
+            self.cross_fade_from(islands, paint);
+        }
+    }
+
+    fn cross_fade_from(&mut self, islands: Vec<IslandWindow>, paint: Option<Paint>) {
+        let new = self.islands.iter().map(|island| (island, 0.0, 1.0));
+        let old = islands.iter().map(|island| (island, 1.0, 0.0));
+        for (island, from, to) in new.chain(old) {
+            if let Err(err) = island.cross_fade(from, to) {
+                log::warn!("theme cross-fade: {err}");
+            }
+        }
+        self.fading = Some(Fading {
+            _islands: islands,
+            _paint: paint,
+        });
+        let wait = tokens::get().motion.duration.base + SETTLE_AFTER_MS;
+        self.arm(THEME_TIMER, wait as u32);
     }
 
     /// Redraws what the islands show from the latest data.
@@ -668,7 +704,8 @@ impl App {
     }
 
     /// Hides the islands whose monitor has a fullscreen app (or one with a
-    /// `hide` rule) and brings the others back.
+    /// `hide` rule), turns those with a `strip` rule in front into the strip,
+    /// and brings the others back.
     fn update_fullscreen(&mut self) {
         let front = foreground::window();
         let behavior = &self.config.behavior;
@@ -690,9 +727,11 @@ impl App {
                     })
                 }),
             };
-            changes.push(island.fullscreen.is_some());
+            let strip = on_this.is_some_and(|window| fullscreen::strips(behavior, window));
+            changes.push((island.fullscreen.is_some(), strip));
         }
-        for (island, hidden) in changes.into_iter().enumerate() {
+        for (island, (hidden, strip)) in changes.into_iter().enumerate() {
+            self.event(island, Event::Strip(strip));
             self.event(island, Event::Fullscreen(hidden));
         }
     }
@@ -1381,8 +1420,21 @@ impl App {
         }
     }
 
+    /// Applies a change of Windows' "Animation effects" setting.
+    fn update_motion(&mut self) {
+        let Ok(tokens) = system::tokens(&self.config) else {
+            return;
+        };
+        if tokens.motion.reduced == tokens::get().motion.reduced {
+            return;
+        }
+        log::info!("reduced motion: {}", tokens.motion.reduced);
+        tokens::set(tokens);
+        self.rebuild();
+    }
+
     fn apply_config(&mut self, config: Arc<Config>) {
-        match config.tokens() {
+        match system::tokens(&config) {
             Ok(tokens) => tokens::set(tokens),
             Err(err) => {
                 log::warn!("config error: {err}");
@@ -1390,6 +1442,7 @@ impl App {
             }
         }
         log::info!("config applied");
+        self.cross_fade = config.appearance.theme != self.config.appearance.theme;
         self.config = config;
         self.register_hotkeys();
         self.watch_drags();
@@ -1659,6 +1712,7 @@ impl App {
                 }
                 window::WM_APP_SETTINGS_CHANGED => {
                     self.update_surface();
+                    self.update_motion();
                     if let Some(tray) = &self.tray {
                         tray.update_theme();
                     }
@@ -1780,6 +1834,11 @@ impl App {
                 log::info!("power changed: making the islands again");
                 self.rebuild();
             }
+            THEME_TIMER => {
+                // SAFETY: this countdown fires once.
+                let _ = unsafe { KillTimer(controller, THEME_TIMER) };
+                self.fading = None;
+            }
             SETTLE_TIMER => {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, SETTLE_TIMER) };
@@ -1862,6 +1921,8 @@ pub fn run(config: Config) -> Result<()> {
     let controller = Window::controller()?;
     let controller_hwnd = controller.hwnd();
     let mut app = App {
+        fading: None,
+        cross_fade: false,
         look: Look {
             variant: variant(config.appearance.shape),
             acrylic: wants_acrylic(config.appearance.surface, false, system::transparency()),

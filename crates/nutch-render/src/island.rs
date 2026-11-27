@@ -215,8 +215,18 @@ impl Island {
         } else {
             0.0
         };
-        let spring = tokens::get().motion.spring.morph;
-        crate::anim::spring(&self.root, "Offset.Y", away, spring)
+        let motion = &tokens::get().motion;
+        if motion.reduced {
+            let fade = motion.reduced_motion.replace_springs_with_fade_ms;
+            if stashed {
+                // Fades where it is, then moves off the screen.
+                crate::anim::dip(&self.root, fade)?;
+                return crate::anim::snap(&self.root, "Offset.Y", away, fade);
+            }
+            crate::anim::snap(&self.root, "Offset.Y", away, 0)?;
+            return crate::anim::ease(&self.root, "Opacity", Some(0.0), 1.0, 0, fade);
+        }
+        crate::anim::spring(&self.root, "Offset.Y", away, motion.spring.morph)
     }
 
     /// While the pointer pushes against the screen edge, the edge itself gives:
@@ -224,7 +234,7 @@ impl Island {
     /// `duration_ms` and ever more reluctantly, held to the edge by the notch's
     /// curved corners. Coming out of the stash, the island's springs then pull
     /// that bulge into its own shape. Without a push it snaps back flat.
-    pub fn press(&self, pressing: bool, duration_ms: u64) -> Result<()> {
+    pub fn press(&self, pressing: bool, duration_ms: u64, stashed: bool) -> Result<()> {
         // The bulge: how far it sags, its rounding, its width from start to
         // end, and the easing that gives at once and then resists.
         const DEPTH: f32 = 30.0;
@@ -259,8 +269,12 @@ impl Island {
         }
 
         // Let go: the edge springs back, overshooting, and the island returns
-        // to the stash once it is flat.
+        // to the stash once it is flat. A strip returns to its own shape.
         let spring = tokens::get().motion.spring.pop;
+        if !stashed {
+            self.end_push()?;
+            return self.animate(spring);
+        }
         let compositor = self.compositor()?;
         let batch = compositor.CreateScopedBatch(CompositionBatchTypes::Animation)?;
         crate::anim::spring(&body, "Size.X", narrow, spring)?;
@@ -282,6 +296,16 @@ impl Island {
             }
             Ok(())
         }))?;
+        Ok(())
+    }
+
+    /// Puts away what only a push shows, when it ends other than in the stash.
+    /// A pill's curves shrink away with the springs; a notch is straight.
+    pub fn end_push(&self) -> Result<()> {
+        let (_, variant) = self.target.get();
+        if variant == Variant::Notch {
+            self.show_flares(false)?;
+        }
         Ok(())
     }
 
@@ -379,6 +403,20 @@ impl Island {
             layout.radius,
             layout.radius,
         ];
+        if tokens::get().motion.reduced {
+            let body: CompositionObject = self.body.cast()?;
+            let clip: CompositionObject = self.clip_geometry.cast()?;
+            let properties = [
+                (&body, "Size.X"),
+                (&body, "Size.Y"),
+                (&body, "Offset.Y"),
+                (&clip, "CornerRadius.X"),
+                (&clip, "CornerRadius.Y"),
+            ];
+            return properties.into_iter().zip(finals).try_for_each(
+                |((object, property), value)| crate::anim::snap(object, property, value, 0),
+            );
+        }
         for (index, (animation, value)) in self.springs.iter().zip(finals).enumerate() {
             animation.SetDampingRatio(spring.damping)?;
             animation.SetPeriod(period)?;

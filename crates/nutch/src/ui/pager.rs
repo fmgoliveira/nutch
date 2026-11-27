@@ -230,7 +230,12 @@ impl Pager {
             -(self.position as f32) * self.width,
             ctx.tokens.motion.spring.page,
         )?;
-        if let Err(err) = self.dim(ctx, from, to) {
+        if ctx.tokens.motion.reduced {
+            // No slide and no blurred neighbor: the new view fades in.
+            self.slots[from].holder.SetIsVisible(false)?;
+            let fade = ctx.tokens.motion.content.in_ms;
+            anim::ease(&self.slots[to].holder, "Opacity", Some(0.0), 1.0, 0, fade)?;
+        } else if let Err(err) = self.dim(ctx, from, to) {
             log::warn!("page change without blur: {err}");
         }
         self.indicate(ctx, true)?;

@@ -25,8 +25,14 @@ pub fn rule(behavior: &Behavior, exe: &str) -> Option<AppMode> {
         .map(|rule| rule.mode)
 }
 
-/// Whether `window`, in front on `monitor`, hides the island there. Strip mode
-/// has no look of its own yet and leaves the island as it is, like `normal`.
+/// Whether `window`, in front on a monitor, turns the island there into the
+/// strip.
+pub fn strips(behavior: &Behavior, window: &WindowInfo) -> bool {
+    !window.shell && rule(behavior, &window.exe) == Some(AppMode::Strip)
+}
+
+/// Whether `window`, in front on `monitor`, hides the island there. A `strip`
+/// rule keeps it, even in fullscreen.
 pub fn hides(behavior: &Behavior, window: &WindowInfo, monitor: Rect) -> bool {
     if window.shell {
         return false;
@@ -97,5 +103,15 @@ mod tests {
             .unwrap()
             .behavior;
         assert!(!hides(&off, &window("a.exe", MONITOR), MONITOR));
+    }
+
+    #[test]
+    fn a_strip_rule_strips_and_never_hides() {
+        let behavior = Config::parse("behavior: { app_rules: [{ exe: Game.exe, mode: strip }] }")
+            .unwrap()
+            .behavior;
+        assert!(strips(&behavior, &window("game.exe", MONITOR)));
+        assert!(!hides(&behavior, &window("game.exe", MONITOR), MONITOR));
+        assert!(!strips(&behavior, &window("a.exe", MONITOR)));
     }
 }

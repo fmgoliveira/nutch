@@ -457,3 +457,53 @@ fn a_fullscreen_app_still_hides_popups() {
     let state = after(&[StashHotkey, Fullscreen(true), Activity(Some(Kind::Volume))]);
     assert_eq!(state.visible(), Visible::Hidden);
 }
+
+fn strip() -> State {
+    after(&[Strip(true)])
+}
+
+#[test]
+fn a_strip_takes_no_hover_click_or_scroll() {
+    assert_eq!(strip().visible(), Visible::Strip);
+    let wheel = Wheel {
+        delta: 120,
+        now_ms: 0,
+    };
+    for event in [PointerEnter, Click, wheel, HoverElapsed] {
+        let (state, effects) = run(strip(), &[event]);
+        assert_eq!(state.visible(), Visible::Strip, "{event:?}");
+        assert!(effects.is_empty(), "{event:?}: {effects:?}");
+    }
+    assert_eq!(run(strip(), &[Strip(false)]).0.visible(), Visible::Compact);
+}
+
+#[test]
+fn a_push_or_the_hotkey_opens_a_strip_and_closing_returns_to_it() {
+    let (state, effects) = run(strip(), &[EdgeReveal]);
+    assert!(effects.contains(&Effect::Press(true)));
+    let state = run(state, &[RevealElapsed]).0;
+    assert_eq!(state.visible(), Visible::Expanded(0));
+    let state = run(state, &[PointerLeave, CollapseElapsed]).0;
+    assert_eq!(state.visible(), Visible::Strip);
+    let state = run(strip(), &[OpenHotkey]).0;
+    assert_eq!(state.visible(), Visible::Expanded(0));
+    assert_eq!(run(state, &[Escape]).0.visible(), Visible::Strip);
+}
+
+#[test]
+fn a_popup_comes_out_of_a_strip_and_goes_back() {
+    let state = run(strip(), &[Activity(Some(Kind::Volume))]).0;
+    assert_eq!(state.visible(), Visible::Activity(Kind::Volume));
+    let state = run(state, &[PointerEnter, Click]).0;
+    assert_eq!(state.visible(), Visible::Activity(Kind::Volume));
+    let state = run(state, &[Activity(None)]).0;
+    assert_eq!(state.visible(), Visible::Strip);
+    assert!(!state.pointer_over());
+}
+
+#[test]
+fn a_stashed_strip_stays_stashed() {
+    let state = run(strip(), &[StashHotkey]).0;
+    assert_eq!(state.visible(), Visible::Stashed);
+    assert_eq!(run(state, &[StashHotkey]).0.visible(), Visible::Strip);
+}

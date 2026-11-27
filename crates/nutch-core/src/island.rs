@@ -16,6 +16,9 @@ pub enum Visible {
     /// An app is fullscreen on this monitor.
     Hidden,
     Stashed,
+    /// A thin line, while an app with a `strip` rule is in front. Only a push
+    /// against the top edge or the open hotkey opens it.
+    Strip,
     Compact,
     Peek,
     Activity(Kind),
@@ -51,6 +54,8 @@ pub struct State {
     used: bool,
     stashed: bool,
     fullscreen: bool,
+    /// An app with a `strip` rule is in front.
+    strip: bool,
     /// Shown by the top edge although it is stashed or a fullscreen app hides
     /// it.
     revealed: bool,
@@ -79,6 +84,7 @@ impl State {
             used: false,
             stashed: false,
             fullscreen: false,
+            strip: false,
             revealed: false,
             pressing: false,
             modifier: false,
@@ -103,6 +109,7 @@ impl State {
                 (Base::Expanded, _) => Visible::Expanded(self.view),
                 (Base::Peek, _) => Visible::Peek,
                 (Base::Compact, Some(kind)) => Visible::Activity(kind),
+                (Base::Compact, None) if self.strip && !self.revealed => Visible::Strip,
                 (Base::Compact, None) => Visible::Compact,
             }
         }
@@ -114,6 +121,12 @@ impl State {
 
     pub fn stashed(&self) -> bool {
         self.stashed
+    }
+
+    /// Whether the island rests as the strip, or shows a popup from it: it
+    /// takes no hover, click or scroll then.
+    pub fn strip_rests(&self) -> bool {
+        self.strip && !self.stashed && !self.revealed && self.base == Base::Compact
     }
 
     pub fn pointer_over(&self) -> bool {
@@ -173,6 +186,8 @@ pub enum Event {
     RevealElapsed,
     /// A fullscreen app on this monitor wants the island hidden, or stopped.
     Fullscreen(bool),
+    /// An app with a `strip` rule came to the front on this monitor, or left.
+    Strip(bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,7 +226,7 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
         Event::PointerEnter => {
             next.pointer_over = true;
             // On a popup of a stashed island: it is only there to be read.
-            if next.ghost.is_some() || next.stashed && !next.revealed {
+            if next.ghost.is_some() || next.stashed && !next.revealed || next.strip_rests() {
                 return (next, effects);
             }
             match next.base {
@@ -282,8 +297,9 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
             // A popup of a stashed island counts as hidden still.
             let hidden = (next.stashed || next.fullscreen) && !next.revealed;
             // The hotkey also brings back a hidden island; a click cannot
-            // reach one.
-            if next.ghost.is_none() && next.base != Base::Expanded && next.views > 0 {
+            // reach one. A click does not open the strip or its popups.
+            let refused = event == Event::Click && next.strip_rests();
+            if !refused && next.ghost.is_none() && next.base != Base::Expanded && next.views > 0 {
                 if hidden {
                     next.stashed = false;
                     next.revealed = next.fullscreen;
@@ -298,6 +314,7 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
                 effects.push(Effect::CancelCollapseTimer);
             }
         }
+        Event::Wheel { .. } | Event::Swipe { .. } if next.strip_rests() => {}
         Event::Wheel { delta, now_ms } => {
             if next.base != Base::Expanded {
                 used(&mut next, &mut effects);
@@ -336,11 +353,15 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
             collapse(&mut next);
         }
         Event::EdgeReveal => {
-            let away = matches!(next.visible(), Visible::Hidden | Visible::Stashed);
+            let away = matches!(
+                next.visible(),
+                Visible::Hidden | Visible::Stashed | Visible::Strip
+            );
             if !config.behavior.edge_reveal || !away {
                 // Nothing to bring back.
-            } else if next.stashed {
-                // A stashed island gives way only to a push that lasts.
+            } else if next.stashed || next.visible() == Visible::Strip {
+                // A stashed island or a strip gives way only to a push that
+                // lasts.
                 if !next.pressing {
                     next.pressing = true;
                     effects.push(Effect::StartRevealTimer);
@@ -364,11 +385,30 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
         Event::RevealElapsed => {
             if next.pressing {
                 next.pressing = false;
-                next.revealed = true;
-                next.base = Base::Peek;
                 next.pointer_over = true;
-                // It is there to be used: only a click opens it this time.
-                next.used = true;
+                if next.strip && !next.stashed && next.views > 0 {
+                    // The push is what opens a strip.
+                    next.base = Base::Expanded;
+                } else {
+                    next.revealed = true;
+                    next.base = Base::Peek;
+                    // It is there to be used: only a click opens it this time.
+                    next.used = true;
+                }
+            }
+        }
+        Event::Strip(on) => {
+            if on != next.strip {
+                next.strip = on;
+                if on && next.base == Base::Peek && !next.revealed {
+                    next.base = Base::Compact;
+                    effects.push(Effect::CancelHoverTimer);
+                }
+                if !on && next.pressing && !next.stashed {
+                    next.pressing = false;
+                    effects.push(Effect::CancelRevealTimer);
+                    effects.push(Effect::Press(false));
+                }
             }
         }
         Event::Fullscreen(on) => {
@@ -384,6 +424,10 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
         }
     }
     update_ghost(&mut next, &mut effects);
+    // The strip takes no mouse, so nothing would ever say that it left.
+    if next.visible() == Visible::Strip {
+        next.pointer_over = false;
+    }
     let (from, to) = (state.visible(), next.visible());
     // A change of view is the pager's job, not a change of shape.
     let paging = matches!((from, to), (Visible::Expanded(_), Visible::Expanded(_)));
@@ -416,7 +460,10 @@ fn collapse(state: &mut State) {
 /// dragged over it. The first ends once the modifier is released and the pointer
 /// has left; the second when the drag is over. What showed before comes back.
 fn update_ghost(state: &mut State, effects: &mut Vec<Effect>) {
-    let shown = !matches!(state.visible(), Visible::Hidden | Visible::Stashed);
+    let shown = !matches!(
+        state.visible(),
+        Visible::Hidden | Visible::Stashed | Visible::Strip
+    );
     let cause = match state.ghost {
         _ if !shown => None,
         _ if state.drag => Some(Cause::Drag),

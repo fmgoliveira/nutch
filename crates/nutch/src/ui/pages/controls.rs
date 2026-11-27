@@ -122,10 +122,17 @@ fn tile_color(ctx: &Ctx) -> (Rgb, f32) {
 /// The icon color on a solid accent: dark on a light one, as Windows draws it.
 fn on_accent(ctx: &Ctx) -> (Rgb, f32) {
     let (r, g, b) = ctx.accent.channels();
-    if 0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b) > 150.0 {
-        (ctx.tokens.color.glass.tint, 1.0)
+    // One of the ink and the glass is dark and the other light, in any theme.
+    let (ink, glass) = (ctx.tokens.color.ink.primary, ctx.tokens.color.glass.tint);
+    let (dark, light) = if ink.lightness() < glass.lightness() {
+        (ink, glass)
     } else {
-        ctx.primary()
+        (glass, ink)
+    };
+    if 0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b) > 150.0 {
+        (dark, 1.0)
+    } else {
+        (light, 1.0)
     }
 }
 

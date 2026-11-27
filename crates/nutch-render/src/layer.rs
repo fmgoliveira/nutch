@@ -100,19 +100,26 @@ impl Layer {
         }
         self.interrupt()?;
         self.shown = true;
+        if tokens::get().motion.reduced {
+            return self.fade_in();
+        }
         if let Err(err) = self.show_blurred(canvas, center, scale) {
             log::warn!("cross-fade without blur: {err}");
-            let motion = tokens::get().motion.content.clone();
-            anim::ease(
-                &self.outer,
-                "Opacity",
-                Some(0.0),
-                1.0,
-                motion.in_delay_ms,
-                motion.in_ms,
-            )?;
+            self.fade_in()?;
         }
         Ok(())
+    }
+
+    fn fade_in(&self) -> Result<()> {
+        let motion = tokens::get().motion.content.clone();
+        anim::ease(
+            &self.outer,
+            "Opacity",
+            Some(0.0),
+            1.0,
+            motion.in_delay_ms,
+            motion.in_ms,
+        )
     }
 
     fn show_blurred(

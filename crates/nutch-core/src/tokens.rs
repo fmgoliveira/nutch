@@ -45,6 +45,21 @@ impl Rgb {
         Rgb(u32::from_be_bytes([0, mix(r, lr), mix(g, lg), mix(b, lb)]))
     }
 
+    /// The color, mixed towards `dark` as far as it takes to be at most `most`
+    /// light: an album color on light glass.
+    pub fn dimmed(self, dark: Rgb, most: f32) -> Rgb {
+        let (have, least) = (self.lightness(), dark.lightness());
+        if have <= most || least >= have {
+            return self;
+        }
+        let share = ((have - most) / (have - least)).min(1.0);
+        let mix = |from: u8, to: u8| {
+            (f32::from(from) + (f32::from(to) - f32::from(from)) * share).round() as u8
+        };
+        let ((r, g, b), (dr, dg, db)) = (self.channels(), dark.channels());
+        Rgb(u32::from_be_bytes([0, mix(r, dr), mix(g, dg), mix(b, db)]))
+    }
+
     /// Parses `#RRGGBB`.
     pub fn parse(text: &str) -> Option<Self> {
         let hex = text.strip_prefix('#')?;
@@ -105,6 +120,8 @@ pub struct Glass {
     pub highlight: Rgb,
     pub highlight_opacity: f32,
     pub fallback: Rgb,
+    /// The solid surface whatever `appearance.surface` says.
+    pub opaque: bool,
     pub shadow: Shadow,
 }
 
@@ -202,6 +219,13 @@ pub struct Size {
     pub activity: ActivitySize,
     pub expanded: ExpandedSize,
     pub hit_min: f32,
+    pub strip: StripSize,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StripSize {
+    pub width: f32,
+    pub height: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -258,6 +282,10 @@ pub struct Motion {
     pub wheel_throttle_ms: u64,
     pub ghost_fade_ms: u64,
     pub reduced_motion: ReducedMotion,
+    /// Springs are replaced by fades. Not a token: [`Tokens::reduce_motion`]
+    /// sets it from `appearance.reduced_motion` and Windows.
+    #[serde(skip)]
+    pub reduced: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -342,8 +370,19 @@ pub type Overrides = BTreeMap<String, serde_json::Value>;
 
 /// The defaults with `overrides` applied. The error names the offending key.
 pub fn build(overrides: &Overrides) -> Result<Tokens, String> {
+    build_themed("glass", overrides)
+}
+
+/// The defaults, then the named theme of `themes`, then `overrides`.
+pub fn build_themed(theme: &str, overrides: &Overrides) -> Result<Tokens, String> {
     let mut root: Value = serde_yaml_ng::from_str(EMBEDDED).map_err(|err| err.to_string())?;
-    for (key, value) in overrides {
+    let themed: Overrides = root
+        .get("themes")
+        .and_then(|themes| themes.get(theme))
+        .cloned()
+        .ok_or_else(|| format!("there is no theme {theme}"))
+        .and_then(|set| serde_yaml_ng::from_value(set).map_err(|err| err.to_string()))?;
+    for (key, value) in themed.iter().chain(overrides) {
         let replacement = serde_yaml_ng::to_value(value).map_err(|err| err.to_string())?;
         let mut node = &mut root;
         for part in key.split('.') {
@@ -362,6 +401,24 @@ pub fn build(overrides: &Overrides) -> Result<Tokens, String> {
             .map_err(|err| format!("appearance.tokens: {key}: {err}"))?;
     }
     Tokens::deserialize(root).map_err(|err| err.to_string())
+}
+
+impl Tokens {
+    /// Reduced motion (`docs/DESIGN.md#motion-map`): nothing slides, grows or
+    /// sharpens into place. Springs jump (the renderer checks `reduced`) and
+    /// content only fades, over `replace_springs_with_fade_ms`.
+    pub fn reduce_motion(&mut self) {
+        let fade = self.motion.reduced_motion.replace_springs_with_fade_ms;
+        self.motion.reduced = true;
+        self.motion.duration.base = fade;
+        self.motion.duration.slow = fade;
+        let content = &mut self.motion.content;
+        content.in_delay_ms = 0;
+        content.in_ms = fade;
+        content.stagger_ms = 0;
+        content.in_blur_from = 0.0;
+        content.in_scale_from = 1.0;
+    }
 }
 
 static DEFAULTS: LazyLock<Arc<Tokens>> =
@@ -387,6 +444,78 @@ pub fn set(tokens: Tokens) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_theme_builds_and_overrides_go_on_top() {
+        let none = Overrides::new();
+        let milky = build_themed("milky", &none).unwrap();
+        assert_eq!(milky.color.ink.primary, Rgb(0x12141A));
+        assert!(!milky.color.glass.opaque);
+        assert!(build_themed("graphite", &none).unwrap().color.glass.opaque);
+        assert_eq!(build_themed("glass", &none).unwrap(), build(&none).unwrap());
+        let mine: Overrides = serde_yaml_ng::from_str("{ color.glass.tint_opacity: 0.5 }").unwrap();
+        let tokens = build_themed("milky", &mine).unwrap();
+        assert_eq!(tokens.color.glass.tint_opacity, 0.5);
+    }
+
+    /// Contrast of `ink` at `opacity` on milky glass over a wallpaper.
+    fn contrast(ink: Rgb, opacity: f32, wall: f32) -> f32 {
+        let glass = &build_themed("milky", &Overrides::new())
+            .unwrap()
+            .color
+            .glass;
+        let mix = |top: f32, under: f32, a: f32| a * top + (1.0 - a) * under;
+        let (r, g, b) = glass.tint.channels();
+        let under = [r, g, b].map(|c| mix(f32::from(c), wall, glass.tint_opacity));
+        let (r, g, b) = ink.channels();
+        let ink = [r, g, b].map(f32::from);
+        let over = [0, 1, 2].map(|i| mix(ink[i], under[i], opacity));
+        let luminance = |c: [f32; 3]| {
+            let [r, g, b] = c.map(|v| {
+                let v = v / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            });
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        };
+        (luminance(under) + 0.05) / (luminance(over) + 0.05)
+    }
+
+    #[test]
+    fn milky_secondary_ink_has_contrast_over_any_wallpaper() {
+        let ink = build_themed("milky", &Overrides::new())
+            .unwrap()
+            .color
+            .ink
+            .secondary;
+        for wall in [0.0, 255.0] {
+            let ratio = contrast(ink.color, ink.opacity, wall);
+            assert!(ratio >= 4.5, "{ratio} over {wall}");
+        }
+    }
+
+    #[test]
+    fn dims_a_light_color_for_light_glass() {
+        let ink = Rgb(0x12141A);
+        let dimmed = Rgb(0xE0C040).dimmed(ink, 0.55);
+        assert!((dimmed.lightness() - 0.55).abs() < 0.01, "{dimmed:?}");
+        assert_eq!(Rgb(0x203040).dimmed(ink, 0.55), Rgb(0x203040));
+    }
+
+    #[test]
+    fn reduced_motion_leaves_only_fades() {
+        let mut tokens = build(&Overrides::new()).unwrap();
+        tokens.reduce_motion();
+        let motion = &tokens.motion;
+        assert!(motion.reduced);
+        assert_eq!(motion.content.in_ms, 120);
+        assert_eq!(motion.content.in_delay_ms, 0);
+        assert_eq!(motion.content.stagger_ms, 0);
+        assert_eq!(motion.content.in_scale_from, 1.0);
+    }
 
     #[test]
     fn lifts_a_dull_accent_for_text() {
