@@ -54,6 +54,14 @@ pub enum Press {
     Middle,
 }
 
+/// The process that owns the window of `icon`.
+pub fn process_of(icon: &Icon) -> u32 {
+    let mut process = 0;
+    // SAFETY: valid out pointer.
+    unsafe { GetWindowThreadProcessId(HWND(icon.window as usize as *mut _), Some(&mut process)) };
+    process
+}
+
 /// Tells the application of `icon` about a click, as the taskbar would.
 pub fn press(icon: &Icon, press: Press) {
     if icon.callback == 0 {

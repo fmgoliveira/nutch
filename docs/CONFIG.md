@@ -61,7 +61,7 @@ The Inbox lists the sources that have updates. "Update all" opens a terminal tha
 
 The tray is a card of the Controls view that grows into a grid; a `tray` view in the same profile is left out. A profile without Controls can still list it as a view of its own.
 
-With `widgets.tray.hook` on (the default) and a profile that lists the Controls or Tray view, `nutch_trayhook.dll` (next to `nutch.exe`) is loaded into Explorer and copies the notification icons to Nutch (D27, `research/tray.md`). Left, double, right and middle clicks go to the application. Icons hidden by their application are left out, and a few applications only appear after they restart. Windows removes the hook when Nutch exits.
+With `widgets.tray.hook` on (the default) and a profile that lists the Controls or Tray view, `nutch_trayhook.dll` (next to `nutch.exe`) is loaded into Explorer and copies the notification icons to Nutch (D27, `research/tray.md`). Left, double, right and middle clicks go to the application, and the island stays open beside what it puts up until you click elsewhere, press Esc, or come back to the island and leave it. Icons hidden by their application are left out, and a few applications only appear after they restart. Windows removes the hook when Nutch exits.
 
 With it off, the view is one button that opens Windows' own overflow (Win+B, then Enter).
 
