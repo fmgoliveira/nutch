@@ -5,6 +5,8 @@ mod controls;
 mod detail;
 mod home;
 pub mod inbox;
+mod manage;
+mod sheet;
 mod system;
 mod tile;
 mod weather;
@@ -57,6 +59,18 @@ pub trait Page {
 
     /// The button is up again.
     fn release(&mut self) {}
+
+    /// Whether a line is being typed into the view, which then wants the
+    /// keyboard.
+    fn typing(&self) -> bool {
+        false
+    }
+
+    /// A character typed while [`Page::typing`]: Enter is `\r`, Backspace
+    /// `\u{8}` and Esc `\u{1b}`.
+    fn key(&mut self, _ctx: &Ctx, _key: char) -> Option<Action> {
+        None
+    }
 
     /// Where the pointer rests over the page, or `None` once it has left.
     fn hover(&mut self, _at: Option<(f32, f32)>) {}

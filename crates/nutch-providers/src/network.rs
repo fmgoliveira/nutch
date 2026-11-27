@@ -11,20 +11,21 @@ use std::thread;
 use nutch_core::msg::Msg;
 use nutch_core::network::{Link, Network};
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
+use nutch_core::wifi::{self, Scan};
 use windows::Devices::Radios::{Radio, RadioAccessStatus, RadioKind, RadioState};
 use windows::Foundation::TypedEventHandler;
 use windows::Networking::Connectivity::{
     ConnectionProfile, NetworkInformation, NetworkStatusChangedEventHandler,
 };
 use windows::Networking::HostNameType;
-use windows::Win32::Foundation::HANDLE;
 use windows::Win32::NetworkManagement::WiFi::{
-    L2_NOTIFICATION_DATA, WLAN_CONNECTION_ATTRIBUTES, WLAN_INTERFACE_INFO_LIST,
-    WLAN_NOTIFICATION_SOURCE_ACM, WLAN_NOTIFICATION_SOURCE_MSM, WlanCloseHandle,
-    WlanEnumInterfaces, WlanFreeMemory, WlanOpenHandle, WlanQueryInterface,
-    WlanRegisterNotification, wlan_interface_state_connected, wlan_intf_opcode_current_connection,
+    L2_NOTIFICATION_DATA, WLAN_CONNECTION_NOTIFICATION_DATA, WLAN_NOTIFICATION_SOURCE_ACM,
+    WLAN_NOTIFICATION_SOURCE_MSM, WlanRegisterNotification,
+    wlan_notification_acm_connection_attempt_fail, wlan_notification_acm_connection_complete,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+
+use crate::wlan::{Failure, Wlan};
 
 /// `ERROR_ACCESS_DENIED`.
 const ERROR_ACCESS_DENIED: u32 = 5;
@@ -33,6 +34,12 @@ enum Signal {
     Changed,
     /// Turns the Wi-Fi radio off if it is on, and on if it is off.
     Toggle,
+    /// What the Controls view asks of the networks.
+    Wifi(wifi::Command),
+    /// Nobody looks at the networks any more.
+    Close,
+    /// A network was joined (`true`) or could not be.
+    Joined(bool),
     Stop,
 }
 
@@ -43,6 +50,15 @@ impl Commands {
     pub fn toggle_radio(&self) {
         // The receiver only goes away on shutdown.
         let _ = self.0.send(Signal::Toggle);
+    }
+
+    pub fn wifi(&self, command: wifi::Command) {
+        let _ = self.0.send(Signal::Wifi(command));
+    }
+
+    /// The list of networks is no longer on screen.
+    pub fn close(&self) {
+        let _ = self.0.send(Signal::Close);
     }
 }
 
@@ -87,73 +103,126 @@ impl Provider for NetworkProvider {
     }
 }
 
-/// A WLAN client handle, closed on drop (which also ends its notifications).
-struct Wlan(HANDLE);
-
-impl Wlan {
-    fn open() -> Option<Self> {
-        let mut version = 0;
-        let mut handle = HANDLE::default();
-        // SAFETY: valid out pointers.
-        let status = unsafe { WlanOpenHandle(2, None, &mut version, &mut handle) };
-        (status == 0).then_some(Wlan(handle))
-    }
-
-    /// The signal of the first connected interface, if Windows will tell.
-    fn quality(&self) -> Option<u8> {
-        // SAFETY: the list and each answer are allocated by the API and freed
-        // here after their last use.
-        unsafe {
-            let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
-            if WlanEnumInterfaces(self.0, None, &mut list) != 0 || list.is_null() {
-                return None;
-            }
-            let count = (*list).dwNumberOfItems as usize;
-            let interfaces = std::slice::from_raw_parts((*list).InterfaceInfo.as_ptr(), count);
-            let mut quality = None;
-            for interface in interfaces {
-                if interface.isState != wlan_interface_state_connected {
-                    continue;
-                }
-                let mut size = 0;
-                let mut data: *mut c_void = std::ptr::null_mut();
-                let status = WlanQueryInterface(
-                    self.0,
-                    &interface.InterfaceGuid,
-                    wlan_intf_opcode_current_connection,
-                    None,
-                    &mut size,
-                    &mut data,
-                    None,
-                );
-                if status == 0 && !data.is_null() {
-                    if size as usize >= size_of::<WLAN_CONNECTION_ATTRIBUTES>() {
-                        let attributes = &*data.cast::<WLAN_CONNECTION_ATTRIBUTES>();
-                        let signal = attributes.wlanAssociationAttributes.wlanSignalQuality;
-                        quality = Some(signal.min(100) as u8);
-                    }
-                    WlanFreeMemory(data);
-                }
-                break;
-            }
-            WlanFreeMemory(list.cast());
-            quality
-        }
-    }
-}
-
-impl Drop for Wlan {
-    fn drop(&mut self) {
-        // SAFETY: closes the handle this value owns.
-        unsafe { WlanCloseHandle(self.0, None) };
-    }
-}
-
-unsafe extern "system" fn wlan_changed(_data: *mut L2_NOTIFICATION_DATA, context: *mut c_void) {
+unsafe extern "system" fn wlan_changed(data: *mut L2_NOTIFICATION_DATA, context: *mut c_void) {
     // SAFETY: the context is the sender boxed by `run`, alive until the handle
     // is closed.
     let signals = unsafe { &*context.cast::<Sender<Signal>>() };
+    // SAFETY: the system passes a notification that is valid for the call.
+    if let Some(data) = unsafe { data.as_ref() }
+        && data.NotificationSource == WLAN_NOTIFICATION_SOURCE_ACM
+    {
+        let code = data.NotificationCode as i32;
+        let finished = code == wlan_notification_acm_connection_complete.0;
+        let failed = code == wlan_notification_acm_connection_attempt_fail.0;
+        if (finished || failed)
+            && data.dwDataSize as usize >= size_of::<WLAN_CONNECTION_NOTIFICATION_DATA>()
+        {
+            // SAFETY: these two notifications carry this structure.
+            let connection = unsafe { &*data.pData.cast::<WLAN_CONNECTION_NOTIFICATION_DATA>() };
+            if finished {
+                let _ = signals.send(Signal::Joined(connection.wlanReasonCode == 0));
+            }
+        }
+    }
     let _ = signals.send(Signal::Changed);
+}
+
+/// A network being joined: its name, and the profile made for it, which is
+/// deleted again if the password turns out wrong.
+struct Joining {
+    ssid: String,
+    made: Option<String>,
+}
+
+/// The state behind the list of networks.
+#[derive(Default)]
+struct Looking {
+    open: bool,
+    joining: Option<Joining>,
+    failed: Option<String>,
+    sent: Option<Scan>,
+}
+
+impl Looking {
+    fn run(&mut self, wlan: Option<&Wlan>, command: wifi::Command) {
+        let Some(wlan) = wlan else { return };
+        match command {
+            wifi::Command::Scan => {
+                self.open = true;
+                self.sent = None;
+                wlan.scan();
+            }
+            wifi::Command::Connect { ssid, password } => {
+                self.failed = None;
+                let network = wlan
+                    .networks()
+                    .ok()
+                    .and_then(|list| list.into_iter().find(|n| n.ssid == ssid));
+                let Some(network) = network else {
+                    self.failed = Some(ssid);
+                    return;
+                };
+                let made = password.is_some() || network.profile.is_none();
+                let profile = match &network.profile {
+                    Some(profile) if !made => Ok(profile.clone()),
+                    _ => wlan.save(&network, password.as_ref()),
+                };
+                let started = profile.and_then(|profile| {
+                    wlan.connect(&profile)?;
+                    Ok(profile)
+                });
+                match started {
+                    Ok(profile) => {
+                        self.joining = Some(Joining {
+                            ssid,
+                            made: made.then_some(profile),
+                        });
+                    }
+                    Err(err) => {
+                        log::warn!("cannot join a network: {err}");
+                        self.failed = Some(ssid);
+                    }
+                }
+            }
+            wifi::Command::Disconnect => wlan.disconnect(),
+            wifi::Command::Forget(profile) => wlan.forget(&profile),
+        }
+    }
+
+    fn joined(&mut self, wlan: Option<&Wlan>, succeeded: bool) {
+        let Some(joining) = self.joining.take() else {
+            return;
+        };
+        if !succeeded {
+            if let (Some(wlan), Some(profile)) = (wlan, &joining.made) {
+                wlan.forget(profile);
+            }
+            self.failed = Some(joining.ssid);
+        }
+    }
+
+    /// The list as it is now, if it differs from the last one sent.
+    fn report(&mut self, wlan: Option<&Wlan>) -> Option<Scan> {
+        if !self.open {
+            return None;
+        }
+        let mut scan = Scan {
+            joining: self.joining.as_ref().map(|joining| joining.ssid.clone()),
+            failed: self.failed.clone(),
+            ..Scan::default()
+        };
+        match wlan.map(Wlan::networks) {
+            Some(Ok(networks)) => scan.networks = networks,
+            Some(Err(Failure::Denied)) => scan.denied = true,
+            Some(Err(Failure::Other(status))) => log::debug!("wifi list: error {status}"),
+            None => {}
+        }
+        if self.sent.as_ref() == Some(&scan) {
+            return None;
+        }
+        self.sent = Some(scan.clone());
+        Some(scan)
+    }
 }
 
 fn run(tx: &Sender<Msg>, signals: Sender<Signal>, receiver: &Receiver<Signal>) -> Result<()> {
@@ -206,7 +275,13 @@ fn run(tx: &Sender<Msg>, signals: Sender<Signal>, receiver: &Receiver<Signal>) -
 
     let mut last = None;
     let mut last_radio = None;
+    let mut looking = Looking::default();
     loop {
+        if let Some(scan) = looking.report(wlan.as_ref())
+            && tx.send(Msg::WifiScan(scan)).is_err()
+        {
+            break;
+        }
         let on = radio
             .as_ref()
             .and_then(|radio| radio.State().ok())
@@ -226,6 +301,15 @@ fn run(tx: &Sender<Msg>, signals: Sender<Signal>, receiver: &Receiver<Signal>) -
         }
         match receiver.recv() {
             Ok(Signal::Changed) => {}
+            Ok(Signal::Wifi(command)) => looking.run(wlan.as_ref(), command),
+            Ok(Signal::Close) => {
+                looking = Looking {
+                    // A join under way is still watched.
+                    joining: looking.joining.take(),
+                    ..Looking::default()
+                }
+            }
+            Ok(Signal::Joined(succeeded)) => looking.joined(wlan.as_ref(), succeeded),
             Ok(Signal::Toggle) => {
                 if let Some(radio) = &radio
                     && let Err(err) = toggle(radio)

@@ -363,6 +363,16 @@ impl Pager {
         }
     }
 
+    pub fn typing(&self) -> bool {
+        self.slots
+            .get(self.current)
+            .is_some_and(|slot| slot.page.typing())
+    }
+
+    pub fn key(&mut self, ctx: &Ctx, key: char) -> Option<Action> {
+        self.slots.get_mut(self.current)?.page.key(ctx, key)
+    }
+
     pub fn hover(&mut self, at: Option<(f32, f32)>) {
         if let Some(slot) = self.slots.get_mut(self.current) {
             slot.page.hover(at);

@@ -34,6 +34,10 @@ pub enum Msg {
     Notifications(crate::notifications::Inbox),
     /// What one source has to update.
     Updates(crate::updates::Source, Vec<crate::updates::Package>),
+    /// The Wi-Fi networks, while they are being looked at.
+    WifiScan(crate::wifi::Scan),
+    /// The paired and nearby devices, while they are being managed.
+    BluetoothManage(crate::bluetooth::Manage),
     /// The panel brightness, and whether it is a change.
     Brightness(u8, bool),
     /// The battery, or `None` without one.

@@ -9,7 +9,7 @@ use nutch_core::controls::{
     CONFIRM_MS, Overlay, Power, Slider, Toggle, battery_line, confirmed, parse, value_at, wheeled,
 };
 use nutch_core::hit::Button;
-use nutch_core::store::{Device, Level};
+use nutch_core::store::Level;
 use nutch_core::text::TypeToken;
 use nutch_core::tokens::Rgb;
 use nutch_render::anim;
@@ -19,6 +19,9 @@ use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::{Interface, Result};
 
 use super::Page;
+use super::detail::Rect;
+use super::manage::{Kind, Manage, Outcome};
+use super::sheet::{self, Grown};
 use crate::hud;
 use crate::ui::{Ctx, container, place};
 
@@ -28,7 +31,6 @@ const SLIDER: f32 = 40.0;
 const SLIDER_GAP: f32 = 8.0;
 const POWER: f32 = 44.0;
 const BOTTOM: f32 = 36.0;
-const DEVICE: f32 = 32.0;
 /// `docs/DESIGN.md#components`: the slider's track and thumb.
 const TRACK: f32 = 6.0;
 const THUMB: f32 = 14.0;
@@ -52,7 +54,6 @@ const EFFICIENCY: char = '\u{E8BE}';
 const BALANCED: char = '\u{EC49}';
 const PERFORMANCE: char = '\u{EC4A}';
 const CHOOSE: char = '\u{E70D}';
-const CHOSEN: char = '\u{E73E}';
 
 #[derive(Clone, Copy)]
 struct Area {
@@ -77,8 +78,6 @@ struct Structure {
     layouts: Vec<(isize, String)>,
     battery: bool,
     modes: bool,
-    /// The device list that is open: its devices and the one in use.
-    picker: Option<(Slider, Vec<Device>, Option<String>)>,
 }
 
 /// A tile with one icon in its middle.
@@ -293,9 +292,10 @@ pub struct Controls {
     layouts: Vec<(isize, Area, Panel, TextVisual, bool)>,
     modes: Vec<(Overlay, Square)>,
     battery: Option<(Area, TextVisual)>,
-    devices: Vec<(String, Area)>,
-    /// The device list asked for.
-    picker: Option<Slider>,
+    /// The control grown over the view, its visuals and its height.
+    open: Option<(Manage, Grown, f32)>,
+    /// A sheet on its way out, removed before the next one.
+    leaving: Option<Grown>,
     /// The slider being dragged and the value under the pointer.
     held: Option<(Slider, u8)>,
     /// The power button waiting for its second click.
@@ -362,8 +362,8 @@ impl Controls {
             layouts: Vec::new(),
             modes: Vec::new(),
             battery: None,
-            devices: Vec::new(),
-            picker: None,
+            open: None,
+            leaving: None,
             held: None,
             armed: None,
             height: size.min_height,
@@ -395,18 +395,6 @@ impl Controls {
                     .collect()
             })
             .unwrap_or_default();
-        let picker = self
-            .picker
-            .filter(|kind| sliders.contains(kind))
-            .map(|kind| {
-                let devices = &ctx.store.devices;
-                let (list, current) = if kind == Slider::Mic {
-                    (&devices.inputs, &devices.input)
-                } else {
-                    (&devices.outputs, &devices.output)
-                };
-                (kind, list.clone(), current.clone())
-            });
         Structure {
             toggles,
             sliders,
@@ -414,7 +402,6 @@ impl Controls {
             layouts,
             battery: ctx.store.battery.is_some(),
             modes: ctx.store.overlay.is_some(),
-            picker,
         }
     }
 
@@ -426,7 +413,6 @@ impl Controls {
         self.layouts.clear();
         self.modes.clear();
         self.battery = None;
-        self.devices.clear();
         self.armed = None;
 
         let t = &ctx.tokens;
@@ -460,33 +446,24 @@ impl Controls {
             width: inner,
             height,
         };
-        if let Some((kind, devices, current)) = &wanted.picker {
-            // The list takes the place of everything below the toggles.
+        for &kind in &wanted.sliders {
             self.rows
-                .push(Row::new(ctx, &self.body, *kind, full(top, row))?);
+                .push(Row::new(ctx, &self.body, kind, full(top, row))?);
             top += row + between;
-            top = self.list(ctx, devices, current.as_deref(), top)?;
-            top += gap - between;
-        } else {
-            for &kind in &wanted.sliders {
-                self.rows
-                    .push(Row::new(ctx, &self.body, kind, full(top, row))?);
-                top += row + between;
-            }
-            if !wanted.sliders.is_empty() {
-                top += gap - between;
-            }
-            if !wanted.power.is_empty() {
-                let height = ctx.px(POWER);
-                for (index, &power) in wanted.power.iter().enumerate() {
-                    let area = columns(wanted.power.len(), index, top, height);
-                    self.power
-                        .push((power, Square::new(ctx, &self.body, area)?));
-                }
-                top += height + gap;
-            }
-            top = self.bottom(ctx, wanted, top)?;
         }
+        if !wanted.sliders.is_empty() {
+            top += gap - between;
+        }
+        if !wanted.power.is_empty() {
+            let height = ctx.px(POWER);
+            for (index, &power) in wanted.power.iter().enumerate() {
+                let area = columns(wanted.power.len(), index, top, height);
+                self.power
+                    .push((power, Square::new(ctx, &self.body, area)?));
+            }
+            top += height + gap;
+        }
+        top = self.bottom(ctx, wanted, top)?;
 
         // The last gap holds the indicator, which has one more below it.
         let height = (top + ctx.px(t.indicator.dot) + gap) / ctx.scale;
@@ -494,76 +471,58 @@ impl Controls {
         Ok(())
     }
 
-    /// The devices of one direction, the one in use ticked.
-    fn list(
-        &mut self,
-        ctx: &Ctx,
-        devices: &[Device],
-        current: Option<&str>,
-        mut top: f32,
-    ) -> Result<f32> {
-        let t = &ctx.tokens;
-        let padding = ctx.px(t.island.padding);
-        let inner = ctx.px(t.size.expanded.width) - 2.0 * padding;
-        let height = ctx.px(DEVICE);
-        // What the tallest island can still hold.
-        let below = ctx.px(t.island.gap) * 2.0 + ctx.px(t.indicator.dot);
-        let limit = ctx.px(t.size.expanded.max_height) - below;
-        for device in devices {
-            if top + height > limit {
-                break;
-            }
-            let chosen = current == Some(device.id.as_str());
-            let children = self.body.Children()?;
-            if chosen {
-                let back = Panel::new(
-                    ctx.compositor,
-                    inner,
-                    height,
-                    ctx.px(t.radius.control),
-                    t.color.tile.color,
-                    t.color.tile.hover_opacity,
-                )?;
-                place(&back.visual, padding, top)?;
-                children.InsertAtTop(&back.visual)?;
-                let tick = ctx.label(&CHOSEN.to_string(), TypeToken::Icon, ctx.primary(), None)?;
-                place(
-                    tick.visual(),
-                    padding + ctx.px(PADDING),
-                    top + (height - tick.size().1) / 2.0,
-                )?;
-                children.InsertAtTop(tick.visual())?;
-            }
-            let indent = ctx.px(PADDING) * 2.0 + ctx.px(t.icon.size);
-            let ink = if chosen {
-                ctx.primary()
-            } else {
-                ctx.secondary()
-            };
-            let name = ctx.label(
-                &device.name,
-                TypeToken::Body,
-                ink,
-                Some((inner - indent - ctx.px(PADDING)) / ctx.scale),
-            )?;
-            place(
-                name.visual(),
-                padding + indent,
-                top + (height - name.size().1) / 2.0,
-            )?;
-            children.InsertAtTop(name.visual())?;
-            self.devices.push((
-                device.id.clone(),
-                Area {
-                    left: padding,
-                    top,
-                    width: inner,
-                    height,
-                },
-            ));
-            top += height;
+    /// Grows a control out of the part of the page at `from`.
+    fn grow(&mut self, ctx: &Ctx, kind: Kind, from: Rect) -> Result<()> {
+        if let Some(old) = self.leaving.take() {
+            self.root.Children()?.Remove(&old.root)?;
         }
-        Ok(top)
+        let manage = Manage::new(kind);
+        let sheet = manage.sheet(ctx);
+        let grown = Grown::new(ctx, from, &sheet)?;
+        self.root.Children()?.InsertAtTop(&grown.root)?;
+        anim::ease(
+            &self.body,
+            "Opacity",
+            None,
+            0.0,
+            0,
+            ctx.tokens.motion.content.out_ms,
+        )?;
+        self.open = Some((manage, grown, sheet::height(ctx, &sheet)));
+        Ok(())
+    }
+
+    /// Springs the grown control back into its tile.
+    fn shrink(&mut self, ctx: &Ctx) -> Result<()> {
+        let Some((_, mut grown, _)) = self.open.take() else {
+            return Ok(());
+        };
+        grown.leave(ctx)?;
+        self.leaving = Some(grown);
+        let content = &ctx.tokens.motion.content;
+        anim::ease(
+            &self.body,
+            "Opacity",
+            None,
+            1.0,
+            content.out_ms,
+            content.in_ms,
+        )
+    }
+
+    /// Does what a click or a key on the grown control asked for.
+    fn follow(&mut self, ctx: &Ctx, outcome: Outcome) -> Option<Action> {
+        let result = match outcome {
+            Outcome::Nothing => return Some(Action::Handled),
+            Outcome::Redraw => return Some(Action::Redraw),
+            Outcome::Do(action) => return Some(action),
+            Outcome::Close => (self.shrink(ctx), Action::Redraw),
+            Outcome::DoAndClose(action) => (self.shrink(ctx), action),
+        };
+        if let Err(err) = result.0 {
+            log::warn!("controls: {err}");
+        }
+        Some(result.1)
     }
 
     /// Layouts and battery on the left, the power mode on the right.
@@ -710,6 +669,15 @@ impl Controls {
         Ok(())
     }
 
+    fn open_kind(&mut self, ctx: &Ctx, kind: Kind, area: Area) -> Option<Action> {
+        let from = (area.left, area.top, area.width, area.height);
+        if let Err(err) = self.grow(ctx, kind, from) {
+            log::warn!("controls: {err}");
+        }
+        let opened = self.open.as_ref().and_then(|(manage, ..)| manage.opened());
+        Some(opened.unwrap_or(Action::Redraw))
+    }
+
     /// Runs a power button, or arms it and waits for a second click.
     fn power_click(&mut self, ctx: &Ctx, power: Power, area: Area) -> Option<Action> {
         if !power.confirms() {
@@ -767,7 +735,9 @@ impl Page for Controls {
     }
 
     fn height(&self, _ctx: &Ctx) -> f32 {
-        self.height
+        self.open
+            .as_ref()
+            .map_or(self.height, |(_, _, height)| height.max(self.height))
     }
 
     fn update(&mut self, ctx: &Ctx) -> Result<()> {
@@ -776,24 +746,49 @@ impl Page for Controls {
             self.build(ctx, &wanted)?;
             self.shown = Some(wanted);
         }
-        self.fill(ctx)
+        self.fill(ctx)?;
+        if let Some((manage, grown, height)) = &mut self.open {
+            let sheet = manage.sheet(ctx);
+            *height = sheet::height(ctx, &sheet);
+            grown.show(ctx, &sheet)?;
+        }
+        Ok(())
     }
 
     fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {
-        if let Some((toggle, _)) = self
+        // A grown control has the whole view.
+        if let Some((manage, grown, _)) = &mut self.open {
+            if button != Button::Left {
+                return Some(Action::Handled);
+            }
+            let outcome = grown
+                .hit(ctx, x, y)
+                .map_or(Outcome::Nothing, |hit| manage.click(ctx, hit));
+            return self.follow(ctx, outcome);
+        }
+        if let Some((toggle, square)) = self
             .toggles
             .iter()
             .find(|(_, square)| square.area.holds(x, y))
         {
-            return match button {
-                Button::Left => Some(match toggle {
-                    Toggle::Wifi => Action::ToggleWifi,
-                    Toggle::Bluetooth => Action::ToggleBluetooth,
+            // The radios grow into their lists; a right click switches them.
+            // The others switch, with a right click to their settings.
+            let (toggle, area) = (*toggle, square.area);
+            let kind = match toggle {
+                Toggle::Wifi => Some(Kind::Wifi),
+                Toggle::Bluetooth => Some(Kind::Bluetooth),
+                Toggle::Dnd | Toggle::MicMute => None,
+            };
+            return match (button, kind) {
+                (Button::Left, Some(kind)) => self.open_kind(ctx, kind, area),
+                (Button::Left, None) => Some(match toggle {
                     Toggle::Dnd => Action::ToggleDnd,
-                    Toggle::MicMute => Action::ToggleMicMute,
+                    _ => Action::ToggleMicMute,
                 }),
-                Button::Right => Some(Action::Open(settings_of(*toggle).to_owned())),
-                Button::Middle => None,
+                (Button::Right, Some(Kind::Wifi)) => Some(Action::ToggleWifi),
+                (Button::Right, Some(_)) => Some(Action::ToggleBluetooth),
+                (Button::Right, None) => Some(Action::Open(settings_of(toggle).to_owned())),
+                (Button::Middle, _) => Some(Action::Open(settings_of(toggle).to_owned())),
             };
         }
         if button != Button::Left {
@@ -803,15 +798,9 @@ impl Page for Controls {
             .rows
             .iter()
             .find(|row| row.picker.is_some_and(|area| area.holds(x, y)))
-            .map(|row| row.kind);
-        if let Some(kind) = opens {
-            self.picker = (self.picker != Some(kind)).then_some(kind);
-            return Some(Action::Redraw);
-        }
-        if let Some((id, _)) = self.devices.iter().find(|(_, area)| area.holds(x, y)) {
-            let id = id.clone();
-            self.picker = None;
-            return Some(Action::AudioDevice(id));
+            .map(|row| (row.kind, row.area));
+        if let Some((kind, area)) = opens {
+            return self.open_kind(ctx, Kind::Devices(kind), area);
         }
         if let Some((power, area)) = self
             .power
@@ -835,6 +824,11 @@ impl Page for Controls {
     }
 
     fn wheel(&mut self, ctx: &Ctx, x: f32, y: f32, delta: i32) -> Option<Action> {
+        // Under a grown control the wheel only scrolls it.
+        if let Some((_, grown, _)) = &mut self.open {
+            grown.wheel(ctx, delta);
+            return Some(Action::Handled);
+        }
         let row = self.rows.iter_mut().find(|row| row.area.holds(x, y))?;
         let value = wheeled(row.value, delta);
         if let Err(err) = row.set(ctx, value) {
@@ -843,7 +837,21 @@ impl Page for Controls {
         Some(row.action(value))
     }
 
+    fn typing(&self) -> bool {
+        self.open
+            .as_ref()
+            .is_some_and(|(manage, ..)| manage.typing())
+    }
+
+    fn key(&mut self, ctx: &Ctx, key: char) -> Option<Action> {
+        let outcome = self.open.as_mut()?.0.key(key);
+        self.follow(ctx, outcome)
+    }
+
     fn press(&mut self, ctx: &Ctx, x: f32, y: f32) -> Option<Action> {
+        if self.open.is_some() {
+            return None;
+        }
         let row = self.rows.iter_mut().find(|row| {
             row.area.holds(x, y)
                 // The icon and the list button are not the track.
@@ -877,6 +885,10 @@ impl Page for Controls {
     }
 
     fn hover(&mut self, at: Option<(f32, f32)>) {
+        if let Some((_, grown, _)) = &self.open {
+            grown.hover_at(at);
+            return;
+        }
         for row in &self.rows {
             let over = self.held.is_some_and(|(kind, _)| kind == row.kind)
                 || at.is_some_and(|(x, y)| row.area.holds(x, y));
@@ -887,7 +899,22 @@ impl Page for Controls {
     }
 
     fn rest(&mut self) {
-        self.picker = None;
+        // Gone at once: nobody sees it leave.
+        let sheets = [
+            self.open.take().map(|(_, grown, _)| grown),
+            self.leaving.take(),
+        ];
+        for grown in sheets.into_iter().flatten() {
+            let removed = self
+                .root
+                .Children()
+                .and_then(|children| children.Remove(&grown.root))
+                .and_then(|()| anim::stop(&self.body, "Opacity"))
+                .and_then(|()| self.body.SetOpacity(1.0));
+            if let Err(err) = removed {
+                log::warn!("controls: {err}");
+            }
+        }
         self.held = None;
         if let Some((.., panel)) = self.armed.take()
             && let Err(err) = self

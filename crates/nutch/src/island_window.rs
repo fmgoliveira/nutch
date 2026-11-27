@@ -550,6 +550,16 @@ impl IslandWindow {
         }
     }
 
+    /// Whether the open view is taking typed text.
+    pub fn typing(&self) -> bool {
+        self.expanded() && self.content.as_ref().is_some_and(|c| c.pager.typing())
+    }
+
+    pub fn key(&mut self, shared: &Shared, key: char) -> Option<Action> {
+        let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        self.content.as_mut()?.pager.key(&ctx, key)
+    }
+
     /// Makes `view` the one the island opens on. False if this monitor's
     /// profile does not have it.
     pub fn select(&mut self, shared: &Shared, view: View) -> bool {
