@@ -105,6 +105,14 @@ const GLASS_TIMER: usize = 8;
 /// After the popup of the change has gone.
 const GLASS_DELAY_MS: u32 = 2500;
 
+/// An island held open for what a tray icon put up beside it.
+struct Pinned {
+    island: usize,
+    /// For a right click, the program whose own windows may be clicked, such
+    /// as a menu and its submenus, without closing the island.
+    menu_of: Option<u32>,
+}
+
 struct App {
     config: Arc<Config>,
     look: Look,
@@ -144,6 +152,7 @@ struct App {
     summing: bool,
     /// The island taking typed text, and the window that has the keyboard.
     typing: Option<(usize, TextInput)>,
+    pinned: Option<Pinned>,
     /// A menu to show once the application is no longer borrowed.
     menu: Option<Menu>,
     /// The lock keys as last read.
@@ -195,6 +204,7 @@ impl App {
         }
         self.islands.clear();
         self.held = None;
+        self.pinned = None;
         if let Some((_, input)) = self.typing.take() {
             input.close();
         }
@@ -376,14 +386,18 @@ impl App {
             } => {
                 let icon = self.store.tray.iter().find(|icon| icon.key == key).cloned();
                 if let Some(icon) = icon {
-                    // The island steps aside for what the application opens.
-                    self.broadcast(Event::Escape);
                     let press = match button {
                         Button::Left if double => tray_icons::Press::Double,
                         Button::Left => tray_icons::Press::Left,
                         Button::Right => tray_icons::Press::Right,
                         Button::Middle => tray_icons::Press::Middle,
                     };
+                    // The island stays while the pointer goes to what the
+                    // application puts up.
+                    self.pinned = Some(Pinned {
+                        island: self.island_under_pointer(),
+                        menu_of: (button == Button::Right).then(|| tray_icons::process_of(&icon)),
+                    });
                     tray_icons::press(&icon, press);
                 }
             }
@@ -576,6 +590,17 @@ impl App {
             return;
         };
         let was_open = window.expanded();
+        if self.pinned.as_ref().is_some_and(|pin| pin.island == island) {
+            match event {
+                // Back on the island: it closes as usual from here.
+                Event::PointerEnter => self.pinned = None,
+                Event::PointerLeave => return,
+                _ => {}
+            }
+        }
+        let Some(window) = self.islands.get_mut(island) else {
+            return;
+        };
         // While a line is typed the island stays put, wherever the pointer is.
         if event == Event::PointerLeave && window.typing() {
             return;
@@ -588,6 +613,9 @@ impl App {
             self.refresh();
         }
         if was_open && self.islands.get(island).is_some_and(|w| !w.expanded()) {
+            if self.pinned.as_ref().is_some_and(|pin| pin.island == island) {
+                self.pinned = None;
+            }
             // Nobody looks at the lists any more.
             if let Some(network) = &self.commands.network {
                 network.close();
@@ -996,10 +1024,19 @@ impl App {
             hotkeys::STASH => self.broadcast(Event::StashHotkey),
             // While a line is typed, Esc only gives up on it.
             hotkeys::ESCAPE if self.typing.is_some() => self.typed('\u{1b}'),
-            hotkeys::ESCAPE => self.broadcast(Event::Escape),
+            hotkeys::ESCAPE => self.dismiss(Event::Escape),
             _ => return false,
         }
         true
+    }
+
+    /// Closes the islands, and lets a pinned one know the pointer had left.
+    fn dismiss(&mut self, event: Event) {
+        let pinned = self.pinned.take();
+        self.broadcast(event);
+        if let Some(pin) = pinned {
+            self.event(pin.island, Event::PointerLeave);
+        }
     }
 
     fn mouse_down(&mut self, x: i32, y: i32) {
@@ -1011,7 +1048,14 @@ impl App {
         {
             return;
         }
-        self.broadcast(Event::ClickOutside);
+        if let Some(pin) = &self.pinned
+            && pin
+                .menu_of
+                .is_some_and(|process| gestures::on_menu(x, y, process))
+        {
+            return;
+        }
+        self.dismiss(Event::ClickOutside);
     }
 
     /// Cross-fades the surfaces if the system state now asks for the other one.
@@ -1813,6 +1857,7 @@ pub fn run(config: Config) -> Result<()> {
         hidden: false,
         tray: None,
         held: None,
+        pinned: None,
         typing: None,
         announced: None,
         summing: false,

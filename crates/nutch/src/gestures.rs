@@ -13,8 +13,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LBUTTON, VK_MENU, VK_RBUTTON, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_SYSTEM_CAPTURESTART, EVENT_SYSTEM_MOVESIZESTART, GetCursorPos, GetSystemMetrics,
-    PostMessageW, SM_SWAPBUTTON, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    EVENT_SYSTEM_CAPTURESTART, EVENT_SYSTEM_MOVESIZESTART, GetClassNameW, GetCursorPos,
+    GetSystemMetrics, GetWindowThreadProcessId, PostMessageW, SM_SWAPBUTTON, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WindowFromPoint,
 };
 
 use crate::window::WM_APP_GESTURE;
@@ -111,5 +112,21 @@ unsafe extern "system" fn callback(
                 LPARAM(0),
             )
         };
+    }
+}
+
+/// Whether the window at a point of the screen is a menu, or belongs to
+/// `process`.
+pub fn on_menu(x: i32, y: i32, process: u32) -> bool {
+    // SAFETY: valid out pointer and buffer; a window that has gone answers
+    // with nothing.
+    unsafe {
+        let window = WindowFromPoint(POINT { x, y });
+        let mut owner = 0;
+        GetWindowThreadProcessId(window, Some(&mut owner));
+        let mut class = [0u16; 8];
+        let length = GetClassNameW(window, &mut class).max(0) as usize;
+        // The class of the system's menus.
+        owner == process || class[..length].iter().copied().eq("#32768".encode_utf16())
     }
 }
