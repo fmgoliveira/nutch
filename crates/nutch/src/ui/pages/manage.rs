@@ -7,6 +7,7 @@ use nutch_core::action::Action;
 use nutch_core::bluetooth::{self, Prompt};
 use nutch_core::controls::{Slider, confirmed};
 use nutch_core::hit::Button;
+use nutch_core::network::{Link, speed_text};
 use nutch_core::secret::Secret;
 use nutch_core::wifi;
 
@@ -24,6 +25,9 @@ const LOCK: char = '\u{E72E}';
 const LOCATION: char = '\u{E707}';
 const ADD: char = '\u{E710}';
 const TRAY: char = '\u{E8A9}';
+const ETHERNET: char = '\u{E839}';
+const ADDRESS: char = '\u{E774}';
+const SPEED: char = '\u{EC4A}';
 
 /// The longest line taken: a Wi-Fi key in hexadecimal.
 const LONGEST: usize = 64;
@@ -32,6 +36,8 @@ const LONGEST: usize = 64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Wifi,
+    /// What the wired connection is.
+    Ethernet,
     Bluetooth,
     /// The device list of a slider.
     Devices(Slider),
@@ -86,7 +92,7 @@ impl Manage {
         match self.kind {
             Kind::Wifi => Some(Action::Wifi(wifi::Command::Scan)),
             Kind::Bluetooth => Some(Action::Bluetooth(bluetooth::Command::Watch(true))),
-            Kind::Devices(_) | Kind::Tray => None,
+            Kind::Ethernet | Kind::Devices(_) | Kind::Tray => None,
         }
     }
 
@@ -103,6 +109,7 @@ impl Manage {
     pub fn sheet(&self, ctx: &Ctx) -> Sheet {
         match self.kind {
             Kind::Wifi => self.wifi(ctx),
+            Kind::Ethernet => ethernet(ctx),
             Kind::Bluetooth => self.bluetooth(ctx),
             Kind::Devices(slider) => devices(ctx, slider),
             Kind::Tray => tray(ctx),
@@ -178,6 +185,8 @@ impl Manage {
                         ssid: String::new(),
                         quality: network.quality,
                         ip: String::new(),
+                        name: String::new(),
+                        speed: 0,
                     }),
                     title: network.ssid.clone(),
                     caption: caption.to_owned(),
@@ -327,6 +336,9 @@ impl Manage {
             (Hit::Refresh, Kind::Wifi) => Outcome::Do(Action::Wifi(wifi::Command::Scan)),
             (Hit::Gear, Kind::Wifi) => {
                 Outcome::Do(Action::Open("ms-settings:network-wifi".to_owned()))
+            }
+            (Hit::Gear, Kind::Ethernet) => {
+                Outcome::Do(Action::Open("ms-settings:network-ethernet".to_owned()))
             }
             (Hit::Gear, Kind::Bluetooth) => {
                 Outcome::Do(Action::Open("ms-settings:bluetooth".to_owned()))
@@ -486,6 +498,46 @@ impl Manage {
             _ => return Outcome::Nothing,
         }
         Outcome::Redraw
+    }
+}
+
+/// The wired connection: its network, address and speed.
+fn ethernet(ctx: &Ctx) -> Sheet {
+    let row = |key: &str, icon, title: String, caption: &str, lit| Row::Item {
+        key: key.to_owned(),
+        icon,
+        title,
+        caption: caption.to_owned(),
+        lit,
+        buttons: Vec::new(),
+    };
+    let network = ctx.store.network.as_ref();
+    let rows = match network.filter(|network| network.link == Link::Ethernet) {
+        Some(network) => {
+            let name = if network.name.is_empty() {
+                "Ethernet".to_owned()
+            } else {
+                network.name.clone()
+            };
+            let mut rows = vec![row("e:name", ETHERNET, name, "Connected", true)];
+            if !network.ip.is_empty() {
+                let ip = network.ip.clone();
+                rows.push(row("e:ip", ADDRESS, ip, "IP address", false));
+            }
+            if let Some(speed) = speed_text(network.speed) {
+                rows.push(row("e:speed", SPEED, speed, "Link speed", false));
+            }
+            rows
+        }
+        None => vec![Row::Note("Not connected".to_owned())],
+    };
+    Sheet {
+        icon: ETHERNET,
+        title: "Ethernet".to_owned(),
+        switch: None,
+        refresh: false,
+        gear: true,
+        rows,
     }
 }
 
