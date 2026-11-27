@@ -195,7 +195,8 @@ fn slots(ui: &mut Ui, config: &Config, profile: &mut Profile) {
 
 /// The shown views in their order with arrows, then the hidden ones.
 fn views(ui: &mut Ui, profile: &mut Profile) {
-    let shown = profile.views.clone();
+    // With those that come on their own where they would turn up.
+    let shown = profile.arranged_views();
     let rest = VIEWS
         .iter()
         .map(|(view, ..)| *view)
@@ -229,10 +230,7 @@ fn views(ui: &mut Ui, profile: &mut Profile) {
         });
     }
     if let Some((view, to)) = change {
-        profile.views.retain(|v| *v != view);
-        if let Some(to) = to {
-            profile.views.insert(to.min(profile.views.len()), view);
-        }
+        profile.arrange_view(view, to);
     }
 }
 
@@ -305,6 +303,10 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             ui,
             "Drag a widget to a slot, or onto another to go before it.",
         );
+        note(
+            ui,
+            "The file shelf and the call timer join on their own; Widgets hides them.",
+        );
         if config.scripts.iter().any(|script| script.slot.is_some()) {
             note(
                 ui,
@@ -317,6 +319,10 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
         "Views, in the order the wheel goes through them",
         |ui| {
             views(ui, &mut profile);
+            note(
+                ui,
+                "Call, File shelf and Claude Code show only while they have something.",
+            );
         },
     );
     config.profiles.insert(state.profile.clone(), profile);

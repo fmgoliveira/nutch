@@ -15,7 +15,8 @@ use crate::fields::{duration, levels, list, note, split, text, typed};
 use crate::theme;
 
 /// The widgets that can be left off the closed island.
-const HIDEABLE: [(&str, &str, char); 11] = [
+const HIDEABLE: [(&str, &str, char); 12] = [
+    ("call", "Call timer", '\u{E717}'),
     ("shelf", "File shelf", '\u{E7B8}'),
     ("workspaces", "Workspaces", '\u{E8A9}'),
     ("media", "Media bars", '\u{E8D6}'),

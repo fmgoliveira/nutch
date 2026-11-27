@@ -304,8 +304,9 @@ pub struct Present {
 /// Controls view holds the tray, so a Tray view beside it is left out too.
 /// The Shelf and Claude views exist only while there are files or a session,
 /// and then also in a profile that does not list them, after the others. So
-/// does the Call view while a call is on, but before the others.
-pub fn shown_views(views: &[View], present: Present) -> Vec<View> {
+/// does the Call view while a call is on, but before the others. A view in
+/// `hidden` is left out.
+pub fn shown_views(views: &[View], hidden: &[View], present: Present) -> Vec<View> {
     let home = views.contains(&View::Home);
     let controls = views.contains(&View::Controls);
     let mut shown: Vec<View> = views
@@ -326,7 +327,43 @@ pub fn shown_views(views: &[View], present: Present) -> Vec<View> {
     if present.claude && !shown.contains(&View::Claude) {
         shown.push(View::Claude);
     }
+    shown.retain(|view| !hidden.contains(view));
     shown
+}
+
+/// The views that come on their own while they have something to show.
+pub const OWN_VIEWS: [View; 3] = [View::Call, View::Shelf, View::Claude];
+
+impl Profile {
+    /// The views in the order they would show with everything present.
+    pub fn arranged_views(&self) -> Vec<View> {
+        let mut views = self.views.clone();
+        // In the order `shown_views` puts the unlisted ones.
+        if !views.contains(&View::Call) {
+            views.insert(0, View::Call);
+        }
+        for view in [View::Shelf, View::Claude] {
+            if !views.contains(&view) {
+                views.push(view);
+            }
+        }
+        views.retain(|view| !self.hidden_views.contains(view));
+        views
+    }
+
+    /// Shows `view` at place `to`, or with `None` hides it. The views that
+    /// come on their own need to be told not to.
+    pub fn arrange_view(&mut self, view: View, to: Option<usize>) {
+        let mut views = self.arranged_views();
+        views.retain(|v| *v != view);
+        self.hidden_views.retain(|v| *v != view);
+        match to {
+            Some(to) => views.insert(to.min(views.len()), view),
+            None if OWN_VIEWS.contains(&view) => self.hidden_views.push(view),
+            None => {}
+        }
+        self.views = views;
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -334,6 +371,10 @@ pub fn shown_views(views: &[View], present: Present) -> Vec<View> {
 pub struct Profile {
     pub compact: CompactSlots,
     pub views: Vec<View>,
+    /// Views never shown here, for those that come on their own: `call`,
+    /// `shelf` and `claude`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hidden_views: Vec<View>,
 }
 
 fn names(list: &[&str]) -> Vec<String> {
@@ -357,6 +398,7 @@ pub fn default_profiles() -> BTreeMap<String, Profile> {
             ]),
         },
         views: vec![View::Home, View::System, View::Controls, View::Inbox],
+        hidden_views: Vec::new(),
     };
     let lite = Profile {
         compact: CompactSlots {
@@ -365,6 +407,7 @@ pub fn default_profiles() -> BTreeMap<String, Profile> {
             right: names(&["claude", "wifi", "bluetooth", "language", "battery"]),
         },
         views: vec![View::Home, View::Controls],
+        hidden_views: Vec::new(),
     };
     BTreeMap::from([("full".to_owned(), full), ("lite".to_owned(), lite)])
 }

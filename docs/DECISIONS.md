@@ -40,3 +40,8 @@ Status: **Decided** is final. **Pending** must not be implemented until resolved
 | D34 | Controls view | Decided | Wi-Fi and Bluetooth are managed fully in the island. Their tiles, and the device lists of the sliders, grow over the view like the System tiles. |
 | D35 | Themes | Decided | `appearance.theme`: `glass` (default), `milky` (light glass, dark ink), `graphite` (solid), as token overrides in `tokens.yaml themes`, with `appearance.tokens` on top. Not tied to the Windows light/dark mode. On milky the album color is darkened to lightness ≤ 0.55 (also for the album accent of D31); the Windows accent is used as it is. |
 | D36 | Strip mode | Decided | A `strip` rule gives a 120 × 4 px pill with a line: the playing media's progress in the accent, else all accent. Popups come out and it returns. It opens only by a push against the top edge (or the open hotkey), not by hover or click. |
+| D37 | Views that come on their own | Decided | The `call`, `shelf` and `claude` views, and the shelf glyph, appear without being listed (call first, the others last); each can be hidden (`profiles.<name>.hidden_views`, `widgets.hidden`). |
+| D38 | Full shelf | Decided | Past `max_items` the oldest files leave. |
+| D39 | Claude hooks | Decided | `PostToolUse` is installed too, so "needs you" clears once a tool has run. |
+| D40 | Claude rows | Decided | Needs you, then working, then idle, the latest prompted first; rows past `max_rows` are not shown; the time is since the last prompt, to the minute. |
+| D41 | Mute at the end of a call | Decided | Nutch unmutes what it muted itself; a mute made elsewhere stays. |

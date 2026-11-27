@@ -197,7 +197,7 @@ impl IslandWindow {
 
         let profile = config.profile_for(&monitor.device, monitor.primary);
         let present = shared.map(|shared| present(shared)).unwrap_or_default();
-        let views = shown_views(&profile.views, present);
+        let views = shown_views(&profile.views, &profile.hidden_views, present);
         let content = shared.and_then(|shared| {
             let ctx = Ctx::new(shared, scale, monitor.dpi, &monitor.device);
             Content::new(&ctx, &island, &profile, &views, view)
@@ -655,7 +655,11 @@ impl IslandWindow {
     /// Rebuilds the pages if the music changed which views there are, keeping
     /// the view that was open last.
     fn offer_views(&mut self, shared: &Shared) -> Result<()> {
-        let wanted = shown_views(&self.profile.views, present(shared));
+        let wanted = shown_views(
+            &self.profile.views,
+            &self.profile.hidden_views,
+            present(shared),
+        );
         if wanted == self.views {
             return Ok(());
         }
