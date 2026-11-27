@@ -3,70 +3,45 @@
   "title": "Config",
   "type": "object",
   "properties": {
-    "activities": {
-      "$ref": "#/$defs/Activities",
-      "default": {
-        "audio.mic_mute": {},
-        "audio.volume": {},
-        "bluetooth.connected": {},
-        "claude.threshold": {},
-        "display.brightness": {},
-        "keyboard.lock_keys": {},
-        "language.changed": {},
-        "media.track_changed": {},
-        "notification": {},
-        "power.low": {},
-        "power.plugged": {},
-        "script": {},
-        "updates.available": {},
-        "workspace.changed": {}
-      }
-    },
     "appearance": {
       "$ref": "#/$defs/Appearance",
       "default": {
-        "accent": "system",
-        "media_tint": true,
-        "motion_scale": 1.0,
-        "offset_top": 5.0,
-        "reduced_motion": "auto",
+        "theme": "glass",
         "shape": "pill",
+        "offset_top": 5.0,
         "spacing": 12.0,
         "surface": "auto",
-        "theme": "glass",
+        "accent": "system",
+        "media_tint": true,
         "tint_amount": 0.2199999988079071,
+        "media_tint_accent": true,
+        "motion_scale": 1.0,
+        "reduced_motion": "auto",
         "tokens": {}
       }
     },
     "behavior": {
       "$ref": "#/$defs/Behavior",
       "default": {
-        "app_rules": [],
+        "open_on": "hover",
+        "hover_delay": "250ms",
         "collapse_delay": "400ms",
-        "drag_through": true,
-        "edge_reveal": true,
+        "open_hotkey": "Win+Alt+Space",
         "ghost": {
           "enabled": true,
           "modifier": "alt"
         },
+        "drag_through": true,
+        "stash_hotkey": "Win+Alt+N",
         "hide_in_fullscreen": true,
-        "hover_delay": "250ms",
-        "open_hotkey": "Win+Alt+Space",
-        "open_on": "hover",
+        "edge_reveal": true,
         "reveal_delay": "450ms",
+        "app_rules": [],
         "scroll": {
           "compact": "workspaces",
           "expanded": "pages",
           "invert": true
-        },
-        "stash_hotkey": "Win+Alt+N"
-      }
-    },
-    "hooks": {
-      "$ref": "#/$defs/Hooks",
-      "default": {
-        "enabled": false,
-        "port": 18923
+        }
       }
     },
     "monitors": {
@@ -88,12 +63,12 @@
       "default": {
         "full": {
           "compact": {
-            "center": [
-              "clock"
-            ],
             "left": [
               "workspaces",
               "media"
+            ],
+            "center": [
+              "clock"
             ],
             "right": [
               "claude",
@@ -114,12 +89,12 @@
         },
         "lite": {
           "compact": {
-            "center": [
-              "clock"
-            ],
             "left": [
               "workspaces",
               "media"
+            ],
+            "center": [
+              "clock"
             ],
             "right": [
               "claude",
@@ -136,19 +111,125 @@
         }
       }
     },
-    "scripts": {
-      "description": "Script widgets.",
-      "type": "array",
-      "default": [],
-      "items": {
-        "$ref": "#/$defs/Script"
+    "activities": {
+      "$ref": "#/$defs/Activities",
+      "default": {
+        "media.track_changed": {},
+        "audio.volume": {},
+        "audio.mic_mute": {},
+        "display.brightness": {},
+        "bluetooth.connected": {},
+        "power.plugged": {},
+        "power.low": {},
+        "claude.threshold": {},
+        "claude.needs_you": {},
+        "claude.done": {},
+        "shelf.added": {},
+        "call.started": {},
+        "call.ended": {},
+        "notification": {},
+        "updates.available": {},
+        "language.changed": {},
+        "keyboard.lock_keys": {},
+        "workspace.changed": {},
+        "script": {}
       }
     },
     "widgets": {
       "$ref": "#/$defs/Widgets",
       "default": {
+        "hidden": [],
         "battery": {
           "style": "ring"
+        },
+        "language": {
+          "always_show": false
+        },
+        "media": {
+          "pause_others": true
+        },
+        "clock": {
+          "format": "%H:%M",
+          "alt_format": "%A, %d %B %Y %H:%M:%S"
+        },
+        "workspaces": {
+          "hide_if_offline": true
+        },
+        "claude": {
+          "interval": "1m",
+          "cache_ttl": "2m",
+          "ring": "five_hour",
+          "thresholds": [
+            80,
+            95
+          ],
+          "sessions": {
+            "enabled": true,
+            "max_rows": 4,
+            "stale_after": "30m"
+          }
+        },
+        "call": {
+          "enabled": true,
+          "apps": [
+            "ms-teams.exe",
+            "Teams.exe",
+            "Discord.exe",
+            "WhatsApp.exe",
+            "WhatsApp.Root.exe",
+            "chrome.exe",
+            "msedge.exe",
+            "firefox.exe"
+          ],
+          "ignore": [],
+          "start_after": "3s",
+          "end_after": "2s",
+          "mute_hotkey": "Ctrl+Alt+M",
+          "hotkey_scope": "call",
+          "show_timer": true
+        },
+        "shelf": {
+          "radius": 60.0,
+          "persist": true,
+          "remove_on_drag_out": "moved",
+          "max_items": 50,
+          "max_saved_mb": 1024
+        },
+        "weather": {
+          "units": "metric",
+          "interval": "10m",
+          "location": "auto"
+        },
+        "stats": {
+          "cpu_interval": "2s",
+          "ram_interval": "5s",
+          "gpu_interval": "2s",
+          "history": 60,
+          "disk_volumes": [
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        },
+        "traffic": {
+          "interval": "1s"
+        },
+        "updates": {
+          "winget": {
+            "interval": "4h",
+            "exclude": [
+              "Microsoft.Edge"
+            ]
+          },
+          "scoop": {
+            "interval": "4h",
+            "exclude": []
+          },
+          "windows_update": {
+            "interval": "24h",
+            "exclude": []
+          }
         },
         "bluetooth": {
           "aliases": {
@@ -157,206 +238,242 @@
           },
           "only_connected": true
         },
-        "claude": {
-          "cache_ttl": "2m",
-          "interval": "1m",
-          "ring": "five_hour",
-          "thresholds": [
-            80,
-            95
-          ]
-        },
-        "clock": {
-          "alt_format": "%A, %d %B %Y %H:%M:%S",
-          "format": "%H:%M"
-        },
         "controls": {
-          "power": [
-            "lock",
-            "sleep",
-            "restart",
-            "shutdown"
+          "toggles": [
+            "wifi",
+            "bluetooth",
+            "dnd",
+            "mic_mute"
           ],
           "sliders": [
             "volume",
             "brightness",
             "mic"
           ],
-          "toggles": [
-            "wifi",
-            "bluetooth",
-            "dnd",
-            "mic_mute"
+          "power": [
+            "lock",
+            "sleep",
+            "restart",
+            "shutdown"
           ]
-        },
-        "hidden": [],
-        "language": {
-          "always_show": false
-        },
-        "media": {
-          "pause_others": true
-        },
-        "stats": {
-          "cpu_interval": "2s",
-          "disk_volumes": [
-            "C",
-            "D",
-            "E",
-            "F"
-          ],
-          "gpu_interval": "2s",
-          "history": 60,
-          "ram_interval": "5s"
-        },
-        "traffic": {
-          "interval": "1s"
         },
         "tray": {
           "hook": true
-        },
-        "updates": {
-          "scoop": {
-            "exclude": [],
-            "interval": "4h"
-          },
-          "windows_update": {
-            "exclude": [],
-            "interval": "24h"
-          },
-          "winget": {
-            "exclude": [
-              "Microsoft.Edge"
-            ],
-            "interval": "4h"
-          }
-        },
-        "weather": {
-          "interval": "10m",
-          "location": "auto",
-          "units": "metric"
-        },
-        "workspaces": {
-          "hide_if_offline": true
         }
+      }
+    },
+    "scripts": {
+      "description": "Script widgets.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Script"
+      },
+      "default": []
+    },
+    "hooks": {
+      "$ref": "#/$defs/Hooks",
+      "default": {
+        "enabled": false,
+        "port": 18923
       }
     }
   },
   "additionalProperties": false,
   "$defs": {
-    "Activities": {
+    "Appearance": {
       "type": "object",
       "properties": {
-        "audio.mic_mute": {
-          "$ref": "#/$defs/ActivityOverride",
-          "default": {}
+        "theme": {
+          "$ref": "#/$defs/Theme",
+          "default": "glass"
         },
-        "audio.volume": {
-          "$ref": "#/$defs/ActivityOverride",
-          "default": {}
+        "shape": {
+          "$ref": "#/$defs/Shape",
+          "default": "pill"
         },
-        "bluetooth.connected": {
-          "$ref": "#/$defs/ActivityOverride",
-          "default": {}
+        "offset_top": {
+          "description": "0 to 32 pixels below the top edge; the notch ignores it.",
+          "type": "number",
+          "format": "float",
+          "default": 5.0
         },
-        "claude.threshold": {
-          "$ref": "#/$defs/ActivityOverride",
-          "default": {}
+        "spacing": {
+          "description": "Space between the items of the closed island, 0 to 32.",
+          "type": "number",
+          "format": "float",
+          "default": 12.0
         },
-        "display.brightness": {
-          "$ref": "#/$defs/ActivityOverride",
-          "default": {}
+        "surface": {
+          "$ref": "#/$defs/Surface",
+          "default": "auto"
         },
-        "keyboard.lock_keys": {
-          "$ref": "#/$defs/ActivityOverride",
-          "default": {}
+        "accent": {
+          "description": "`system` or `#RRGGBB`.",
+          "type": "string",
+          "default": "system"
         },
-        "language.changed": {
-          "$ref": "#/$defs/ActivityOverride",
-          "default": {}
+        "media_tint": {
+          "type": "boolean",
+          "default": true
         },
-        "media.track_changed": {
-          "$ref": "#/$defs/ActivityOverride",
-          "default": {}
+        "tint_amount": {
+          "description": "How strongly the album color washes the glass, 0 to 0.6.",
+          "type": "number",
+          "format": "float",
+          "default": 0.2199999988079071
         },
-        "notification": {
-          "$ref": "#/$defs/ActivityOverride",
-          "default": {}
+        "media_tint_accent": {
+          "description": "The accent follows the album color while something plays (D31).",
+          "type": "boolean",
+          "default": true
         },
-        "power.low": {
-          "$ref": "#/$defs/ActivityOverride",
-          "default": {}
+        "motion_scale": {
+          "description": "0.5 to 2.0.",
+          "type": "number",
+          "format": "float",
+          "default": 1.0
         },
-        "power.plugged": {
-          "$ref": "#/$defs/ActivityOverride",
-          "default": {}
+        "reduced_motion": {
+          "$ref": "#/$defs/ReducedMotion",
+          "default": "auto"
         },
-        "script": {
-          "description": "What script widgets and the hook endpoint announce.",
-          "$ref": "#/$defs/ActivityOverride",
-          "default": {}
-        },
-        "updates.available": {
-          "$ref": "#/$defs/ActivityOverride",
-          "default": {}
-        },
-        "workspace.changed": {
-          "$ref": "#/$defs/ActivityOverride",
+        "tokens": {
+          "description": "Overrides of `docs/design/tokens.yaml` by dotted key.",
+          "type": "object",
+          "additionalProperties": true,
           "default": {}
         }
       },
       "additionalProperties": false
     },
-    "ActivityOverride": {
-      "description": "What one activity kind may override; missing values keep the kind's default.",
-      "type": "object",
-      "properties": {
-        "at": {
-          "description": "Levels that trigger it, for the kinds that have them.",
-          "type": [
-            "array",
-            "null"
-          ],
-          "items": {
-            "type": "integer",
-            "format": "uint8",
-            "maximum": 255,
-            "minimum": 0
-          }
-        },
-        "duration": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Duration"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "enabled": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "priority": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0
-        }
-      },
-      "additionalProperties": false
-    },
-    "AppMode": {
+    "Theme": {
+      "description": "A set of token overrides from `themes` in `docs/design/tokens.yaml`.",
       "type": "string",
       "enum": [
-        "strip",
-        "hide",
-        "normal"
+        "glass",
+        "milky",
+        "graphite"
+      ]
+    },
+    "Shape": {
+      "type": "string",
+      "enum": [
+        "pill",
+        "notch"
+      ]
+    },
+    "Surface": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "acrylic",
+        "solid"
+      ]
+    },
+    "ReducedMotion": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
+    "Behavior": {
+      "type": "object",
+      "properties": {
+        "open_on": {
+          "$ref": "#/$defs/OpenOn",
+          "default": "hover"
+        },
+        "hover_delay": {
+          "$ref": "#/$defs/Duration",
+          "default": "250ms"
+        },
+        "collapse_delay": {
+          "$ref": "#/$defs/Duration",
+          "default": "400ms"
+        },
+        "open_hotkey": {
+          "type": "string",
+          "default": "Win+Alt+Space"
+        },
+        "ghost": {
+          "$ref": "#/$defs/Ghost",
+          "default": {
+            "enabled": true,
+            "modifier": "alt"
+          }
+        },
+        "drag_through": {
+          "type": "boolean",
+          "default": true
+        },
+        "stash_hotkey": {
+          "type": "string",
+          "default": "Win+Alt+N"
+        },
+        "hide_in_fullscreen": {
+          "type": "boolean",
+          "default": true
+        },
+        "edge_reveal": {
+          "type": "boolean",
+          "default": true
+        },
+        "reveal_delay": {
+          "description": "How long the pointer pushes against the top edge before a stashed island\ncomes out.",
+          "$ref": "#/$defs/Duration",
+          "default": "450ms"
+        },
+        "app_rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AppRule"
+          },
+          "default": []
+        },
+        "scroll": {
+          "$ref": "#/$defs/Scroll",
+          "default": {
+            "compact": "workspaces",
+            "expanded": "pages",
+            "invert": true
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "OpenOn": {
+      "type": "string",
+      "enum": [
+        "hover",
+        "click"
+      ]
+    },
+    "Duration": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?(ms|s|m|h)$"
+    },
+    "Ghost": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "modifier": {
+          "$ref": "#/$defs/Modifier",
+          "default": "alt"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Modifier": {
+      "type": "string",
+      "enum": [
+        "alt",
+        "ctrl",
+        "shift"
       ]
     },
     "AppRule": {
@@ -376,72 +493,439 @@
         "mode"
       ]
     },
-    "Appearance": {
+    "AppMode": {
+      "type": "string",
+      "enum": [
+        "strip",
+        "hide",
+        "normal"
+      ]
+    },
+    "Scroll": {
       "type": "object",
       "properties": {
-        "accent": {
-          "description": "`system` or `#RRGGBB`.",
-          "type": "string",
-          "default": "system"
+        "compact": {
+          "$ref": "#/$defs/CompactScroll",
+          "default": "workspaces"
         },
-        "media_tint": {
+        "expanded": {
+          "$ref": "#/$defs/ExpandedScroll",
+          "default": "pages"
+        },
+        "invert": {
+          "description": "Turning the wheel towards you goes to the next page or workspace.",
           "type": "boolean",
           "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "CompactScroll": {
+      "type": "string",
+      "enum": [
+        "workspaces",
+        "none"
+      ]
+    },
+    "ExpandedScroll": {
+      "type": "string",
+      "enum": [
+        "pages",
+        "none"
+      ]
+    },
+    "Profile": {
+      "type": "object",
+      "properties": {
+        "compact": {
+          "$ref": "#/$defs/CompactSlots",
+          "default": {
+            "left": [],
+            "center": [],
+            "right": []
+          }
         },
-        "motion_scale": {
-          "description": "0.5 to 2.0.",
-          "type": "number",
-          "format": "float",
-          "default": 1.0
+        "views": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/View"
+          },
+          "default": []
         },
-        "offset_top": {
-          "description": "0 to 32 pixels below the top edge; the notch ignores it.",
-          "type": "number",
-          "format": "float",
-          "default": 5.0
+        "hidden_views": {
+          "description": "Views never shown here, for those that come on their own: `call`,\n`shelf` and `claude`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/View"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "CompactSlots": {
+      "type": "object",
+      "properties": {
+        "left": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
         },
-        "reduced_motion": {
-          "$ref": "#/$defs/ReducedMotion",
-          "default": "auto"
+        "center": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
         },
-        "shape": {
-          "$ref": "#/$defs/Shape",
-          "default": "pill"
+        "right": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "View": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "home",
+            "calendar",
+            "system",
+            "controls",
+            "tray",
+            "inbox"
+          ]
         },
-        "spacing": {
-          "description": "Space between the items of the closed island, 0 to 32.",
-          "type": "number",
-          "format": "float",
-          "default": 12.0
+        {
+          "description": "Claude Code's sessions.",
+          "type": "string",
+          "const": "claude"
         },
-        "surface": {
-          "$ref": "#/$defs/Surface",
-          "default": "auto"
+        {
+          "description": "The call that is on.",
+          "type": "string",
+          "const": "call"
         },
-        "theme": {
-          "$ref": "#/$defs/Theme",
-          "default": "glass"
+        {
+          "description": "The parked files.",
+          "type": "string",
+          "const": "shelf"
+        }
+      ]
+    },
+    "Activities": {
+      "type": "object",
+      "properties": {
+        "media.track_changed": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
         },
-        "tint_amount": {
-          "description": "How strongly the album color washes the glass, 0 to 0.6.",
-          "type": "number",
-          "format": "float",
-          "default": 0.2199999988079071
+        "audio.volume": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
         },
-        "tokens": {
-          "description": "Overrides of `docs/design/tokens.yaml` by dotted key.",
-          "type": "object",
-          "additionalProperties": true,
+        "audio.mic_mute": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "display.brightness": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "bluetooth.connected": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "power.plugged": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "power.low": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "claude.threshold": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "claude.needs_you": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "claude.done": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "shelf.added": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "call.started": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "call.ended": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "notification": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "updates.available": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "language.changed": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "keyboard.lock_keys": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "workspace.changed": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "script": {
+          "description": "What script widgets and the hook endpoint announce.",
+          "$ref": "#/$defs/ActivityOverride",
           "default": {}
         }
       },
       "additionalProperties": false
     },
-    "Auto": {
-      "type": "string",
-      "enum": [
-        "auto"
-      ]
+    "ActivityOverride": {
+      "description": "What one activity kind may override; missing values keep the kind's default.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "duration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duration"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "priority": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "at": {
+          "description": "Levels that trigger it, for the kinds that have them.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "minimum": 0,
+            "maximum": 255
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Widgets": {
+      "type": "object",
+      "properties": {
+        "hidden": {
+          "description": "Widgets left off the closed island, whatever the profiles list.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "battery": {
+          "$ref": "#/$defs/Battery",
+          "default": {
+            "style": "ring"
+          }
+        },
+        "language": {
+          "$ref": "#/$defs/Language",
+          "default": {
+            "always_show": false
+          }
+        },
+        "media": {
+          "$ref": "#/$defs/Media",
+          "default": {
+            "pause_others": true
+          }
+        },
+        "clock": {
+          "$ref": "#/$defs/Clock",
+          "default": {
+            "format": "%H:%M",
+            "alt_format": "%A, %d %B %Y %H:%M:%S"
+          }
+        },
+        "workspaces": {
+          "$ref": "#/$defs/Workspaces",
+          "default": {
+            "hide_if_offline": true
+          }
+        },
+        "claude": {
+          "$ref": "#/$defs/Claude",
+          "default": {
+            "interval": "1m",
+            "cache_ttl": "2m",
+            "ring": "five_hour",
+            "thresholds": [
+              80,
+              95
+            ],
+            "sessions": {
+              "enabled": true,
+              "max_rows": 4,
+              "stale_after": "30m"
+            }
+          }
+        },
+        "call": {
+          "$ref": "#/$defs/Call",
+          "default": {
+            "enabled": true,
+            "apps": [
+              "ms-teams.exe",
+              "Teams.exe",
+              "Discord.exe",
+              "WhatsApp.exe",
+              "WhatsApp.Root.exe",
+              "chrome.exe",
+              "msedge.exe",
+              "firefox.exe"
+            ],
+            "ignore": [],
+            "start_after": "3s",
+            "end_after": "2s",
+            "mute_hotkey": "Ctrl+Alt+M",
+            "hotkey_scope": "call",
+            "show_timer": true
+          }
+        },
+        "shelf": {
+          "$ref": "#/$defs/Shelf",
+          "default": {
+            "radius": 60.0,
+            "persist": true,
+            "remove_on_drag_out": "moved",
+            "max_items": 50,
+            "max_saved_mb": 1024
+          }
+        },
+        "weather": {
+          "$ref": "#/$defs/Weather",
+          "default": {
+            "units": "metric",
+            "interval": "10m",
+            "location": "auto"
+          }
+        },
+        "stats": {
+          "$ref": "#/$defs/Stats",
+          "default": {
+            "cpu_interval": "2s",
+            "ram_interval": "5s",
+            "gpu_interval": "2s",
+            "history": 60,
+            "disk_volumes": [
+              "C",
+              "D",
+              "E",
+              "F"
+            ]
+          }
+        },
+        "traffic": {
+          "$ref": "#/$defs/Traffic",
+          "default": {
+            "interval": "1s"
+          }
+        },
+        "updates": {
+          "$ref": "#/$defs/Updates",
+          "default": {
+            "winget": {
+              "interval": "4h",
+              "exclude": [
+                "Microsoft.Edge"
+              ]
+            },
+            "scoop": {
+              "interval": "4h",
+              "exclude": []
+            },
+            "windows_update": {
+              "interval": "24h",
+              "exclude": []
+            }
+          }
+        },
+        "bluetooth": {
+          "$ref": "#/$defs/Bluetooth",
+          "default": {
+            "aliases": {
+              "Buds": "headphones",
+              "DOQAUS LIFE 4": "headphones"
+            },
+            "only_connected": true
+          }
+        },
+        "controls": {
+          "$ref": "#/$defs/Controls",
+          "default": {
+            "toggles": [
+              "wifi",
+              "bluetooth",
+              "dnd",
+              "mic_mute"
+            ],
+            "sliders": [
+              "volume",
+              "brightness",
+              "mic"
+            ],
+            "power": [
+              "lock",
+              "sleep",
+              "restart",
+              "shutdown"
+            ]
+          }
+        },
+        "tray": {
+          "$ref": "#/$defs/Tray",
+          "default": {
+            "hook": true
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "Battery": {
       "type": "object",
@@ -460,67 +944,425 @@
         "percent"
       ]
     },
-    "Behavior": {
+    "Language": {
       "type": "object",
       "properties": {
-        "app_rules": {
-          "type": "array",
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/AppRule"
-          }
+        "always_show": {
+          "description": "Show the code on the first layout too.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "Media": {
+      "type": "object",
+      "properties": {
+        "pause_others": {
+          "description": "Pause the other players when one starts.",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "Clock": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "description": "strftime.",
+          "type": "string",
+          "default": "%H:%M"
         },
-        "collapse_delay": {
+        "alt_format": {
+          "type": "string",
+          "default": "%A, %d %B %Y %H:%M:%S"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Workspaces": {
+      "type": "object",
+      "properties": {
+        "hide_if_offline": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "Claude": {
+      "type": "object",
+      "properties": {
+        "interval": {
           "$ref": "#/$defs/Duration",
-          "default": "400ms"
+          "default": "1m"
         },
-        "drag_through": {
-          "type": "boolean",
-          "default": true
+        "cache_ttl": {
+          "$ref": "#/$defs/Duration",
+          "default": "2m"
         },
-        "edge_reveal": {
-          "type": "boolean",
-          "default": true
+        "ring": {
+          "$ref": "#/$defs/ClaudeRing",
+          "default": "five_hour"
         },
-        "ghost": {
-          "$ref": "#/$defs/Ghost",
+        "thresholds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "default": [
+            80,
+            95
+          ]
+        },
+        "sessions": {
+          "$ref": "#/$defs/ClaudeSessions",
           "default": {
             "enabled": true,
-            "modifier": "alt"
+            "max_rows": 4,
+            "stale_after": "30m"
           }
-        },
-        "hide_in_fullscreen": {
+        }
+      },
+      "additionalProperties": false
+    },
+    "ClaudeRing": {
+      "type": "string",
+      "enum": [
+        "five_hour",
+        "seven_day"
+      ]
+    },
+    "ClaudeSessions": {
+      "description": "Claude Code's sessions, fed by its hooks (D27).",
+      "type": "object",
+      "properties": {
+        "enabled": {
           "type": "boolean",
           "default": true
         },
-        "hover_delay": {
-          "$ref": "#/$defs/Duration",
-          "default": "250ms"
+        "max_rows": {
+          "description": "1 to 4.",
+          "type": "integer",
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255,
+          "default": 4
         },
-        "open_hotkey": {
+        "stale_after": {
+          "description": "A session silent this long leaves; at least 1m.",
+          "$ref": "#/$defs/Duration",
+          "default": "30m"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Call": {
+      "description": "Call mode (D28).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "apps": {
+          "description": "Executables whose microphone use is a call.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "ms-teams.exe",
+            "Teams.exe",
+            "Discord.exe",
+            "WhatsApp.exe",
+            "WhatsApp.Root.exe",
+            "chrome.exe",
+            "msedge.exe",
+            "firefox.exe"
+          ]
+        },
+        "ignore": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "start_after": {
+          "$ref": "#/$defs/Duration",
+          "default": "3s"
+        },
+        "end_after": {
+          "$ref": "#/$defs/Duration",
+          "default": "2s"
+        },
+        "mute_hotkey": {
           "type": "string",
-          "default": "Win+Alt+Space"
+          "default": "Ctrl+Alt+M"
         },
-        "open_on": {
-          "$ref": "#/$defs/OpenOn",
-          "default": "hover"
+        "hotkey_scope": {
+          "$ref": "#/$defs/HotkeyScope",
+          "default": "call"
         },
-        "reveal_delay": {
-          "description": "How long the pointer pushes against the top edge before a stashed island\ncomes out.",
+        "show_timer": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "HotkeyScope": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "always"
+          ]
+        },
+        {
+          "description": "Registered only while a call is on.",
+          "type": "string",
+          "const": "call"
+        }
+      ]
+    },
+    "Shelf": {
+      "description": "The file shelf (D26).",
+      "type": "object",
+      "properties": {
+        "radius": {
+          "description": "How near a file drag must come, 0 to 100 px; 0 is over the island.",
+          "type": "number",
+          "format": "float",
+          "default": 60.0
+        },
+        "persist": {
+          "type": "boolean",
+          "default": true
+        },
+        "remove_on_drag_out": {
+          "$ref": "#/$defs/RemoveOnDragOut",
+          "default": "moved"
+        },
+        "max_items": {
+          "description": "1 to 200.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 50
+        },
+        "max_saved_mb": {
+          "description": "The most the copies of virtual files may take.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 1024
+        }
+      },
+      "additionalProperties": false
+    },
+    "RemoveOnDragOut": {
+      "description": "When a file dragged off the shelf leaves it.",
+      "type": "string",
+      "enum": [
+        "moved",
+        "always",
+        "never"
+      ]
+    },
+    "Weather": {
+      "type": "object",
+      "properties": {
+        "units": {
+          "$ref": "#/$defs/Units",
+          "default": "metric"
+        },
+        "interval": {
           "$ref": "#/$defs/Duration",
-          "default": "450ms"
+          "default": "10m"
         },
-        "scroll": {
-          "$ref": "#/$defs/Scroll",
+        "location": {
+          "$ref": "#/$defs/Location",
+          "default": "auto"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Units": {
+      "type": "string",
+      "enum": [
+        "metric",
+        "imperial"
+      ]
+    },
+    "Location": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Auto"
+        },
+        {
+          "$ref": "#/$defs/Place"
+        }
+      ]
+    },
+    "Auto": {
+      "type": "string",
+      "enum": [
+        "auto"
+      ]
+    },
+    "Place": {
+      "type": "object",
+      "properties": {
+        "lat": {
+          "type": "number",
+          "format": "double"
+        },
+        "lon": {
+          "type": "number",
+          "format": "double"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "lat",
+        "lon",
+        "name"
+      ]
+    },
+    "Stats": {
+      "type": "object",
+      "properties": {
+        "cpu_interval": {
+          "$ref": "#/$defs/Duration",
+          "default": "2s"
+        },
+        "ram_interval": {
+          "$ref": "#/$defs/Duration",
+          "default": "5s"
+        },
+        "gpu_interval": {
+          "$ref": "#/$defs/Duration",
+          "default": "2s"
+        },
+        "history": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 60
+        },
+        "disk_volumes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "C",
+            "D",
+            "E",
+            "F"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Traffic": {
+      "type": "object",
+      "properties": {
+        "interval": {
+          "$ref": "#/$defs/Duration",
+          "default": "1s"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Updates": {
+      "type": "object",
+      "properties": {
+        "winget": {
+          "$ref": "#/$defs/Winget",
           "default": {
-            "compact": "workspaces",
-            "expanded": "pages",
-            "invert": true
+            "interval": "4h",
+            "exclude": [
+              "Microsoft.Edge"
+            ]
           }
         },
-        "stash_hotkey": {
-          "type": "string",
-          "default": "Win+Alt+N"
+        "scoop": {
+          "$ref": "#/$defs/Scoop",
+          "default": {
+            "interval": "4h",
+            "exclude": []
+          }
+        },
+        "windows_update": {
+          "$ref": "#/$defs/WindowsUpdate",
+          "default": {
+            "interval": "24h",
+            "exclude": []
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Winget": {
+      "type": "object",
+      "properties": {
+        "interval": {
+          "$ref": "#/$defs/Duration",
+          "default": "4h"
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "Microsoft.Edge"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Scoop": {
+      "type": "object",
+      "properties": {
+        "interval": {
+          "$ref": "#/$defs/Duration",
+          "default": "4h"
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "WindowsUpdate": {
+      "type": "object",
+      "properties": {
+        "interval": {
+          "$ref": "#/$defs/Duration",
+          "default": "24h"
+        },
+        "exclude": {
+          "description": "Parts of titles.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
         }
       },
       "additionalProperties": false
@@ -547,295 +1389,54 @@
       },
       "additionalProperties": false
     },
-    "Claude": {
-      "type": "object",
-      "properties": {
-        "cache_ttl": {
-          "$ref": "#/$defs/Duration",
-          "default": "2m"
-        },
-        "interval": {
-          "$ref": "#/$defs/Duration",
-          "default": "1m"
-        },
-        "ring": {
-          "$ref": "#/$defs/ClaudeRing",
-          "default": "five_hour"
-        },
-        "thresholds": {
-          "type": "array",
-          "default": [
-            80,
-            95
-          ],
-          "items": {
-            "type": "integer",
-            "format": "uint8",
-            "maximum": 255,
-            "minimum": 0
-          }
-        }
-      },
-      "additionalProperties": false
-    },
-    "ClaudeRing": {
-      "type": "string",
-      "enum": [
-        "five_hour",
-        "seven_day"
-      ]
-    },
-    "Clock": {
-      "type": "object",
-      "properties": {
-        "alt_format": {
-          "type": "string",
-          "default": "%A, %d %B %Y %H:%M:%S"
-        },
-        "format": {
-          "description": "strftime.",
-          "type": "string",
-          "default": "%H:%M"
-        }
-      },
-      "additionalProperties": false
-    },
-    "CompactScroll": {
-      "type": "string",
-      "enum": [
-        "workspaces",
-        "none"
-      ]
-    },
-    "CompactSlots": {
-      "type": "object",
-      "properties": {
-        "center": {
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "string"
-          }
-        },
-        "left": {
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "string"
-          }
-        },
-        "right": {
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "additionalProperties": false
-    },
     "Controls": {
       "type": "object",
       "properties": {
-        "power": {
-          "type": "array",
-          "default": [
-            "lock",
-            "sleep",
-            "restart",
-            "shutdown"
-          ],
-          "items": {
-            "type": "string"
-          }
-        },
-        "sliders": {
-          "type": "array",
-          "default": [
-            "volume",
-            "brightness",
-            "mic"
-          ],
-          "items": {
-            "type": "string"
-          }
-        },
         "toggles": {
           "type": "array",
+          "items": {
+            "type": "string"
+          },
           "default": [
             "wifi",
             "bluetooth",
             "dnd",
             "mic_mute"
-          ],
+          ]
+        },
+        "sliders": {
+          "type": "array",
           "items": {
             "type": "string"
-          }
-        }
-      },
-      "additionalProperties": false
-    },
-    "Duration": {
-      "type": "string",
-      "pattern": "^[0-9]+(\\.[0-9]+)?(ms|s|m|h)$"
-    },
-    "ExpandedScroll": {
-      "type": "string",
-      "enum": [
-        "pages",
-        "none"
-      ]
-    },
-    "Ghost": {
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "default": true
+          },
+          "default": [
+            "volume",
+            "brightness",
+            "mic"
+          ]
         },
-        "modifier": {
-          "$ref": "#/$defs/Modifier",
-          "default": "alt"
-        }
-      },
-      "additionalProperties": false
-    },
-    "Hooks": {
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "default": false
-        },
-        "port": {
-          "type": "integer",
-          "format": "uint16",
-          "default": 18923,
-          "maximum": 65535,
-          "minimum": 0
-        }
-      },
-      "additionalProperties": false
-    },
-    "Language": {
-      "type": "object",
-      "properties": {
-        "always_show": {
-          "description": "Show the code on the first layout too.",
-          "type": "boolean",
-          "default": false
-        }
-      },
-      "additionalProperties": false
-    },
-    "Location": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/Auto"
-        },
-        {
-          "$ref": "#/$defs/Place"
-        }
-      ]
-    },
-    "Media": {
-      "type": "object",
-      "properties": {
-        "pause_others": {
-          "description": "Pause the other players when one starts.",
-          "type": "boolean",
-          "default": true
-        }
-      },
-      "additionalProperties": false
-    },
-    "Modifier": {
-      "type": "string",
-      "enum": [
-        "alt",
-        "ctrl",
-        "shift"
-      ]
-    },
-    "OpenOn": {
-      "type": "string",
-      "enum": [
-        "hover",
-        "click"
-      ]
-    },
-    "Place": {
-      "type": "object",
-      "properties": {
-        "lat": {
-          "type": "number",
-          "format": "double"
-        },
-        "lon": {
-          "type": "number",
-          "format": "double"
-        },
-        "name": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "lat",
-        "lon",
-        "name"
-      ]
-    },
-    "Profile": {
-      "type": "object",
-      "properties": {
-        "compact": {
-          "$ref": "#/$defs/CompactSlots",
-          "default": {
-            "center": [],
-            "left": [],
-            "right": []
-          }
-        },
-        "views": {
+        "power": {
           "type": "array",
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/View"
-          }
-        }
-      },
-      "additionalProperties": false
-    },
-    "ReducedMotion": {
-      "type": "string",
-      "enum": [
-        "auto",
-        "on",
-        "off"
-      ]
-    },
-    "Render": {
-      "type": "string",
-      "enum": [
-        "text",
-        "ring",
-        "icon"
-      ]
-    },
-    "Scoop": {
-      "type": "object",
-      "properties": {
-        "exclude": {
-          "type": "array",
-          "default": [],
           "items": {
             "type": "string"
-          }
-        },
-        "interval": {
-          "$ref": "#/$defs/Duration",
-          "default": "4h"
+          },
+          "default": [
+            "lock",
+            "sleep",
+            "restart",
+            "shutdown"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Tray": {
+      "type": "object",
+      "properties": {
+        "hook": {
+          "description": "Show other applications' icons in the Tray view, through a hook in\nExplorer. Off, the view opens Windows' own overflow.",
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false
@@ -844,6 +1445,10 @@
       "description": "One script widget (`docs/SCRIPTS.md`).",
       "type": "object",
       "properties": {
+        "id": {
+          "description": "Letters, digits, `-` and `_`. Profiles list the widget by it.",
+          "type": "string"
+        },
         "command": {
           "description": "A program and its arguments, started without a shell. Without one, only\nthe hook endpoint feeds the widget.",
           "type": [
@@ -851,17 +1456,13 @@
             "null"
           ]
         },
-        "id": {
-          "description": "Letters, digits, `-` and `_`. Profiles list the widget by it.",
-          "type": "string"
+        "mode": {
+          "$ref": "#/$defs/ScriptMode",
+          "default": "interval"
         },
         "interval": {
           "$ref": "#/$defs/Duration",
           "default": "30s"
-        },
-        "mode": {
-          "$ref": "#/$defs/ScriptMode",
-          "default": "interval"
         },
         "render": {
           "$ref": "#/$defs/Render",
@@ -909,30 +1510,12 @@
         }
       ]
     },
-    "Scroll": {
-      "type": "object",
-      "properties": {
-        "compact": {
-          "$ref": "#/$defs/CompactScroll",
-          "default": "workspaces"
-        },
-        "expanded": {
-          "$ref": "#/$defs/ExpandedScroll",
-          "default": "pages"
-        },
-        "invert": {
-          "description": "Turning the wheel towards you goes to the next page or workspace.",
-          "type": "boolean",
-          "default": true
-        }
-      },
-      "additionalProperties": false
-    },
-    "Shape": {
+    "Render": {
       "type": "string",
       "enum": [
-        "pill",
-        "notch"
+        "text",
+        "ring",
+        "icon"
       ]
     },
     "Slot": {
@@ -943,331 +1526,19 @@
         "right"
       ]
     },
-    "Stats": {
+    "Hooks": {
       "type": "object",
       "properties": {
-        "cpu_interval": {
-          "$ref": "#/$defs/Duration",
-          "default": "2s"
+        "enabled": {
+          "type": "boolean",
+          "default": false
         },
-        "disk_volumes": {
-          "type": "array",
-          "default": [
-            "C",
-            "D",
-            "E",
-            "F"
-          ],
-          "items": {
-            "type": "string"
-          }
-        },
-        "gpu_interval": {
-          "$ref": "#/$defs/Duration",
-          "default": "2s"
-        },
-        "history": {
+        "port": {
           "type": "integer",
-          "format": "uint32",
-          "default": 60,
-          "minimum": 0
-        },
-        "ram_interval": {
-          "$ref": "#/$defs/Duration",
-          "default": "5s"
-        }
-      },
-      "additionalProperties": false
-    },
-    "Surface": {
-      "type": "string",
-      "enum": [
-        "auto",
-        "acrylic",
-        "solid"
-      ]
-    },
-    "Theme": {
-      "description": "A set of token overrides from `themes` in `docs/design/tokens.yaml`.",
-      "type": "string",
-      "enum": [
-        "glass",
-        "milky",
-        "graphite"
-      ]
-    },
-    "Traffic": {
-      "type": "object",
-      "properties": {
-        "interval": {
-          "$ref": "#/$defs/Duration",
-          "default": "1s"
-        }
-      },
-      "additionalProperties": false
-    },
-    "Tray": {
-      "type": "object",
-      "properties": {
-        "hook": {
-          "description": "Show other applications' icons in the Tray view, through a hook in\nExplorer. Off, the view opens Windows' own overflow.",
-          "type": "boolean",
-          "default": true
-        }
-      },
-      "additionalProperties": false
-    },
-    "Units": {
-      "type": "string",
-      "enum": [
-        "metric",
-        "imperial"
-      ]
-    },
-    "Updates": {
-      "type": "object",
-      "properties": {
-        "scoop": {
-          "$ref": "#/$defs/Scoop",
-          "default": {
-            "exclude": [],
-            "interval": "4h"
-          }
-        },
-        "windows_update": {
-          "$ref": "#/$defs/WindowsUpdate",
-          "default": {
-            "exclude": [],
-            "interval": "24h"
-          }
-        },
-        "winget": {
-          "$ref": "#/$defs/Winget",
-          "default": {
-            "exclude": [
-              "Microsoft.Edge"
-            ],
-            "interval": "4h"
-          }
-        }
-      },
-      "additionalProperties": false
-    },
-    "View": {
-      "type": "string",
-      "enum": [
-        "home",
-        "calendar",
-        "system",
-        "controls",
-        "tray",
-        "inbox"
-      ]
-    },
-    "Weather": {
-      "type": "object",
-      "properties": {
-        "interval": {
-          "$ref": "#/$defs/Duration",
-          "default": "10m"
-        },
-        "location": {
-          "$ref": "#/$defs/Location",
-          "default": "auto"
-        },
-        "units": {
-          "$ref": "#/$defs/Units",
-          "default": "metric"
-        }
-      },
-      "additionalProperties": false
-    },
-    "Widgets": {
-      "type": "object",
-      "properties": {
-        "battery": {
-          "$ref": "#/$defs/Battery",
-          "default": {
-            "style": "ring"
-          }
-        },
-        "bluetooth": {
-          "$ref": "#/$defs/Bluetooth",
-          "default": {
-            "aliases": {
-              "Buds": "headphones",
-              "DOQAUS LIFE 4": "headphones"
-            },
-            "only_connected": true
-          }
-        },
-        "claude": {
-          "$ref": "#/$defs/Claude",
-          "default": {
-            "cache_ttl": "2m",
-            "interval": "1m",
-            "ring": "five_hour",
-            "thresholds": [
-              80,
-              95
-            ]
-          }
-        },
-        "clock": {
-          "$ref": "#/$defs/Clock",
-          "default": {
-            "alt_format": "%A, %d %B %Y %H:%M:%S",
-            "format": "%H:%M"
-          }
-        },
-        "controls": {
-          "$ref": "#/$defs/Controls",
-          "default": {
-            "power": [
-              "lock",
-              "sleep",
-              "restart",
-              "shutdown"
-            ],
-            "sliders": [
-              "volume",
-              "brightness",
-              "mic"
-            ],
-            "toggles": [
-              "wifi",
-              "bluetooth",
-              "dnd",
-              "mic_mute"
-            ]
-          }
-        },
-        "hidden": {
-          "description": "Widgets left off the closed island, whatever the profiles list.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "string"
-          }
-        },
-        "language": {
-          "$ref": "#/$defs/Language",
-          "default": {
-            "always_show": false
-          }
-        },
-        "media": {
-          "$ref": "#/$defs/Media",
-          "default": {
-            "pause_others": true
-          }
-        },
-        "stats": {
-          "$ref": "#/$defs/Stats",
-          "default": {
-            "cpu_interval": "2s",
-            "disk_volumes": [
-              "C",
-              "D",
-              "E",
-              "F"
-            ],
-            "gpu_interval": "2s",
-            "history": 60,
-            "ram_interval": "5s"
-          }
-        },
-        "traffic": {
-          "$ref": "#/$defs/Traffic",
-          "default": {
-            "interval": "1s"
-          }
-        },
-        "tray": {
-          "$ref": "#/$defs/Tray",
-          "default": {
-            "hook": true
-          }
-        },
-        "updates": {
-          "$ref": "#/$defs/Updates",
-          "default": {
-            "scoop": {
-              "exclude": [],
-              "interval": "4h"
-            },
-            "windows_update": {
-              "exclude": [],
-              "interval": "24h"
-            },
-            "winget": {
-              "exclude": [
-                "Microsoft.Edge"
-              ],
-              "interval": "4h"
-            }
-          }
-        },
-        "weather": {
-          "$ref": "#/$defs/Weather",
-          "default": {
-            "interval": "10m",
-            "location": "auto",
-            "units": "metric"
-          }
-        },
-        "workspaces": {
-          "$ref": "#/$defs/Workspaces",
-          "default": {
-            "hide_if_offline": true
-          }
-        }
-      },
-      "additionalProperties": false
-    },
-    "WindowsUpdate": {
-      "type": "object",
-      "properties": {
-        "exclude": {
-          "description": "Parts of titles.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "string"
-          }
-        },
-        "interval": {
-          "$ref": "#/$defs/Duration",
-          "default": "24h"
-        }
-      },
-      "additionalProperties": false
-    },
-    "Winget": {
-      "type": "object",
-      "properties": {
-        "exclude": {
-          "type": "array",
-          "default": [
-            "Microsoft.Edge"
-          ],
-          "items": {
-            "type": "string"
-          }
-        },
-        "interval": {
-          "$ref": "#/$defs/Duration",
-          "default": "4h"
-        }
-      },
-      "additionalProperties": false
-    },
-    "Workspaces": {
-      "type": "object",
-      "properties": {
-        "hide_if_offline": {
-          "type": "boolean",
-          "default": true
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 18923
         }
       },
       "additionalProperties": false
