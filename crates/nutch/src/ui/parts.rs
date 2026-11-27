@@ -70,7 +70,8 @@ impl Equalizer {
         self.playing = playing;
         let rest = BAR_REST / BAR_HEIGHT;
         for (bar, delay) in self.bars.iter().zip(BAR_DELAYS_MS) {
-            if playing {
+            // Under reduced motion the bars stand still.
+            if playing && !nutch_core::tokens::get().motion.reduced {
                 let frames = [rest, 1.0, rest];
                 anim::cycle(&bar.visual, "Scale.Y", &frames, BAR_PERIOD_MS, delay)?;
             } else {
@@ -83,9 +84,18 @@ impl Equalizer {
 
 /// The tint of the art, or the accent when tinting is off or there is none.
 pub fn media_color(ctx: &Ctx, media: &Media) -> Rgb {
+    let ink = ctx.tokens.color.ink.primary;
     media
         .tint
         .filter(|_| ctx.config.appearance.media_tint)
+        // Album colors are made for dark glass; light glass takes them darker.
+        .map(|tint| {
+            if ink.lightness() < 0.5 {
+                tint.dimmed(ink, 0.55)
+            } else {
+                tint
+            }
+        })
         .unwrap_or(ctx.accent)
 }
 

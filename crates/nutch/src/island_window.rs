@@ -10,21 +10,24 @@ use nutch_core::hit::{Button, HitShape, hit_shape};
 use nutch_core::island::{Direction, Effect, Event, State, Visible, spring_for, step};
 use nutch_core::shape::{Target, Variant};
 use nutch_core::tokens::{self, Rgb, Spring};
+use nutch_render::anim;
 use nutch_render::glass;
 use nutch_render::island::Island;
 use nutch_render::layer::Layer;
-use windows::UI::Composition::Compositor;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
+use windows::UI::Composition::{Compositor, ContainerVisual};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 use windows::core::{Interface, Result};
+use windows_numerics::Vector2;
 
 use crate::input::HitWindow;
 use crate::monitors::Monitor;
 use crate::ui::activity::ActivityView;
 use crate::ui::compact::Compact;
 use crate::ui::pager::Pager;
+use crate::ui::strip::Strip;
 use crate::ui::{Ctx, LayerKind, Shared, layer_for};
 use crate::window::Window;
 
@@ -45,7 +48,9 @@ struct Content {
     compact_layer: Layer,
     activity_layer: Layer,
     expanded_layer: Layer,
+    strip_layer: Layer,
     compact: Compact,
+    strip: Strip,
     activity: ActivityView,
     pager: Pager,
 }
@@ -62,6 +67,8 @@ impl Content {
         let compact_layer = Layer::new(ctx.compositor, island.content())?;
         let activity_layer = Layer::new(ctx.compositor, island.content())?;
         let expanded_layer = Layer::new(ctx.compositor, island.content())?;
+        let strip_layer = Layer::new(ctx.compositor, island.content())?;
+        let strip = Strip::new(ctx, strip_layer.content(), &body)?;
         let compact = Compact::new(ctx, compact_layer.content(), &body, &profile.compact)?;
         let activity = ActivityView::new(ctx, activity_layer.content(), &body)?;
         let pager = Pager::new(ctx, expanded_layer.content(), &body, views, view)?;
@@ -69,17 +76,20 @@ impl Content {
             compact_layer,
             activity_layer,
             expanded_layer,
+            strip_layer,
             compact,
+            strip,
             activity,
             pager,
         })
     }
 
-    fn layers(&mut self) -> [(LayerKind, &mut Layer); 3] {
+    fn layers(&mut self) -> [(LayerKind, &mut Layer); 4] {
         [
             (LayerKind::Compact, &mut self.compact_layer),
             (LayerKind::Activity, &mut self.activity_layer),
             (LayerKind::Expanded, &mut self.expanded_layer),
+            (LayerKind::Strip, &mut self.strip_layer),
         ]
     }
 }
@@ -88,6 +98,8 @@ impl Content {
 /// window is destroyed.
 pub struct IslandWindow {
     pub island: Island,
+    /// Holds the island, so that all of it can cross-fade to another theme.
+    frame: ContainerVisual,
     content: Option<Content>,
     _target: DesktopWindowTarget,
     // Owned by the hit window, so it is dropped first.
@@ -158,7 +170,10 @@ impl IslandWindow {
             acrylic.as_ref(),
         )?;
         island.set_acrylic(look.acrylic, false)?;
-        target.SetRoot(island.visual())?;
+        let frame = compositor.CreateContainerVisual()?;
+        frame.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
+        frame.Children()?.InsertAtTop(island.visual())?;
+        target.SetRoot(&frame)?;
 
         let profile = config.profile_for(&monitor.device, monitor.primary);
         let media = shared.is_some_and(|shared| shared.store.media.is_some());
@@ -172,6 +187,7 @@ impl IslandWindow {
 
         let mut created = Self {
             island,
+            frame,
             content,
             _target: target,
             _window: window,
@@ -210,6 +226,12 @@ impl IslandWindow {
         Ok(created)
     }
 
+    /// Fades everything this window shows from one opacity to another.
+    pub fn cross_fade(&self, from: f32, to: f32) -> Result<()> {
+        let duration = tokens::get().motion.duration.base;
+        anim::ease(&self.frame, "Opacity", Some(from), to, 0, duration)
+    }
+
     fn hit_shape(&self) -> HitShape {
         let (layout, variant) = self.island.target_layout();
         hit_shape(layout, variant, self.canvas.0)
@@ -218,6 +240,11 @@ impl IslandWindow {
     /// Moves the hit region to the island's target shape. Called when a morph
     /// starts, so the region leads the animation.
     pub fn update_hit_shape(&self) -> Result<()> {
+        // The strip lets the mouse through; the top edge is watched instead.
+        if self.state.visible() == Visible::Strip {
+            self.hit.clear_shape();
+            return Ok(());
+        }
         let mut shape = self.hit_shape();
         if self.from_edge {
             // The pointer is at the screen edge, above a floating island.
@@ -234,9 +261,9 @@ impl IslandWindow {
 
     /// The pointer moved on the edge watcher.
     pub fn reveal(&mut self, config: &Config) -> Vec<Effect> {
-        // A stashed island waits for the push to last, and for the leave that
-        // ends it.
-        if self.state.stashed() {
+        // A stashed island or a strip waits for the push to last, and for the
+        // leave that ends it.
+        if self.state.stashed() || self.state.visible() == Visible::Strip {
             if let Some(edge) = &self.edge {
                 edge.track_leave();
             }
@@ -253,7 +280,10 @@ impl IslandWindow {
     /// that would come back.
     fn watch_edge(&mut self, config: &Config) -> Result<()> {
         let wanted = config.behavior.edge_reveal
-            && matches!(self.state.visible(), Visible::Hidden | Visible::Stashed);
+            && matches!(
+                self.state.visible(),
+                Visible::Hidden | Visible::Stashed | Visible::Strip
+            );
         if !wanted {
             self.edge = None;
             return Ok(());
@@ -300,7 +330,8 @@ impl IslandWindow {
                 Effect::CancelRevealTimer => self.timer(REVEAL_TIMER, None),
                 Effect::Press(on) => {
                     let duration = config.behavior.reveal_delay.as_millis();
-                    if let Err(err) = self.island.press(on, duration.max(1)) {
+                    let stashed = self.state.stashed();
+                    if let Err(err) = self.island.press(on, duration.max(1), stashed) {
                         log::error!("press failed: {err}");
                     }
                 }
@@ -313,10 +344,15 @@ impl IslandWindow {
                     log::debug!("island {}: {from:?} -> {to:?}", self.index);
                     // Pulled out of the stash by the top edge: the pointer is
                     // taken to be on it, up to the screen edge.
-                    let pulled = from == Visible::Stashed
-                        && to == Visible::Peek
-                        && event == Event::RevealElapsed;
+                    // The same goes for a strip pushed open.
+                    let pushed = event == Event::RevealElapsed;
+                    let from_strip = pushed && from == Visible::Strip;
+                    let pulled =
+                        pushed && from == Visible::Stashed && to == Visible::Peek || from_strip;
                     self.from_edge |= pulled;
+                    if from_strip && let Err(err) = self.island.end_push() {
+                        log::error!("push failed: {err}");
+                    }
                     if let Err(err) = self.show(from, to, config) {
                         log::error!("transition failed: {err}");
                     }
@@ -376,6 +412,9 @@ impl IslandWindow {
             self.from_edge = false;
         }
         self.watch_edge(config)?;
+        if to == Visible::Strip {
+            self.hit.forget_hover();
+        }
         // A stashed island slides away; one hidden by a fullscreen app is gone
         // at once.
         if to != Visible::Stashed {
@@ -429,6 +468,7 @@ impl IslandWindow {
         let compact = Target::new(width, compact_target(config).height);
         match visible {
             Visible::Hidden | Visible::Stashed | Visible::Compact => compact,
+            Visible::Strip => Target::new(t.size.strip.width, t.size.strip.height),
             Visible::Peek => Target::new(
                 compact.width + 2.0 * t.size.peek_grow,
                 compact.height + t.size.peek_grow,
@@ -473,6 +513,9 @@ impl IslandWindow {
             let height = ActivityView::height(&ctx, activity);
             grown = height != self.activity_height;
             self.activity_height = height;
+        }
+        if let Err(err) = content.strip.update(&ctx) {
+            log::warn!("strip: {err}");
         }
         let mut resize = content
             .compact
@@ -690,8 +733,10 @@ impl IslandWindow {
     /// Whether the island is on screen with this widget in a compact slot.
     pub fn shows_widget(&self, config: &Config, name: &str) -> bool {
         let slots = &self.profile.compact;
-        !matches!(self.state.visible(), Visible::Hidden | Visible::Stashed)
-            && !config.widgets.hidden.iter().any(|hidden| hidden == name)
+        !matches!(
+            self.state.visible(),
+            Visible::Hidden | Visible::Stashed | Visible::Strip
+        ) && !config.widgets.hidden.iter().any(|hidden| hidden == name)
             && [&slots.left, &slots.center, &slots.right]
                 .into_iter()
                 .any(|slot| slot.iter().any(|widget| widget == name))

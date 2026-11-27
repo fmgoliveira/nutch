@@ -17,7 +17,7 @@ pub fn load() -> Config {
         log::warn!("config error in {}: {err}", path.display());
         Config::default()
     });
-    match config.tokens() {
+    match crate::system::tokens(&config) {
         Ok(tokens) => tokens::set(tokens),
         Err(err) => log::warn!("config error: {err}"),
     }

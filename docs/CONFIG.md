@@ -105,12 +105,13 @@ The `shelf`, `claude` and `call` views exist only while the shelf holds files, a
 
 ## App rules
 
-While a listed executable is in front: `hide` hides the island on that monitor; `normal` keeps it even when the app is fullscreen; `strip` behaves like `normal` until the strip look exists (T42).
+While a listed executable is in front: `hide` hides the island on that monitor; `normal` keeps it even when the app is fullscreen; `strip` shrinks it to a 4 px pill (`size.strip`) with only a line in the accent color, which follows the playing media's progress, and keeps it even when the app is fullscreen. The strip lets the mouse through: hovering and clicking do not open it, only a push against the top edge for `behavior.reveal_delay` (needs `edge_reveal`) or the open hotkey. Popups still come out and it goes back to the strip after them.
 
 ## Top-level keys
 
 ```yaml
 appearance:
+  theme: glass           # glass | milky | graphite (themes in docs/design/tokens.yaml)
   shape: pill            # pill | notch                      (D17)
   offset_top: 5          # 0..32 for pill; ignored for notch (D6)
   spacing: 12            # 0..32, space between the items of the closed island

@@ -1,7 +1,8 @@
 //! System state the surface depends on: transparency effects, battery saver and
 //! graphics device removal. All of it is event driven.
 
-use nutch_core::tokens::Rgb;
+use nutch_core::config::{Config, ConfigError};
+use nutch_core::tokens::{Rgb, Tokens};
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE};
 use windows::Win32::Globalization::{
@@ -23,7 +24,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::DEVICE_NOTIFY_WINDOW_HANDLE;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{HSTRING, Interface, PCWSTR, Result, w};
+use windows::Win32::UI::WindowsAndMessaging::{
+    SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+};
+use windows::core::{BOOL, HSTRING, Interface, PCWSTR, Result, w};
 
 use crate::window;
 
@@ -66,6 +70,31 @@ pub fn taskbar_is_light() -> bool {
         )
     };
     status.is_ok() && value != 0
+}
+
+/// The config's design tokens, with motion reduced if the config or Windows
+/// asks for it.
+pub fn tokens(config: &Config) -> std::result::Result<Tokens, ConfigError> {
+    let mut tokens = config.tokens()?;
+    if config.reduces_motion(animations()) {
+        tokens.reduce_motion();
+    }
+    Ok(tokens)
+}
+
+/// Whether "Animation effects" is on. On if unreadable.
+fn animations() -> bool {
+    let mut on = BOOL(1);
+    // SAFETY: for this action the system writes one BOOL.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut on).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    read.is_err() || on.as_bool()
 }
 
 /// The Windows accent color, or `None` if it cannot be read.

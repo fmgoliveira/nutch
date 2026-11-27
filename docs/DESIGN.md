@@ -58,6 +58,10 @@ The tray and right-click menu: a separate popup with the island's glass, radius 
 - **Drag-through:** while something is dragged from another window across the island, it ghosts, and comes back when the pointer leaves it or the button is released.
 - **Stash:** the stash hotkey slides every island above the screen edge, and the hotkey again brings it back. Pushing the pointer against the top centre also pulls it out: the screen edge gives way, a bulge of glass sagging out of it with the notch's curved corners, deeper and wider but ever more reluctant for `behavior.reveal_delay`, and then it springs into the island. Letting go early snaps the edge flat. It goes back after the pointer leaves, and does not open on hover during that visit. A popup (volume, brightness, lock keys, scripts and the rest) still comes out of the stash for its duration and the island goes back after it; hovering it opens nothing, a click or the open hotkey brings the island back for good. Hiding for a fullscreen app still hides popups.
 
+## Strip
+
+While an app with a `strip` rule is in front, the island is a `size.strip` pill (120 × 4 px) at the usual offset. Its only content is a line filling it: the accent color, as far as the playing media has got over the `track` color, or all of it when nothing plays. It takes no mouse. Pushing against the top edge gives way as for a stashed island and then opens the island; leaving it closes back to the strip. Popups come out of it at their usual size.
+
 ## Compact layout
 
 ```
@@ -122,4 +126,4 @@ View order, visibility and contents are config (`views:`).
 | Stash / return | offset Y `spring.morph` | content out first |
 | Workspace change | active dot width `spring.morph` | none |
 
-Reduced motion (`SPI_GETCLIENTAREAANIMATION` false, or setting): springs become fades of `reduced_motion.replace_springs_with_fade_ms`; equalizer bars static.
+Reduced motion (`appearance.reduced_motion`: `auto` follows `SPI_GETCLIENTAREAANIMATION`, live): springs become fades of `reduced_motion.replace_springs_with_fade_ms`; equalizer bars static. In practice every sprung property jumps to its value, content cross-fades over that time with no delay, stagger, blur or scale, a page change fades the new view in without sliding, and stashing fades the island out. The push against the screen edge still follows the pointer. `appearance.motion_scale` multiplies the fade too.

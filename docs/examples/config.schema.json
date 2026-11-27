@@ -33,6 +33,7 @@
         "shape": "pill",
         "spacing": 12.0,
         "surface": "auto",
+        "theme": "glass",
         "tint_amount": 0.2199999988079071,
         "tokens": {}
       }
@@ -108,7 +109,6 @@
             "home",
             "system",
             "controls",
-            "tray",
             "inbox"
           ]
         },
@@ -131,8 +131,7 @@
           },
           "views": [
             "home",
-            "controls",
-            "tray"
+            "controls"
           ]
         }
       }
@@ -418,6 +417,10 @@
         "surface": {
           "$ref": "#/$defs/Surface",
           "default": "auto"
+        },
+        "theme": {
+          "$ref": "#/$defs/Theme",
+          "default": "glass"
         },
         "tint_amount": {
           "description": "How strongly the album color washes the glass, 0 to 0.6.",
@@ -982,6 +985,15 @@
         "auto",
         "acrylic",
         "solid"
+      ]
+    },
+    "Theme": {
+      "description": "A set of token overrides from `themes` in `docs/design/tokens.yaml`.",
+      "type": "string",
+      "enum": [
+        "glass",
+        "milky",
+        "graphite"
       ]
     },
     "Traffic": {

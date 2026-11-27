@@ -156,3 +156,16 @@ fn what_the_settings_app_writes_reads_back() {
     let text = serde_yaml_ng::to_string(&config).unwrap();
     assert_eq!(Config::parse(&text).unwrap(), config);
 }
+
+#[test]
+fn reduced_motion_follows_windows_unless_set() {
+    let with = |setting| {
+        let mut config = Config::default();
+        config.appearance.reduced_motion = setting;
+        config
+    };
+    assert!(!with(ReducedMotion::Auto).reduces_motion(true));
+    assert!(with(ReducedMotion::Auto).reduces_motion(false));
+    assert!(with(ReducedMotion::On).reduces_motion(true));
+    assert!(!with(ReducedMotion::Off).reduces_motion(false));
+}

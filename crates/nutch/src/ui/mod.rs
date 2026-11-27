@@ -6,6 +6,7 @@ pub mod compact;
 pub mod pager;
 pub mod pages;
 pub mod parts;
+pub mod strip;
 pub mod widgets;
 
 use std::sync::Arc;
@@ -191,12 +192,14 @@ pub enum LayerKind {
     Compact,
     Activity,
     Expanded,
+    Strip,
     None,
 }
 
 pub fn layer_for(visible: Visible) -> LayerKind {
     match visible {
         Visible::Compact | Visible::Peek => LayerKind::Compact,
+        Visible::Strip => LayerKind::Strip,
         Visible::Activity(_) => LayerKind::Activity,
         Visible::Expanded(_) => LayerKind::Expanded,
         Visible::Hidden | Visible::Stashed => LayerKind::None,

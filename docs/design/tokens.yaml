@@ -14,6 +14,7 @@ color:
     highlight: "#FFFFFF"     # 1 px top inner highlight
     highlight_opacity: 0.06
     fallback: "#1C1E24"      # solid, used when blur is unavailable or disabled
+    opaque: false            # true: the solid surface whatever appearance.surface says
     shadow: { color: "#000000", opacity: 0.35, blur: 32, offset_y: 12 }
   tile: { color: "#FFFFFF", opacity: 0.06, hover_opacity: 0.09 }
   track: { color: "#FFFFFF", opacity: 0.14 }
@@ -64,6 +65,7 @@ size:
   activity:  { width: 400, height_single: 44, height_double: 72, max_width: 440 }
   expanded:  { width: 640, min_height: 240, max_height: 440 }
   hit_min: 28
+  strip:    { width: 120, height: 4 }   # app_rules mode `strip`
 radius:
   island: half_height        # height / 2, capped at radius.island_max
   island_max: 30
@@ -110,6 +112,36 @@ motion:
   wheel_throttle_ms: 380
   ghost_fade_ms: 180
   reduced_motion: { replace_springs_with_fade_ms: 120 }
+
+# appearance.theme. Each is a set of overrides of the keys above by dotted name;
+# appearance.tokens still applies on top.
+themes:
+  glass: {}
+  milky:                       # light glass, dark ink
+    color.glass.tint: "#F2F4F8"
+    color.glass.tint_opacity: 0.72
+    color.glass.stroke: "#000000"
+    color.glass.stroke_opacity: 0.08
+    color.glass.highlight: "#FFFFFF"
+    color.glass.highlight_opacity: 0.50
+    color.glass.fallback: "#EEF0F4"
+    color.glass.shadow.opacity: 0.22
+    color.tile.color: "#000000"
+    color.tile.opacity: 0.05
+    color.tile.hover_opacity: 0.08
+    color.track.color: "#000000"
+    color.track.opacity: 0.12
+    color.ink.primary: "#12141A"
+    color.ink.secondary.color: "#12141A"
+    color.ink.secondary.opacity: 0.72
+    color.state.good: "#1F6B43"
+    color.state.warn: "#7A5200"
+    color.state.crit: "#A62B2B"
+  graphite:                    # solid
+    color.glass.opaque: true
+    color.glass.fallback: "#222326"
+    color.glass.stroke_opacity: 0.08
+    color.glass.highlight_opacity: 0.05
 
 behavior_defaults:
   hover_delay_ms: 250

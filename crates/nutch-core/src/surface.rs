@@ -6,6 +6,10 @@ use crate::tokens;
 /// Whether to show acrylic. A failure to build the effect is handled by the
 /// renderer, which then only has the solid surface.
 pub fn wants_acrylic(setting: Surface, battery_saver: bool, transparency: bool) -> bool {
+    // A solid theme has no glass to show.
+    if tokens::get().color.glass.opaque {
+        return false;
+    }
     match setting {
         Surface::Auto => !battery_saver && transparency,
         Surface::Acrylic => true,

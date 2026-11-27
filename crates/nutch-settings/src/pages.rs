@@ -113,6 +113,14 @@ pub fn appearance(ui: &mut Ui, config: &mut Config) {
             "Auto turns solid on battery saver",
             &mut a.surface,
         );
+        divider(ui);
+        choice(
+            ui,
+            '\u{E771}',
+            "Theme",
+            "Dark glass, light glass or solid graphite",
+            &mut a.theme,
+        );
     });
     section(ui, "Color", |ui| {
         row(
