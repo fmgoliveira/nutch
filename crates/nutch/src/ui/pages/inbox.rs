@@ -33,14 +33,14 @@ const HEADER: f32 = 36.0;
 const FOOTER: f32 = 24.0;
 /// An app's icon and name over its cards.
 const GROUP: f32 = 28.0;
-const GROUP_ICON: f32 = 18.0;
+const GROUP_ICON: f32 = 22.0;
 const CARD_PADDING: f32 = 12.0;
 const CARD_GAP: f32 = 6.0;
 /// `docs/DESIGN.md#components`: the app icon of a popup.
 pub const ICON: f32 = 34.0;
 /// A toast's own picture beside its text, and the one over it.
 const AVATAR: f32 = 40.0;
-const HERO: f32 = 136.0;
+const HERO: f32 = 176.0;
 const BODY_LINES: u32 = 3;
 const BUTTON: f32 = 32.0;
 const PILL: f32 = 28.0;
