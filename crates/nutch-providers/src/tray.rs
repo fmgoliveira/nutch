@@ -17,6 +17,9 @@ use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
     DeleteDC, DeleteObject, SelectObject,
 };
+use windows::Win32::Storage::FileSystem::{
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+};
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Threading::{
@@ -146,6 +149,80 @@ fn picture(icon: u32, side: u32) -> Option<Pixels> {
     }
 }
 
+/// The path of the program that owns `window`.
+fn program_of(window: HWND) -> Option<String> {
+    let mut process = 0;
+    // SAFETY: valid out pointer.
+    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+    let mut name = [0u16; 512];
+    let mut length = name.len() as u32;
+    // SAFETY: a buffer with its length; the handle is closed.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).ok()?;
+        let found = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(name.as_mut_ptr()),
+            &mut length,
+        );
+        let _ = CloseHandle(handle);
+        found.ok()?;
+    }
+    Some(String::from_utf16_lossy(&name[..length as usize]))
+}
+
+/// The description in a program's version information.
+fn description(path: &str) -> Option<String> {
+    let path = HSTRING::from(path);
+    // SAFETY: the block is as large as asked for, and the pointers
+    // VerQueryValueW returns point into it, with the length it says.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(&path, None);
+        if size == 0 {
+            return None;
+        }
+        let mut block = vec![0u8; size as usize];
+        GetFileVersionInfoW(&path, None, size, block.as_mut_ptr().cast()).ok()?;
+        let query = |what: &str| -> Option<(*const u16, usize)> {
+            let mut value = std::ptr::null_mut();
+            let mut length = 0;
+            let found = VerQueryValueW(
+                block.as_ptr().cast(),
+                &HSTRING::from(what),
+                &mut value,
+                &mut length,
+            );
+            (found.as_bool() && !value.is_null() && length > 0)
+                .then_some((value.cast_const().cast::<u16>(), length as usize))
+        };
+        // The first language and code page the file offers; the length is in
+        // bytes here, and in characters for a string.
+        let (translation, length) = query(r"\VarFileInfo\Translation")?;
+        if length < 4 {
+            return None;
+        }
+        let (language, page) = (*translation, *translation.add(1));
+        let key = format!(r"\StringFileInfo\{language:04x}{page:04x}\FileDescription");
+        let (text, length) = query(&key)?;
+        let text = String::from_utf16_lossy(std::slice::from_raw_parts(text, length));
+        let text = text.trim_end_matches('\0').trim();
+        (!text.is_empty()).then(|| text.to_owned())
+    }
+}
+
+/// What the program of `window` calls itself, else its file name.
+fn program_name(window: u32) -> String {
+    let Some(path) = program_of(HWND(window as usize as *mut _)) else {
+        return String::new();
+    };
+    description(&path).unwrap_or_else(|| {
+        std::path::Path::new(&path)
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    })
+}
+
 /// Explorer's taskbar thread. Other programs also own windows of that class.
 fn explorer_thread() -> Option<u32> {
     let mut previous = None;
@@ -153,30 +230,11 @@ fn explorer_thread() -> Option<u32> {
         // SAFETY: walks the top-level windows of one class.
         let window = unsafe { FindWindowExW(None, previous, w!("Shell_TrayWnd"), None) }.ok()?;
         previous = Some(window);
-        let mut process = 0;
-        // SAFETY: valid out pointer.
-        let thread = unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
-        let mut name = [0u16; 260];
-        let mut length = name.len() as u32;
-        // SAFETY: a buffer with its length; the handle is closed.
-        let found = unsafe {
-            OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).and_then(|handle| {
-                let result = QueryFullProcessImageNameW(
-                    handle,
-                    PROCESS_NAME_WIN32,
-                    PWSTR(name.as_mut_ptr()),
-                    &mut length,
-                );
-                let _ = CloseHandle(handle);
-                result
-            })
-        };
-        if found.is_ok()
-            && String::from_utf16_lossy(&name[..length as usize])
-                .to_lowercase()
-                .ends_with("\\explorer.exe")
-        {
-            return Some(thread);
+        let explorers =
+            program_of(window).is_some_and(|path| path.to_lowercase().ends_with(r"\explorer.exe"));
+        if explorers {
+            // SAFETY: a window just found.
+            return Some(unsafe { GetWindowThreadProcessId(window, None) });
         }
     }
 }
@@ -262,7 +320,7 @@ impl Host {
 
     fn report(&self) {
         // Icons of programs that ended without saying so are left out.
-        let icons: Vec<Icon> = self
+        let mut icons: Vec<Icon> = self
             .area
             .icons
             .iter()
@@ -273,6 +331,12 @@ impl Host {
             })
             .cloned()
             .collect();
+        // Some give no tooltip; their program's name stands in.
+        for icon in &mut icons {
+            if icon.tip.trim().is_empty() {
+                icon.app = program_name(icon.window);
+            }
+        }
         log::debug!(
             "tray: {} of {} icons shown",
             icons.len(),

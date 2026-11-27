@@ -530,13 +530,7 @@ fn tray(ctx: &Ctx) -> Sheet {
         .map(|icon| Cell {
             key: icon.key,
             image: icon.image.clone(),
-            label: icon
-                .tip
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .trim()
-                .to_owned(),
+            label: icon.name().to_owned(),
         })
         .collect();
     let rows = if cells.is_empty() {

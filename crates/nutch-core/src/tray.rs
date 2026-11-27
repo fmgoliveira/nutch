@@ -103,6 +103,19 @@ pub struct Icon {
     pub tip: String,
     pub hidden: bool,
     pub image: Option<Arc<Pixels>>,
+    /// The name of the program that owns it.
+    pub app: String,
+}
+
+impl Icon {
+    /// What to call it: the first line of its tooltip, else its program.
+    pub fn name(&self) -> &str {
+        self.tip
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or(&self.app)
+    }
 }
 
 /// The icons, in the order they arrived.
@@ -151,6 +164,7 @@ impl Area {
                         tip: String::new(),
                         hidden: false,
                         image: None,
+                        app: String::new(),
                     });
                     self.icons.len() - 1
                 });
@@ -262,7 +276,13 @@ mod tests {
             tip: String::new(),
             hidden: false,
             image: None,
+            app: "Steam".into(),
         };
+        assert_eq!(icon.name(), "Steam");
+        icon.tip = " 
+Updating"
+            .into();
+        assert_eq!(icon.name(), "Updating");
         assert_eq!(click(&icon, &[0x202], (10, 20)), [(7, 0x202)]);
         icon.version = 4;
         assert_eq!(
