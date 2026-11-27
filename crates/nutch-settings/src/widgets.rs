@@ -486,7 +486,11 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
         );
     });
     section(ui, "Controls view", |ui| {
-        note(ui, "Used once the Controls view is built.");
+        note(
+            ui,
+            "Toggles: wifi, bluetooth, dnd, mic_mute. Sliders: volume, brightness, mic. \
+             Power: lock, sleep, restart, shutdown. What the machine lacks is left out.",
+        );
         for (name, value) in [
             ("Toggles", &mut w.controls.toggles),
             ("Sliders", &mut w.controls.sliders),

@@ -77,7 +77,6 @@ fn describe(layout: HKL) -> Layout {
 }
 
 /// Asks the window in front to switch to `layout`.
-#[allow(dead_code)] // The Controls view uses this.
 pub fn switch(layout: isize) {
     // SAFETY: the parameter is a layout handle, not a pointer.
     let result = unsafe {

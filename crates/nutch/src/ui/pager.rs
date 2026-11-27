@@ -322,6 +322,26 @@ impl Pager {
             .click(ctx, button, x, y)
     }
 
+    pub fn press(&mut self, ctx: &Ctx, x: f32, y: f32) -> Option<Action> {
+        self.slots.get_mut(self.current)?.page.press(ctx, x, y)
+    }
+
+    pub fn drag(&mut self, ctx: &Ctx, x: f32) -> Option<Action> {
+        self.slots.get_mut(self.current)?.page.drag(ctx, x)
+    }
+
+    pub fn release(&mut self) {
+        if let Some(slot) = self.slots.get_mut(self.current) {
+            slot.page.release();
+        }
+    }
+
+    pub fn hover(&mut self, at: Option<(f32, f32)>) {
+        if let Some(slot) = self.slots.get_mut(self.current) {
+            slot.page.hover(at);
+        }
+    }
+
     pub fn wheel(&mut self, ctx: &Ctx, x: f32, y: f32, delta: i32) -> Option<Action> {
         self.slots
             .get_mut(self.current)?

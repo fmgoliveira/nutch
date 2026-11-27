@@ -19,6 +19,18 @@ Compact widget names: `workspaces`, `media`, `active_window`, `clock`, `wifi`, `
 
 The Home view's right tile. With `widgets.weather.location: auto` Windows is asked for a coarse position, at most once per refresh and never more than every 10 minutes (D15); `{ lat, lon, name }` asks for none. Without a position the last known one is used, and with none the tile offers to open settings. The position, its name (D25) and the last forecast are cached in `%LOCALAPPDATA%\nutch\cache`. The forecast is fetched every `interval` (at least 1 minute) while the session is on, and 60 s after a failure.
 
+## Controls view
+
+`widgets.controls` lists, in order, what the Controls view shows; unknown names are ignored and whatever the machine does not have is left out.
+
+- `toggles`: `wifi` and `bluetooth` (the radios), `dnd` (Do not disturb) and `mic_mute`. A right click on one opens its Windows settings.
+- `sliders`: `volume`, `brightness` (internal panels only) and `mic`. Dragging, clicking or the wheel (steps of 2) sets them; the chevron of volume and mic lists the devices, and a click makes one the default.
+- `power`: `lock`, `sleep`, `restart` and `shutdown`. Restart and shutdown need a second click within 3 s.
+
+Below them are the keyboard layouts (only with more than one), the battery (percent, watts, time left) and the Windows power mode.
+
+Do not disturb and changing the default audio device use undocumented Windows interfaces, so a Windows update can break them; they then do nothing and say why in the log.
+
 ## Claude usage
 
 The `claude` widget is a ring of the 5-hour or 7-day usage (`widgets.claude.ring`); right-click switches, middle-click fetches now, and a dot marks figures that are stale because Claude Code's token has expired. Nutch reads the token from `%CLAUDE_CONFIG_DIR%` or `~/.claude/.credentials.json`, never renews or logs it, and sends it only to `api.anthropic.com`. It asks every `interval`, unless the cached answer is younger than `cache_ttl`. Without a credentials file the widget and its System view tile are absent. The `claude.threshold` popup fires when the 5-hour, 7-day or a per-model limit goes up past a level of `activities.claude.threshold.at`, or of `widgets.claude.thresholds` when `at` is not set.
@@ -116,7 +128,7 @@ widgets:               # per-widget options; each widget issue defines its block
   language: { always_show: false }   # show the code on the first layout too
   controls:
     toggles: [wifi, bluetooth, dnd, mic_mute]
-    sliders: [volume, brightness]
+    sliders: [volume, brightness, mic]
     power: [lock, sleep, restart, shutdown]
 
 scripts: []            # script widgets, see docs/SCRIPTS.md

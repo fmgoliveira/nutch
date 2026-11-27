@@ -22,6 +22,14 @@ pub enum Msg {
     Media(Option<Arc<Media>>),
     /// Volumes, and whether they come from a switch of device.
     Audio(Audio, bool),
+    /// The audio devices to choose from.
+    Devices(crate::store::Devices),
+    /// Do not disturb is on or off, or cannot be told.
+    Dnd(Option<bool>),
+    /// The Wi-Fi radio is on or off, or there is none.
+    WifiRadio(Option<bool>),
+    /// The power mode in use.
+    Overlay(Option<crate::controls::Overlay>),
     /// The panel brightness, and whether it is a change.
     Brightness(u8, bool),
     /// The battery, or `None` without one.

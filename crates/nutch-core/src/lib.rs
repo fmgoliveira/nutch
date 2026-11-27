@@ -7,6 +7,7 @@ pub mod calendar;
 pub mod claude;
 pub mod clock;
 pub mod config;
+pub mod controls;
 pub mod duration;
 pub mod fullscreen;
 pub mod geometry;

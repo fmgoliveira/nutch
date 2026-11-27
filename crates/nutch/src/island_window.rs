@@ -562,6 +562,46 @@ impl IslandWindow {
         })
     }
 
+    /// A point of the window as the pages count it: from the island's corner.
+    fn local(&self, x: i32, y: i32) -> (f32, f32) {
+        let shape = self.hit_shape();
+        ((x - shape.left) as f32, (y - shape.top) as f32)
+    }
+
+    /// The left button went down. Returns what a view wants done if it takes
+    /// the press to drag with.
+    pub fn press(&mut self, shared: &Shared) -> Option<Action> {
+        if !self.expanded() {
+            return None;
+        }
+        let (x, y) = self.hit.pointer();
+        let (x, y) = self.local(x, y);
+        let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        self.content.as_mut()?.pager.press(&ctx, x, y)
+    }
+
+    pub fn drag(&mut self, shared: &Shared) -> Option<Action> {
+        let (x, y) = self.hit.pointer();
+        let (x, _) = self.local(x, y);
+        let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        self.content.as_mut()?.pager.drag(&ctx, x)
+    }
+
+    pub fn release(&mut self) {
+        if let Some(content) = &mut self.content {
+            content.pager.release();
+        }
+    }
+
+    /// Tells the view where the pointer is, or that it left.
+    pub fn hover(&mut self, over: bool) {
+        let (x, y) = self.hit.pointer();
+        let at = (over && self.expanded()).then(|| self.local(x, y));
+        if let Some(content) = &mut self.content {
+            content.pager.hover(at);
+        }
+    }
+
     /// The wheel over content that takes it for itself.
     pub fn wheel(&mut self, shared: &Shared, delta: i32) -> Option<Action> {
         if !self.expanded() {

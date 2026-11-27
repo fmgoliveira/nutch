@@ -30,6 +30,22 @@ pub struct Audio {
     pub input: Option<Level>,
 }
 
+/// One audio device that can be made the default.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+}
+
+/// The devices to choose from, and the ids of the ones in use.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Devices {
+    pub outputs: Vec<Device>,
+    pub inputs: Vec<Device>,
+    pub output: Option<String>,
+    pub input: Option<String>,
+}
+
 /// One installed keyboard layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
@@ -75,6 +91,14 @@ pub struct Store {
     /// `None` while GlazeWM cannot be reached.
     pub workspaces: Option<Vec<WorkspaceMonitor>>,
     pub audio: Audio,
+    /// Empty until first read.
+    pub devices: Devices,
+    /// Whether Do not disturb is on; `None` where it cannot be told.
+    pub dnd: Option<bool>,
+    /// Whether the Wi-Fi radio is on; `None` without one.
+    pub wifi_radio: Option<bool>,
+    /// The power mode in use; `None` where there is none.
+    pub overlay: Option<crate::controls::Overlay>,
     /// `None` until first read.
     pub language: Option<Language>,
     /// `None` until first read.

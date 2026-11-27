@@ -11,6 +11,8 @@ use std::thread;
 use nutch_core::msg::Msg;
 use nutch_core::network::{Link, Network};
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
+use windows::Devices::Radios::{Radio, RadioAccessStatus, RadioKind, RadioState};
+use windows::Foundation::TypedEventHandler;
 use windows::Networking::Connectivity::{
     ConnectionProfile, NetworkInformation, NetworkStatusChangedEventHandler,
 };
@@ -26,7 +28,19 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
 enum Signal {
     Changed,
+    /// Turns the Wi-Fi radio off if it is on, and on if it is off.
+    Toggle,
     Stop,
+}
+
+#[derive(Clone)]
+pub struct Commands(Sender<Signal>);
+
+impl Commands {
+    pub fn toggle_radio(&self) {
+        // The receiver only goes away on shutdown.
+        let _ = self.0.send(Signal::Toggle);
+    }
 }
 
 pub struct NetworkProvider {
@@ -34,13 +48,14 @@ pub struct NetworkProvider {
     receiver: Option<Receiver<Signal>>,
 }
 
-impl Default for NetworkProvider {
-    fn default() -> Self {
+impl NetworkProvider {
+    pub fn new() -> (Self, Commands) {
         let (tx, rx) = mpsc::channel();
-        Self {
-            signals: tx,
+        let provider = Self {
+            signals: tx.clone(),
             receiver: Some(rx),
-        }
+        };
+        (provider, Commands(tx))
     }
 }
 
@@ -169,8 +184,28 @@ fn run(tx: &Sender<Msg>, signals: Sender<Signal>, receiver: &Receiver<Signal>) -
         },
     ))?;
 
+    let radio = radio();
+    if let Some(radio) = &radio {
+        let changed = signals.clone();
+        radio.StateChanged(&TypedEventHandler::new(move |_, _| {
+            let _ = changed.send(Signal::Changed);
+            Ok(())
+        }))?;
+    }
+
     let mut last = None;
+    let mut last_radio = None;
     loop {
+        let on = radio
+            .as_ref()
+            .and_then(|radio| radio.State().ok())
+            .map(|state| state == RadioState::On);
+        if last_radio != Some(on) {
+            last_radio = Some(on);
+            if tx.send(Msg::WifiRadio(on)).is_err() {
+                break;
+            }
+        }
         let network = read(wlan.as_ref());
         if last.as_ref() != Some(&network) {
             last = Some(network.clone());
@@ -180,12 +215,41 @@ fn run(tx: &Sender<Msg>, signals: Sender<Signal>, receiver: &Receiver<Signal>) -
         }
         match receiver.recv() {
             Ok(Signal::Changed) => {}
+            Ok(Signal::Toggle) => {
+                if let Some(radio) = &radio
+                    && let Err(err) = toggle(radio)
+                {
+                    log::warn!("cannot toggle Wi-Fi: {err}");
+                }
+            }
             Ok(Signal::Stop) | Err(_) => break,
         }
     }
     let _ = NetworkInformation::RemoveNetworkStatusChanged(token);
     drop(wlan);
     drop(context);
+    Ok(())
+}
+
+fn radio() -> Option<Radio> {
+    Radio::GetRadiosAsync()
+        .ok()?
+        .join()
+        .ok()?
+        .into_iter()
+        .find(|radio| radio.Kind().is_ok_and(|kind| kind == RadioKind::WiFi))
+}
+
+fn toggle(radio: &Radio) -> Result<()> {
+    if Radio::RequestAccessAsync()?.join()? != RadioAccessStatus::Allowed {
+        return Err("access to the radio was denied".into());
+    }
+    let wanted = if radio.State()? == RadioState::On {
+        RadioState::Off
+    } else {
+        RadioState::On
+    };
+    radio.SetStateAsync(wanted)?.join()?;
     Ok(())
 }
 

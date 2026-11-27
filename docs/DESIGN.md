@@ -57,7 +57,7 @@ One view visible at a time, horizontal pages, mouse wheel to move, **no tabs**. 
 | Home | 2 columns 1.4fr / 1fr. Left: media tile (art 144 px r14, and beside it a column as tall: title, artist, progress 4 px, prev/play/next 16 px icons). Right: weather tile (icon, temp `display_lg`, "City · H / L" caption). With no player loaded: calendar tile on the left. |
 | Calendar | The month across the whole view, with arrows; today on the accent. It returns to the current month once the island has closed. Not in the default profiles, since Home reaches the month. A profile that lists it gets it only while a player has something loaded (always, without Home). |
 | System | 4 equal tiles (CPU, RAM, GPU, NET) in a row; second row for GPU1, disk, Claude when enabled. Tile: icon top-left, value `display_md`, 60-point sparkline 30 px tall at the bottom. |
-| Controls | Row 1: 4 toggle tiles (Wi-Fi, Bluetooth, DND, Mic mute; configurable). Rows 2–3: sliders (volume, brightness) with icon left. Row 4: power buttons (lock, sleep, restart, shutdown) as icon tiles. |
+| Controls | Row 1: toggle tiles 56 px (Wi-Fi, Bluetooth, DND, Mic mute; configurable). Then sliders 40 px (volume, brightness, mic) with icon left and, for volume and mic, a chevron that swaps everything below the toggles for the device list. Then power buttons 44 px (lock, sleep, restart, shutdown) as icon tiles; an armed one turns red for 3 s. Last row: keyboard layout chips, battery line, and the power mode as three icons. |
 | Tray | Grid of tray icons 20 px in 36 px cells. |
 | Inbox | Notifications grouped by app (newest first), then updates summary. |
 
