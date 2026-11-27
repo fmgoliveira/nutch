@@ -21,6 +21,10 @@ pub enum Kind {
     PowerPlugged,
     PowerLow,
     ClaudeThreshold,
+    /// A Claude Code session asks for permission.
+    ClaudeNeedsYou,
+    /// A Claude Code session finished.
+    ClaudeDone,
     Notification,
     /// The daily word on pending updates.
     UpdatesAvailable,
@@ -49,6 +53,12 @@ pub enum Payload {
         icon: Option<Arc<Pixels>>,
         title: String,
         body: String,
+    },
+    /// A glyph on a tile beside a title and, on a second line, a muted body.
+    Card {
+        icon: char,
+        title: String,
+        body: Option<String>,
     },
     /// A lock key and whether it is now on.
     Lock {
@@ -99,6 +109,8 @@ pub fn rules(kind: Kind, config: &Config) -> Option<(u8, u64)> {
         Kind::PowerPlugged => (&a.power_plugged, true, p.media, 2000),
         Kind::PowerLow => (&a.power_low, true, p.warning, ms.notification),
         Kind::ClaudeThreshold => (&a.claude_threshold, true, p.notification, 3000),
+        Kind::ClaudeNeedsYou => (&a.claude_needs_you, true, p.notification, 6000),
+        Kind::ClaudeDone => (&a.claude_done, true, p.media, ms.default),
         Kind::Notification => (&a.notification, true, p.notification, ms.notification),
         Kind::UpdatesAvailable => (&a.updates_available, true, p.info, ms.notification),
         Kind::LanguageChanged => (&a.language_changed, true, p.info, ms.hud),

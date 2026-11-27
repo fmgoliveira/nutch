@@ -278,20 +278,38 @@ pub enum View {
     Controls,
     Tray,
     Inbox,
+    /// Claude Code's sessions.
+    Claude,
+}
+
+/// What there is to show right now, which decides the views offered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Present {
+    /// A player has something loaded.
+    pub media: bool,
+    /// A Claude Code session is known.
+    pub claude: bool,
 }
 
 /// The views an island offers right now. While no player has anything loaded,
 /// Home shows the month, so the Calendar view beside it is left out. The
 /// Controls view holds the tray, so a Tray view beside it is left out too.
-pub fn shown_views(views: &[View], media: bool) -> Vec<View> {
+/// The Claude view exists only while there is a session, and then also in a
+/// profile that does not list it, after the others.
+pub fn shown_views(views: &[View], present: Present) -> Vec<View> {
     let home = views.contains(&View::Home);
     let controls = views.contains(&View::Controls);
-    views
+    let mut shown: Vec<View> = views
         .iter()
         .copied()
-        .filter(|&view| view != View::Calendar || media || !home)
+        .filter(|&view| view != View::Calendar || present.media || !home)
         .filter(|&view| view != View::Tray || !controls)
-        .collect()
+        .filter(|&view| view != View::Claude || present.claude)
+        .collect();
+    if present.claude && !shown.contains(&View::Claude) {
+        shown.push(View::Claude);
+    }
+    shown
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -368,6 +386,10 @@ pub struct Activities {
     pub power_low: ActivityOverride,
     #[serde(rename = "claude.threshold")]
     pub claude_threshold: ActivityOverride,
+    #[serde(rename = "claude.needs_you")]
+    pub claude_needs_you: ActivityOverride,
+    #[serde(rename = "claude.done")]
+    pub claude_done: ActivityOverride,
     pub notification: ActivityOverride,
     #[serde(rename = "updates.available")]
     pub updates_available: ActivityOverride,
@@ -427,6 +449,28 @@ pub struct Claude {
     pub cache_ttl: Dur,
     pub ring: ClaudeRing,
     pub thresholds: Vec<u8>,
+    pub sessions: ClaudeSessions,
+}
+
+/// Claude Code's sessions, fed by its hooks (D27).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ClaudeSessions {
+    pub enabled: bool,
+    /// 1 to 4.
+    pub max_rows: u8,
+    /// A session silent this long leaves; at least 1m.
+    pub stale_after: Dur,
+}
+
+impl Default for ClaudeSessions {
+    fn default() -> Self {
+        ClaudeSessions {
+            enabled: true,
+            max_rows: 4,
+            stale_after: Dur::secs(30 * 60),
+        }
+    }
 }
 
 impl Default for Claude {
@@ -436,6 +480,7 @@ impl Default for Claude {
             cache_ttl: Dur::secs(120),
             ring: ClaudeRing::FiveHour,
             thresholds: vec![80, 95],
+            sessions: ClaudeSessions::default(),
         }
     }
 }
@@ -872,6 +917,17 @@ impl Config {
         }
         for hotkey in [&self.behavior.open_hotkey, &self.behavior.stash_hotkey] {
             Hotkey::parse(hotkey).map_err(ConfigError::new)?;
+        }
+        let sessions = &self.widgets.claude.sessions;
+        if !(1..=4).contains(&sessions.max_rows) {
+            return Err(ConfigError::new(
+                "widgets.claude.sessions.max_rows must be 1 to 4",
+            ));
+        }
+        if sessions.stale_after.as_millis() < 60_000 {
+            return Err(ConfigError::new(
+                "widgets.claude.sessions.stale_after must be at least 1m",
+            ));
         }
         let clock = &self.widgets.clock;
         for format in [&clock.format, &clock.alt_format] {

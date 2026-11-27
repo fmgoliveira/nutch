@@ -112,10 +112,31 @@ fn the_schema_accepts_the_example_file() {
 #[test]
 fn the_calendar_view_leaves_while_nothing_plays() {
     let views = [View::Home, View::Calendar, View::System];
-    assert_eq!(shown_views(&views, true), views);
-    assert_eq!(shown_views(&views, false), [View::Home, View::System]);
+    let playing = Present {
+        media: true,
+        ..Present::default()
+    };
+    let quiet = Present::default();
+    assert_eq!(shown_views(&views, playing), views);
+    assert_eq!(shown_views(&views, quiet), [View::Home, View::System]);
+    let session = Present {
+        claude: true,
+        ..Present::default()
+    };
+    assert_eq!(
+        shown_views(&[View::Home], session),
+        [View::Home, View::Claude]
+    );
+    assert_eq!(
+        shown_views(&[View::Claude, View::Home], session),
+        [View::Claude, View::Home]
+    );
+    assert_eq!(
+        shown_views(&[View::Claude, View::Home], quiet),
+        [View::Home]
+    );
     // Without a Home view there is no other calendar.
-    assert_eq!(shown_views(&[View::Calendar], false), [View::Calendar]);
+    assert_eq!(shown_views(&[View::Calendar], quiet), [View::Calendar]);
 }
 
 #[test]

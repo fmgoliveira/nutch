@@ -1,10 +1,12 @@
 //! `claude`: a ring of the 5-hour or 7-day usage. Right-click switches between
 //! them, middle-click fetches again, and a dot warns that the figures are
-//! stale.
+//! stale. While a Claude Code session works the ring sweeps instead, and the
+//! dot also says that one needs you.
 
 use nutch_core::action::Action;
 use nutch_core::config::ClaudeRing;
 use nutch_core::hit::Button;
+use nutch_core::sessions::State;
 use nutch_core::stats::{Level, level};
 use nutch_render::draw::{Panel, Ring, v2};
 use windows::UI::Composition::ContainerVisual;
@@ -22,6 +24,8 @@ pub struct Claude {
     ring: Option<(Ring, Panel)>,
     /// Chosen by right-click; the config's choice until then.
     chosen: Option<ClaudeRing>,
+    /// The arc is turning.
+    sweeping: bool,
 }
 
 impl Claude {
@@ -30,6 +34,7 @@ impl Claude {
             root: container(ctx.compositor, 0.0, 0.0)?,
             ring: None,
             chosen: None,
+            sweeping: false,
         })
     }
 }
@@ -40,11 +45,18 @@ impl Item for Claude {
     }
 
     fn update(&mut self, ctx: &Ctx) -> Result<f32> {
-        let Some(usage) = &ctx.store.claude else {
+        let usage = ctx.store.claude.as_ref();
+        let sessions = &ctx.store.sessions;
+        if usage.is_none() && sessions.is_empty() {
             return Ok(0.0);
-        };
+        }
+        let working = sessions.any(State::Working);
+        let stale = usage.is_some_and(|usage| usage.stale);
+        let warned = stale || sessions.any(State::NeedsYou);
         let which = self.chosen.unwrap_or(ctx.config.widgets.claude.ring);
-        let percent = usage.record.as_ref().map_or(0.0, |r| r.ring(which).percent);
+        let percent = usage
+            .and_then(|usage| usage.record.as_ref())
+            .map_or(0.0, |r| r.ring(which).percent);
         let t = &ctx.tokens;
         let color = match level(percent, &t.color.thresholds) {
             Level::Normal => t.color.ink.primary,
@@ -81,9 +93,15 @@ impl Item for Claude {
                 empty.insert((ring, dot))
             }
         };
-        ring.set(percent / 100.0, color)?;
-        dot.visual.SetIsVisible(usage.stale)?;
-        let width = if usage.stale {
+        if working != self.sweeping {
+            self.sweeping = working;
+            ring.sweep(working)?;
+        }
+        if !working {
+            ring.set(percent / 100.0, color)?;
+        }
+        dot.visual.SetIsVisible(warned)?;
+        let width = if warned {
             diameter + overhang
         } else {
             diameter

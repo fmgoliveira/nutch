@@ -126,6 +126,10 @@ pub fn bolt(compositor: &Compositor, width: f32, height: f32, color: Rgb) -> Res
     Ok(visual)
 }
 
+/// The share of the ring a sweep covers, and one turn of it.
+const SWEEP: f32 = 0.25;
+const SWEEP_MS: u64 = 1200;
+
 /// A ring that fills clockwise from the top: a track and the value over it.
 pub struct Ring {
     pub visual: ShapeVisual,
@@ -163,6 +167,20 @@ impl Ring {
             value,
             brush,
         })
+    }
+
+    /// Turns a short arc around the ring, or stops it; [`Ring::set`] then
+    /// says what the ring holds again. Under reduced motion the arc stands.
+    pub fn sweep(&self, on: bool) -> Result<()> {
+        if on {
+            self.value.SetTrimEnd(SWEEP)?;
+            if !nutch_core::tokens::get().motion.reduced {
+                crate::anim::cycle(&self.value, "TrimOffset", &[0.0, 1.0], SWEEP_MS, 0)?;
+            }
+            return Ok(());
+        }
+        crate::anim::stop(&self.value, "TrimOffset")?;
+        self.value.SetTrimOffset(0.0)
     }
 
     pub fn set(&self, fraction: f32, color: Rgb) -> Result<()> {

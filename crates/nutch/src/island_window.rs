@@ -4,7 +4,7 @@
 use nutch_core::action::Action;
 use nutch_core::activity::Activity;
 use nutch_core::clock::Tick;
-use nutch_core::config::{Config, Profile, View, shown_views};
+use nutch_core::config::{Config, Present, Profile, View, shown_views};
 use nutch_core::geometry::{Rect, scale_for_dpi, window_rect};
 use nutch_core::hit::{Button, HitShape, hit_shape};
 use nutch_core::island::{Direction, Effect, Event, State, Visible, spring_for, step};
@@ -176,8 +176,8 @@ impl IslandWindow {
         target.SetRoot(&frame)?;
 
         let profile = config.profile_for(&monitor.device, monitor.primary);
-        let media = shared.is_some_and(|shared| shared.store.media.is_some());
-        let views = shown_views(&profile.views, media);
+        let present = shared.map(|shared| present(shared)).unwrap_or_default();
+        let views = shown_views(&profile.views, present);
         let content = shared.and_then(|shared| {
             let ctx = Ctx::new(shared, scale, monitor.dpi, &monitor.device);
             Content::new(&ctx, &island, &profile, &views, view)
@@ -556,7 +556,7 @@ impl IslandWindow {
     /// Rebuilds the pages if the music changed which views there are, keeping
     /// the view that was open last.
     fn offer_views(&mut self, shared: &Shared) -> Result<()> {
-        let wanted = shown_views(&self.profile.views, shared.store.media.is_some());
+        let wanted = shown_views(&self.profile.views, present(shared));
         if wanted == self.views {
             return Ok(());
         }
@@ -581,7 +581,9 @@ impl IslandWindow {
     /// How often this island's content changes with the time alone.
     pub fn tick(&self, shared: &Shared) -> Option<Tick> {
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
-        self.content.as_ref()?.compact.tick(&ctx)
+        let compact = self.content.as_ref()?.compact.tick(&ctx);
+        // The open Claude view counts minutes.
+        compact.max(self.showing(View::Claude).then_some(Tick::Minute))
     }
 
     /// Slides the pager to the view the state machine moved to.
@@ -751,6 +753,14 @@ impl IslandWindow {
 
     pub fn expanded(&self) -> bool {
         matches!(self.state.visible(), Visible::Expanded(_))
+    }
+}
+
+/// What there is to show, which decides the views offered.
+fn present(shared: &Shared) -> Present {
+    Present {
+        media: shared.store.media.is_some(),
+        claude: !shared.store.sessions.is_empty(),
     }
 }
 

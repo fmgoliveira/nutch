@@ -1,6 +1,7 @@
 //! The expanded views. Each is one page of the pager.
 
 mod calendar;
+mod claude;
 mod controls;
 mod detail;
 mod home;
@@ -94,5 +95,6 @@ pub fn create(ctx: &Ctx, view: View) -> Result<Box<dyn Page>> {
         View::Controls => Box::new(controls::Controls::new(ctx)?),
         View::Inbox => Box::new(inbox::Inbox::new(ctx)?),
         View::Tray => Box::new(tray::Tray::new(ctx)?),
+        View::Claude => Box::new(claude::Claude::new(ctx)?),
     })
 }

@@ -47,6 +47,8 @@ pub enum Action {
     /// Taken care of by the view itself.
     Handled,
     RefreshClaude,
+    /// Bring up the window this Claude Code session runs in.
+    FocusSession(String),
     /// Bring up the app of this application user model id.
     OpenApp(String),
     /// Open the settings app on this page.

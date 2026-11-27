@@ -9,6 +9,7 @@ use nutch_core::config::{Auto, Config, Location, Place, Script, Slot, View, Widg
 use nutch_core::duration::Dur;
 use nutch_core::weather::{Found, places, search_url};
 
+use crate::claude;
 use crate::controls::{choice, choice_control, divider, row, section, switch, toggle};
 use crate::fields::{duration, levels, list, note, split, text, typed};
 use crate::theme;
@@ -37,6 +38,67 @@ pub struct State {
     found: Vec<Found>,
     message: String,
     alias: String,
+    /// Whether Claude Code has Nutch's hooks; read once, then after a button.
+    connected: Option<bool>,
+    /// Why the last try failed.
+    claude_error: String,
+}
+
+/// Claude Code's sessions: the rows, and the hooks that feed them.
+fn sessions(ui: &mut Ui, config: &mut Config, state: &mut State) {
+    let settings = &mut config.widgets.claude.sessions;
+    toggle(
+        ui,
+        '\u{E756}',
+        "Show sessions",
+        "What each Claude Code session is doing",
+        &mut settings.enabled,
+    );
+    divider(ui);
+    row(ui, '\u{E8FD}', "Rows", "At most", |ui| {
+        ui.add(egui::DragValue::new(&mut settings.max_rows).range(1..=4));
+    });
+    divider(ui);
+    duration(
+        ui,
+        '\u{E916}',
+        "Forget after",
+        "A session silent this long leaves; at least 1m",
+        &mut settings.stale_after,
+    );
+    divider(ui);
+    let connected = *state.connected.get_or_insert_with(claude::connected);
+    let help = if connected {
+        "Its settings.json has Nutch's hooks"
+    } else {
+        "Adds hooks to its settings.json, after a backup"
+    };
+    row(ui, '\u{E99A}', "Claude Code", help, |ui| {
+        let label = if connected {
+            "Disconnect"
+        } else {
+            "Connect Claude Code"
+        };
+        if ui.button(label).clicked() {
+            let result = if connected {
+                claude::disconnect()
+            } else {
+                claude::connect(config.hooks.port)
+            };
+            match result {
+                Ok(()) => {
+                    state.claude_error.clear();
+                    // The hooks have nobody to talk to otherwise.
+                    config.hooks.enabled |= !connected;
+                }
+                Err(err) => state.claude_error = err,
+            }
+            state.connected = None;
+        }
+    });
+    if !state.claude_error.is_empty() {
+        note(ui, &state.claude_error);
+    }
 }
 
 fn search(ctx: egui::Context, query: String) -> Search {
@@ -527,5 +589,6 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             });
         }
     });
+    section(ui, "Claude Code", |ui| sessions(ui, config, state));
     scripts(ui, config);
 }

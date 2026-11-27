@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use chrono::{Local, Timelike};
 use nutch_core::accent;
@@ -23,6 +23,7 @@ use nutch_core::msg::Msg;
 use nutch_core::notifications;
 use nutch_core::power::{self, Battery};
 use nutch_core::provider::{Demand, Host};
+use nutch_core::sessions;
 #[cfg(debug_assertions)]
 use nutch_core::shape::Target;
 use nutch_core::shape::Variant;
@@ -109,6 +110,8 @@ const GLASS_DELAY_MS: u32 = 2500;
 /// One-shot controller timer that drops the windows of the theme before, once
 /// they have faded.
 const THEME_TIMER: usize = 10;
+/// One-shot controller timer for the next Claude Code session to go stale.
+const SESSION_TIMER: usize = 11;
 
 /// The islands of the theme before, kept while they fade out. The islands go
 /// first, since they draw with the paint.
@@ -508,6 +511,13 @@ impl App {
                 }
             }
             Action::Settings(page) => open_settings(Some(page)),
+            Action::FocusSession(id) => {
+                if let Some(session) = self.store.sessions.get(&id) {
+                    let processes = session.processes.clone();
+                    self.broadcast(Event::Escape);
+                    open_app::raise(&processes);
+                }
+            }
         }
         // A click may have opened or closed a line to type in.
         self.watch_typing();
@@ -634,6 +644,57 @@ impl App {
             );
         }
         self.announced = Some(today);
+    }
+
+    /// One Claude Code hook: the rows and the ring follow, and what is news
+    /// pops up.
+    fn on_session(&mut self, hook: sessions::Hook, processes: Vec<u32>) {
+        let popup = self.store.sessions.apply(hook, processes, Instant::now());
+        self.watch_sessions();
+        self.refresh();
+        match popup {
+            Some(sessions::Popup::NeedsYou { project, reason }) => self.activity(
+                Kind::ClaudeNeedsYou,
+                Payload::Card {
+                    icon: CLAUDE,
+                    title: project,
+                    body: Some(reason),
+                },
+            ),
+            Some(sessions::Popup::Done { project }) => self.activity(
+                Kind::ClaudeDone,
+                Payload::Card {
+                    icon: CLAUDE,
+                    title: project,
+                    body: Some("Finished".to_owned()),
+                },
+            ),
+            None => {}
+        }
+    }
+
+    /// Drops the sessions that went silent and waits for the next one.
+    fn watch_sessions(&mut self) {
+        let settings = &self.config.widgets.claude.sessions;
+        if !settings.enabled || !self.config.hooks.enabled {
+            self.store.sessions.clear();
+        }
+        let stale = Duration::from_millis(settings.stale_after.as_millis());
+        let now = Instant::now();
+        if self.store.sessions.expire(now, stale) {
+            self.refresh();
+        }
+        match self.store.sessions.expires_in(now, stale) {
+            Some(wait) => self.arm(
+                SESSION_TIMER,
+                wait.as_millis().clamp(1, u32::MAX.into()) as u32,
+            ),
+            // Fails when the timer is not set, which is fine.
+            None => {
+                // SAFETY: our own window.
+                let _ = unsafe { KillTimer(Some(self.controller.hwnd()), SESSION_TIMER) };
+            }
+        }
     }
 
     fn audio(&self, command: audio::Command) {
@@ -1281,6 +1342,7 @@ impl App {
                     Payload::Text(format!("Config error: {err}")),
                 );
             }
+            Msg::ClaudeSession(hook, processes) => self.on_session(hook, processes),
             Msg::Workspaces(workspaces) => {
                 self.store.workspaces = workspaces;
                 self.refresh();
@@ -1572,6 +1634,7 @@ impl App {
         log::info!("config applied");
         self.cross_fade = config.appearance.theme != self.config.appearance.theme;
         self.config = config;
+        self.watch_sessions();
         self.register_hotkeys();
         self.watch_drags();
         if let Some(tx) = &self.bus {
@@ -2006,6 +2069,11 @@ impl App {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, LANGUAGE_TIMER) };
                 self.update_language(false);
+            }
+            SESSION_TIMER => {
+                // SAFETY: this countdown fires once; watching arms it again.
+                let _ = unsafe { KillTimer(controller, SESSION_TIMER) };
+                self.watch_sessions();
             }
             ACTIVITY_TIMER => {
                 let now = self.now_ms();

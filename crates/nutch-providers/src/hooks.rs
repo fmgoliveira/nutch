@@ -1,6 +1,7 @@
 //! The local hook endpoint (D16): `POST /activity` and `POST /widget/<id>` on
-//! `127.0.0.1` only, with the script widgets' JSON. A thread asleep in
-//! `accept` until a program calls.
+//! `127.0.0.1` only, with the script widgets' JSON, and `POST /claude` with a
+//! Claude Code hook's (D27). A thread asleep in `accept` until a program
+//! calls.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -13,6 +14,8 @@ use std::time::Duration;
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use nutch_core::script::{Target, parse, request};
+
+use crate::processes;
 
 /// How long a caller may take over a read or a write.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -33,6 +36,7 @@ impl Provider for HookProvider {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, cfg.hooks.port))?;
         let address = listener.local_addr()?;
         let ids: Vec<String> = cfg.scripts.iter().map(|script| script.id.clone()).collect();
+        let sessions = cfg.widgets.claude.sessions.enabled;
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = stopping.clone();
         let thread = thread::Builder::new().name("hooks".into()).spawn(move || {
@@ -40,7 +44,8 @@ impl Provider for HookProvider {
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
-                let served = connection.and_then(|stream| serve(stream, address, &ids, &tx));
+                let served =
+                    connection.and_then(|stream| serve(stream, address, &ids, sessions, &tx));
                 if let Err(err) = served {
                     log::debug!("hooks: {err}");
                 }
@@ -70,9 +75,11 @@ fn serve(
     stream: TcpStream,
     address: SocketAddr,
     ids: &[String],
+    sessions: bool,
     tx: &Sender<Msg>,
 ) -> std::io::Result<()> {
-    if !stream.peer_addr()?.ip().is_loopback() {
+    let peer = stream.peer_addr()?;
+    if !peer.ip().is_loopback() {
         return Ok(());
     }
     stream.set_read_timeout(Some(PATIENCE))?;
@@ -88,9 +95,20 @@ fn serve(
     }
     let status = match request(&head, address.port()) {
         Ok(wanted) => {
-            let mut body = vec![0; wanted.length];
-            reader.read_exact(&mut body)?;
-            handle(wanted.target, &String::from_utf8_lossy(&body), ids, tx)
+            if wanted.expects_continue {
+                (&stream).write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
+            }
+            if wanted.target == Target::Claude {
+                let mut body = (&mut reader).take(wanted.length as u64);
+                let status = claude(&mut body, sessions, peer.port(), address.port(), tx);
+                // What the reader did not need still has to leave the socket.
+                std::io::copy(&mut body, &mut std::io::sink())?;
+                status
+            } else {
+                let mut body = vec![0; wanted.length];
+                reader.read_exact(&mut body)?;
+                handle(wanted.target, &String::from_utf8_lossy(&body), ids, tx)
+            }
         }
         Err(status) => status,
     };
@@ -110,8 +128,35 @@ fn serve(
     )
 }
 
+/// One Claude Code hook. The caller waits for the answer, so its processes can
+/// still be traced.
+fn claude(
+    body: impl Read,
+    sessions: bool,
+    client_port: u16,
+    server_port: u16,
+    tx: &Sender<Msg>,
+) -> u16 {
+    match nutch_core::sessions::parse(BufReader::new(body)) {
+        Ok(hook) => {
+            if let Some(hook) = hook.filter(|_| sessions) {
+                let processes = processes::of_connection(client_port, server_port);
+                // Fails only on shutdown.
+                let _ = tx.send(Msg::ClaudeSession(hook, processes));
+            }
+            204
+        }
+        Err(err) => {
+            log::warn!("hooks: /claude: {err}");
+            400
+        }
+    }
+}
+
 fn handle(target: Target, body: &str, ids: &[String], tx: &Sender<Msg>) -> u16 {
     let id = match target {
+        // Handled by `claude`, from the stream.
+        Target::Claude => return 400,
         Target::Activity => None,
         Target::Widget(id) if ids.contains(&id) => Some(id),
         Target::Widget(_) => return 404,

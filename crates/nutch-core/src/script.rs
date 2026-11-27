@@ -114,6 +114,8 @@ pub fn split_command(line: &str) -> Option<(&str, &str)> {
 pub enum Target {
     Activity,
     Widget(String),
+    /// A Claude Code hook's stdin, as it is.
+    Claude,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,9 +123,13 @@ pub struct Request {
     pub target: Target,
     /// Bytes of body that follow.
     pub length: usize,
+    /// The caller waits to be told to send them.
+    pub expects_continue: bool,
 }
 
 pub const MAX_BODY: usize = 64 * 1024;
+/// A hook's input can carry a whole file; it is read through, not kept.
+pub const MAX_CLAUDE_BODY: usize = 16 * 1024 * 1024;
 
 /// Reads the head of an HTTP/1.1 request, or gives the status that refuses it.
 ///
@@ -136,6 +142,7 @@ pub fn request(head: &str, port: u16) -> Result<Request, u16> {
     let (method, path) = (first.next().ok_or(400u16)?, first.next().ok_or(400u16)?);
     let mut length = 0;
     let mut host = None;
+    let mut expects_continue = false;
     for line in lines.filter(|line| !line.is_empty()) {
         let (name, value) = line.split_once(':').ok_or(400u16)?;
         let value = value.trim();
@@ -143,6 +150,8 @@ pub fn request(head: &str, port: u16) -> Result<Request, u16> {
             length = value.parse::<usize>().map_err(|_| 400u16)?;
         } else if name.eq_ignore_ascii_case("host") {
             host = Some(value);
+        } else if name.eq_ignore_ascii_case("expect") {
+            expects_continue = value.eq_ignore_ascii_case("100-continue");
         } else if name.eq_ignore_ascii_case("origin") {
             return Err(403);
         } else if name.eq_ignore_ascii_case("transfer-encoding") {
@@ -158,15 +167,24 @@ pub fn request(head: &str, port: u16) -> Result<Request, u16> {
     let target = match path.strip_prefix("/widget/") {
         Some(id) if !id.is_empty() => Target::Widget(id.to_owned()),
         _ if path == "/activity" => Target::Activity,
+        _ if path == "/claude" => Target::Claude,
         _ => return Err(404),
     };
     if method != "POST" {
         return Err(405);
     }
-    if length > MAX_BODY {
+    let most = match target {
+        Target::Claude => MAX_CLAUDE_BODY,
+        _ => MAX_BODY,
+    };
+    if length > most {
         return Err(413);
     }
-    Ok(Request { target, length })
+    Ok(Request {
+        target,
+        length,
+        expects_continue,
+    })
 }
 
 #[cfg(test)]
@@ -227,7 +245,18 @@ mod tests {
             request(&head("POST /activity", ""), 18923),
             Ok(Request {
                 target: Target::Activity,
-                length: 2
+                length: 2,
+                expects_continue: false
+            })
+        );
+        let big = "POST /claude HTTP/1.1\r\nHost: 127.0.0.1:18923\r\n\
+                   Expect: 100-continue\r\nContent-Length: 100000\r\n";
+        assert_eq!(
+            request(big, 18923),
+            Ok(Request {
+                target: Target::Claude,
+                length: 100_000,
+                expects_continue: true
             })
         );
         assert_eq!(

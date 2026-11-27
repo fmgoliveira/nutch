@@ -56,6 +56,8 @@ pub enum Msg {
     Weather(crate::weather::Weather),
     /// `None` without Claude Code's credentials.
     Claude(Option<crate::claude::Usage>),
+    /// A Claude Code hook, and the processes its caller runs under.
+    ClaudeSession(crate::sessions::Hook, Vec<u32>),
     /// What a script widget said, or, without an id, only an announcement.
     Script(Option<String>, crate::script::Output),
     /// From the fake provider of debug builds.

@@ -3,7 +3,7 @@
 use nutch_core::activity::{Activity, Kind, Payload};
 use nutch_core::power;
 use nutch_core::text::TypeToken;
-use nutch_render::draw::Ring;
+use nutch_render::draw::{Panel, Ring};
 use nutch_render::text::TextVisual;
 use windows::UI::Composition::{CompositionObject, ContainerVisual};
 use windows::core::Result;
@@ -54,7 +54,9 @@ impl ActivityView {
     pub fn height(ctx: &Ctx, activity: &Activity) -> f32 {
         let size = &ctx.tokens.size.activity;
         match activity.payload {
-            Payload::Note { body: Some(_), .. } | Payload::Toast { .. } => size.height_double,
+            Payload::Note { body: Some(_), .. }
+            | Payload::Card { body: Some(_), .. }
+            | Payload::Toast { .. } => size.height_double,
             _ => size.height_single,
         }
     }
@@ -262,6 +264,43 @@ impl ActivityView {
                 children.InsertAtTop(&cover)?;
                 children.InsertAtTop(title.visual())?;
                 children.InsertAtTop(&equalizer.root)?;
+            }
+            Payload::Card { icon, title, body } => {
+                let side = ctx.px(inbox::ICON);
+                let radius = ctx.px(ctx.tokens.radius.control);
+                // One line leaves no room for the tile.
+                let side = side.min(size.Y - 2.0 * ctx.px(ctx.tokens.space[1]));
+                let tile = &ctx.tokens.color.tile;
+                let back =
+                    Panel::new(ctx.compositor, side, side, radius, tile.color, tile.opacity)?;
+                let picture = glyph(ctx, *icon, TypeToken::IconMediaControls, ctx.primary())?;
+                let (width, height) = picture.size();
+                let top = (size.Y - side) / 2.0;
+                place(&back.visual, padding, top)?;
+                place(
+                    picture.visual(),
+                    padding + (side - width) / 2.0,
+                    top + (side - height) / 2.0,
+                )?;
+                let x = padding + side + ctx.px(ctx.tokens.island.gap);
+                let room = (size.X - x - padding) / ctx.scale;
+                let title = ctx.label(title, TypeToken::Body, ctx.primary(), Some(room))?;
+                let body = body
+                    .as_ref()
+                    .map(|body| ctx.label(body, TypeToken::Caption, ctx.secondary(), Some(room)))
+                    .transpose()?;
+                let tight = ctx.px(ctx.tokens.space[0]);
+                let below = body.as_ref().map_or(0.0, |body| tight + body.size().1);
+                let y = ((size.Y - title.size().1 - below) / 2.0).round();
+                place(title.visual(), x, y)?;
+                let children = self.root.Children()?;
+                children.InsertAtTop(&back.visual)?;
+                children.InsertAtTop(picture.visual())?;
+                children.InsertAtTop(title.visual())?;
+                if let Some(body) = body {
+                    place(body.visual(), x, y + title.size().1 + tight)?;
+                    children.InsertAtTop(body.visual())?;
+                }
             }
             Payload::Toast { icon, title, body } => {
                 let side = ctx.px(inbox::ICON);

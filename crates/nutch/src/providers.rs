@@ -99,7 +99,9 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         start(host, Box::new(provider), tx, config);
     }
     // The ring, the System view's tile and the threshold popup.
-    if used(config, "claude") || has_view(config, View::System) {
+    // Also under the Claude view's rows.
+    let sessions = config.hooks.enabled && config.widgets.claude.sessions.enabled;
+    if used(config, "claude") || has_view(config, View::System) || sessions {
         let (provider, handle) = claude::ClaudeProvider::new();
         start(host, Box::new(provider), tx, config);
         commands.claude = Some(handle);
