@@ -146,6 +146,8 @@ struct App {
     held: Option<(usize, bool)>,
     /// The notifications that have been on screen.
     seen: BTreeSet<u32>,
+    /// An Inbox was on screen when last asked.
+    looking: bool,
     /// Notifications asked to be removed that Windows may still list.
     dismissed: BTreeSet<u32>,
     /// The day the updates were last summed up.
@@ -444,7 +446,15 @@ impl App {
 
     /// While an Inbox is on screen, everything in it counts as read.
     fn mark_read(&mut self) {
-        if !self.islands.iter().any(|w| w.showing(View::Inbox)) {
+        let showing = self.islands.iter().any(|w| w.showing(View::Inbox));
+        if showing
+            && !self.looking
+            && let Some(updates) = &self.commands.updates
+        {
+            updates.look();
+        }
+        self.looking = showing;
+        if !showing {
             return;
         }
         if let Some(inbox) = &self.store.notifications {
@@ -1879,6 +1889,7 @@ pub fn run(config: Config) -> Result<()> {
         announced: None,
         summing: false,
         seen: BTreeSet::new(),
+        looking: false,
         dismissed: BTreeSet::new(),
         menu: None,
         scheduler: Scheduler::default(),
