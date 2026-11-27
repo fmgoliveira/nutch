@@ -54,6 +54,16 @@ impl Record {
     }
 }
 
+/// The longest wait after being told to ask less often, in seconds.
+const LONGEST_HOLD: u64 = 15 * 60;
+
+/// How long not to ask after the `refusals`th "too many requests" in a row:
+/// `first` seconds, then twice as long each time, up to a quarter of an hour.
+pub fn hold(first: u64, refusals: u32) -> u64 {
+    let doubled = 1u64 << refusals.saturating_sub(1).min(16);
+    first.max(60).saturating_mul(doubled).min(LONGEST_HOLD)
+}
+
 /// The record of an answer of `api/oauth/usage`.
 pub fn parse(body: &str) -> Option<Record> {
     let value: serde_json::Value = serde_json::from_str(body).ok()?;
@@ -137,6 +147,14 @@ pub fn until(resets_at: Option<&str>, now: DateTime<Utc>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waits_longer_each_time_it_is_refused() {
+        let waits: Vec<u64> = (1..=5).map(|n| hold(120, n)).collect();
+        assert_eq!(waits, [120, 240, 480, 900, 900]);
+        assert_eq!(hold(0, 1), 60);
+        assert_eq!(hold(120, u32::MAX), 900);
+    }
 
     const BODY: &str = r#"{
         "five_hour": {"utilization": 42.4, "resets_at": "2026-11-26T22:00:00+00:00"},

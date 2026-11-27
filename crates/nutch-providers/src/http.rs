@@ -32,6 +32,14 @@ pub fn get(url: &str, headers: &[(&str, &str)]) -> Result<String> {
         .read_to_string()?)
 }
 
+/// Whether the failure is HTTP 429.
+pub fn too_many(err: &(dyn std::error::Error + Send + Sync + 'static)) -> bool {
+    matches!(
+        err.downcast_ref::<ureq::Error>(),
+        Some(ureq::Error::StatusCode(429))
+    )
+}
+
 /// A file in `%LOCALAPPDATA%\nutch\cache`.
 pub fn cache_file(name: &str) -> Option<PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA")?;

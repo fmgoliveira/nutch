@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use nutch_core::claude::{Record, Usage, parse};
+use nutch_core::claude::{Record, Usage, hold, parse};
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use serde::{Deserialize, Serialize};
@@ -55,6 +55,8 @@ impl Provider for ClaudeProvider {
                 interval,
                 ttl,
                 forced: false,
+                refusals: 0,
+                held_until: 0,
             })
         })
     }
@@ -111,6 +113,9 @@ struct Poll {
     /// Seconds a fetched record is good for.
     ttl: u64,
     forced: bool,
+    /// "Too many requests" answers in a row, and until when not to ask again.
+    refusals: u32,
+    held_until: u64,
 }
 
 impl Poll {
@@ -125,10 +130,16 @@ impl Poll {
             .is_some_and(|c| now.saturating_sub(c.fetched_at) < self.ttl);
         let forced = std::mem::take(&mut self.forced);
         let mut record = cached.map(|c| c.record);
-        if !stale && (forced || !fresh) {
+        // A forced fetch asks even while being held off.
+        if !stale && (forced || (!fresh && now >= self.held_until)) {
             let bearer = format!("Bearer {}", oauth.access_token);
             let headers = [("authorization", bearer.as_str()), ("anthropic-beta", BETA)];
-            match http::get(URL, &headers) {
+            let answer = http::get(URL, &headers);
+            if answer.is_ok() {
+                self.refusals = 0;
+                self.held_until = 0;
+            }
+            match answer {
                 Ok(body) => match parse(&body) {
                     Some(new) => {
                         http::write_cache(
@@ -142,7 +153,14 @@ impl Poll {
                     }
                     None => log::warn!("claude: an answer that cannot be read"),
                 },
-                // Such as a rate limit; the last figures stay.
+                // The last figures stay. Asking on while rate limited keeps
+                // it that way.
+                Err(err) if http::too_many(err.as_ref()) => {
+                    self.refusals = self.refusals.saturating_add(1);
+                    let wait = hold(self.ttl, self.refusals);
+                    self.held_until = now + wait;
+                    log::info!("claude: {err}; asking again in {wait} s");
+                }
                 Err(err) => log::info!("claude: {err}"),
             }
         }
