@@ -4,13 +4,15 @@
 //! is not borrowed.
 
 use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, IDI_APPLICATION, LoadIconW,
-    MF_CHECKED, MF_SEPARATOR, MF_STRING, PostMessageW, RegisterWindowMessageW, SetForegroundWindow,
-    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_NULL,
+    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetSystemMetrics, HICON, IMAGE_ICON,
+    LR_DEFAULTCOLOR, LR_SHARED, LoadImageW, MF_CHECKED, MF_SEPARATOR, MF_STRING, PostMessageW,
+    RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow, TPM_NONOTIFY,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_NULL,
 };
 use windows::core::{PCWSTR, w};
 
@@ -68,14 +70,33 @@ impl Icon {
         for (to, from) in data.szTip.iter_mut().zip("Nutch".encode_utf16()) {
             *to = from;
         }
-        // SAFETY: a stock icon and a fully set structure. The stock icon stands
-        // in until Nutch has one of its own.
+        // SAFETY: a fully set structure. The icon is a shared resource of this
+        // executable, so it needs no cleanup.
         unsafe {
-            data.hIcon = LoadIconW(None, IDI_APPLICATION).unwrap_or_default();
+            data.hIcon = app_icon();
             if !Shell_NotifyIconW(NIM_ADD, &data).as_bool() {
                 log::debug!("the notification icon was not added");
             }
         }
+    }
+}
+
+/// The executable's own icon (resource 1, see `nutch.rc`) at the small system
+/// size, which follows the DPI; empty if it cannot be loaded.
+fn app_icon() -> HICON {
+    // SAFETY: loads a resource of this module; the handle is shared.
+    unsafe {
+        let module = GetModuleHandleW(None).unwrap_or_default();
+        LoadImageW(
+            Some(module.into()),
+            PCWSTR(1 as *const u16),
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON),
+            GetSystemMetrics(SM_CYSMICON),
+            LR_DEFAULTCOLOR | LR_SHARED,
+        )
+        .map(|handle| HICON(handle.0))
+        .unwrap_or_default()
     }
 }
 
