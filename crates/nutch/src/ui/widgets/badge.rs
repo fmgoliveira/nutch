@@ -37,6 +37,7 @@ impl Badge {
         let icon = TextVisual::new(ctx.compositor)?;
         let side = ctx.px(DOT);
         let dot = Panel::new(ctx.compositor, side, side, side / 2.0, ctx.accent, 1.0)?;
+        dot.fill_with(&ctx.accents.solid)?;
         root.Children()?.InsertAtTop(icon.visual())?;
         root.Children()?.InsertAtTop(&dot.visual)?;
         Ok(Self {
@@ -74,7 +75,7 @@ impl Item for Badge {
         let dot = ctx.px(DOT);
         // The dot reaches a little past the icon's top right.
         let overhang = (dot / 2.0).floor();
-        self.dot.set_color(ctx.accent, 1.0)?;
+
         place(self.icon.visual(), 0.0, overhang)?;
         place(&self.dot.visual, side - dot + overhang, 0.0)?;
         // The icon stays centered on the row.

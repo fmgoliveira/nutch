@@ -25,6 +25,13 @@ unsafe trait IPolicyConfig: IUnknown {
     unsafe fn set_default_endpoint(&self, id: PCWSTR, role: ERole) -> HRESULT;
 }
 
+/// Whether the interface can be had at all. The calling thread must have
+/// initialized COM.
+pub fn available() -> bool {
+    // SAFETY: plain COM creation.
+    unsafe { CoCreateInstance::<_, IPolicyConfig>(&POLICY_CONFIG_CLIENT, None, CLSCTX_ALL).is_ok() }
+}
+
 /// Makes the device of `id` the default for each of `roles`. The calling thread
 /// must have initialized COM.
 pub fn set_default(id: &str, roles: &[ERole]) -> windows::core::Result<()> {

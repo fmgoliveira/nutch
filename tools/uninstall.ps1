@@ -3,8 +3,9 @@
 Removes what install.ps1 put on this machine.
 
 .DESCRIPTION
-Stops the installed Nutch, removes its autostart entry, its package, the
-certificates it trusted (one administrator prompt) and its folder. The config
+Stops the installed Nutch, removes its autostart entry, its package, its entries
+in the installed apps and the Start menu, the certificates it trusted (one
+administrator prompt) and its folder. The config
 (%USERPROFILE%\.config\nutch) and the logs and caches
 (%LOCALAPPDATA%\nutch) stay; delete them by hand if wanted.
 
@@ -26,6 +27,11 @@ if ($entry -and $entry.IndexOf($target, [StringComparison]::OrdinalIgnoreCase) -
 
 Get-AppxPackage Nutch.Island | Remove-AppxPackage
 
+Remove-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Nutch' `
+    -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path ([Environment]::GetFolderPath('Programs')) 'Nutch.lnk') `
+    -Force -ErrorAction SilentlyContinue
+
 $certs = @(Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object { $_.Subject -eq 'CN=Nutch Dev' })
 if ($certs) {
     Write-Host 'Removing the trusted certificates (administrator prompt)'
@@ -37,6 +43,7 @@ if ($certs) {
 if (Test-Path $target) {
     # This script lives there too; PowerShell has read it already.
     Set-Location $env:TEMP
+    [Environment]::CurrentDirectory = $env:TEMP
     Remove-Item $target -Recurse -Force
 }
 Write-Host 'Nutch is removed. The config and logs were left in place.'

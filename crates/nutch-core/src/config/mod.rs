@@ -110,6 +110,8 @@ pub struct Appearance {
     pub media_tint: bool,
     /// How strongly the album color washes the glass, 0 to 0.6.
     pub tint_amount: f32,
+    /// The accent follows the album color while something plays (D31).
+    pub media_tint_accent: bool,
     /// 0.5 to 2.0.
     pub motion_scale: f32,
     pub reduced_motion: ReducedMotion,
@@ -129,6 +131,7 @@ impl Default for Appearance {
             accent: "system".to_owned(),
             media_tint: true,
             tint_amount: 0.22,
+            media_tint_accent: true,
             motion_scale: 1.0,
             reduced_motion: ReducedMotion::Auto,
             tokens: Overrides::new(),
@@ -275,20 +278,92 @@ pub enum View {
     Controls,
     Tray,
     Inbox,
+    /// Claude Code's sessions.
+    Claude,
+    /// The call that is on.
+    Call,
+    /// The parked files.
+    Shelf,
+}
+
+/// What there is to show right now, which decides the views offered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Present {
+    /// A player has something loaded.
+    pub media: bool,
+    /// A Claude Code session is known.
+    pub claude: bool,
+    /// A call is on.
+    pub call: bool,
+    /// The shelf holds files.
+    pub shelf: bool,
 }
 
 /// The views an island offers right now. While no player has anything loaded,
 /// Home shows the month, so the Calendar view beside it is left out. The
 /// Controls view holds the tray, so a Tray view beside it is left out too.
-pub fn shown_views(views: &[View], media: bool) -> Vec<View> {
+/// The Shelf and Claude views exist only while there are files or a session,
+/// and then also in a profile that does not list them, after the others. So
+/// does the Call view while a call is on, but before the others. A view in
+/// `hidden` is left out.
+pub fn shown_views(views: &[View], hidden: &[View], present: Present) -> Vec<View> {
     let home = views.contains(&View::Home);
     let controls = views.contains(&View::Controls);
-    views
+    let mut shown: Vec<View> = views
         .iter()
         .copied()
-        .filter(|&view| view != View::Calendar || media || !home)
+        .filter(|&view| view != View::Calendar || present.media || !home)
         .filter(|&view| view != View::Tray || !controls)
-        .collect()
+        .filter(|&view| view != View::Claude || present.claude)
+        .filter(|&view| view != View::Call || present.call)
+        .filter(|&view| view != View::Shelf || present.shelf)
+        .collect();
+    if present.shelf && !shown.contains(&View::Shelf) {
+        shown.push(View::Shelf);
+    }
+    if present.call && !shown.contains(&View::Call) {
+        shown.insert(0, View::Call);
+    }
+    if present.claude && !shown.contains(&View::Claude) {
+        shown.push(View::Claude);
+    }
+    shown.retain(|view| !hidden.contains(view));
+    shown
+}
+
+/// The views that come on their own while they have something to show.
+pub const OWN_VIEWS: [View; 3] = [View::Call, View::Shelf, View::Claude];
+
+impl Profile {
+    /// The views in the order they would show with everything present.
+    pub fn arranged_views(&self) -> Vec<View> {
+        let mut views = self.views.clone();
+        // In the order `shown_views` puts the unlisted ones.
+        if !views.contains(&View::Call) {
+            views.insert(0, View::Call);
+        }
+        for view in [View::Shelf, View::Claude] {
+            if !views.contains(&view) {
+                views.push(view);
+            }
+        }
+        views.retain(|view| !self.hidden_views.contains(view));
+        views
+    }
+
+    /// Shows `view` at place `to`, or with `None` hides it. The views that
+    /// come on their own need to be told not to.
+    pub fn arrange_view(&mut self, view: View, to: Option<usize>) {
+        let mut views = self.arranged_views();
+        views.retain(|v| *v != view);
+        self.hidden_views.retain(|v| *v != view);
+        match to {
+            Some(to) => views.insert(to.min(views.len()), view),
+            None if OWN_VIEWS.contains(&view) => self.hidden_views.push(view),
+            None => {}
+        }
+        self.views = views;
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -296,6 +371,10 @@ pub fn shown_views(views: &[View], media: bool) -> Vec<View> {
 pub struct Profile {
     pub compact: CompactSlots,
     pub views: Vec<View>,
+    /// Views never shown here, for those that come on their own: `call`,
+    /// `shelf` and `claude`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hidden_views: Vec<View>,
 }
 
 fn names(list: &[&str]) -> Vec<String> {
@@ -319,6 +398,7 @@ pub fn default_profiles() -> BTreeMap<String, Profile> {
             ]),
         },
         views: vec![View::Home, View::System, View::Controls, View::Inbox],
+        hidden_views: Vec::new(),
     };
     let lite = Profile {
         compact: CompactSlots {
@@ -327,6 +407,7 @@ pub fn default_profiles() -> BTreeMap<String, Profile> {
             right: names(&["claude", "wifi", "bluetooth", "language", "battery"]),
         },
         views: vec![View::Home, View::Controls],
+        hidden_views: Vec::new(),
     };
     BTreeMap::from([("full".to_owned(), full), ("lite".to_owned(), lite)])
 }
@@ -365,6 +446,16 @@ pub struct Activities {
     pub power_low: ActivityOverride,
     #[serde(rename = "claude.threshold")]
     pub claude_threshold: ActivityOverride,
+    #[serde(rename = "claude.needs_you")]
+    pub claude_needs_you: ActivityOverride,
+    #[serde(rename = "claude.done")]
+    pub claude_done: ActivityOverride,
+    #[serde(rename = "shelf.added")]
+    pub shelf_added: ActivityOverride,
+    #[serde(rename = "call.started")]
+    pub call_started: ActivityOverride,
+    #[serde(rename = "call.ended")]
+    pub call_ended: ActivityOverride,
     pub notification: ActivityOverride,
     #[serde(rename = "updates.available")]
     pub updates_available: ActivityOverride,
@@ -424,6 +515,112 @@ pub struct Claude {
     pub cache_ttl: Dur,
     pub ring: ClaudeRing,
     pub thresholds: Vec<u8>,
+    pub sessions: ClaudeSessions,
+}
+
+/// When a file dragged off the shelf leaves it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum RemoveOnDragOut {
+    #[default]
+    Moved,
+    Always,
+    Never,
+}
+
+/// The file shelf (D26).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Shelf {
+    /// How near a file drag must come, 0 to 100 px; 0 is over the island.
+    pub radius: f32,
+    pub persist: bool,
+    pub remove_on_drag_out: RemoveOnDragOut,
+    /// 1 to 200.
+    pub max_items: u32,
+    /// The most the copies of virtual files may take.
+    pub max_saved_mb: u32,
+}
+
+impl Default for Shelf {
+    fn default() -> Self {
+        Shelf {
+            radius: 60.0,
+            persist: true,
+            remove_on_drag_out: RemoveOnDragOut::Moved,
+            max_items: 50,
+            max_saved_mb: 1024,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum HotkeyScope {
+    /// Registered only while a call is on.
+    #[default]
+    Call,
+    Always,
+}
+
+/// Call mode (D28).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Call {
+    pub enabled: bool,
+    /// Executables whose microphone use is a call.
+    pub apps: Vec<String>,
+    pub ignore: Vec<String>,
+    pub start_after: Dur,
+    pub end_after: Dur,
+    pub mute_hotkey: String,
+    pub hotkey_scope: HotkeyScope,
+    pub show_timer: bool,
+}
+
+impl Default for Call {
+    fn default() -> Self {
+        Call {
+            enabled: true,
+            apps: names(&[
+                "ms-teams.exe",
+                "Teams.exe",
+                "Discord.exe",
+                "WhatsApp.exe",
+                "WhatsApp.Root.exe",
+                "chrome.exe",
+                "msedge.exe",
+                "firefox.exe",
+            ]),
+            ignore: Vec::new(),
+            start_after: Dur::secs(3),
+            end_after: Dur::secs(2),
+            mute_hotkey: "Ctrl+Alt+M".to_owned(),
+            hotkey_scope: HotkeyScope::Call,
+            show_timer: true,
+        }
+    }
+}
+
+/// Claude Code's sessions, fed by its hooks (D27).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ClaudeSessions {
+    pub enabled: bool,
+    /// 1 to 4.
+    pub max_rows: u8,
+    /// A session silent this long leaves; at least 1m.
+    pub stale_after: Dur,
+}
+
+impl Default for ClaudeSessions {
+    fn default() -> Self {
+        ClaudeSessions {
+            enabled: true,
+            max_rows: 4,
+            stale_after: Dur::secs(30 * 60),
+        }
+    }
 }
 
 impl Default for Claude {
@@ -433,6 +630,7 @@ impl Default for Claude {
             cache_ttl: Dur::secs(120),
             ring: ClaudeRing::FiveHour,
             thresholds: vec![80, 95],
+            sessions: ClaudeSessions::default(),
         }
     }
 }
@@ -675,6 +873,8 @@ pub struct Widgets {
     pub clock: Clock,
     pub workspaces: Workspaces,
     pub claude: Claude,
+    pub call: Call,
+    pub shelf: Shelf,
     pub weather: Weather,
     pub stats: Stats,
     pub traffic: Traffic,
@@ -740,7 +940,7 @@ fn script_interval() -> Dur {
 }
 
 /// The widget names that are Nutch's own, which a script cannot take.
-pub const WIDGET_NAMES: [&str; 13] = [
+pub const WIDGET_NAMES: [&str; 14] = [
     "workspaces",
     "media",
     "active_window",
@@ -749,6 +949,7 @@ pub const WIDGET_NAMES: [&str; 13] = [
     "bluetooth",
     "language",
     "battery",
+    "shelf",
     "claude",
     "cpu",
     "ram",
@@ -869,6 +1070,25 @@ impl Config {
         }
         for hotkey in [&self.behavior.open_hotkey, &self.behavior.stash_hotkey] {
             Hotkey::parse(hotkey).map_err(ConfigError::new)?;
+        }
+        let shelf = &self.widgets.shelf;
+        if !(0.0..=100.0).contains(&shelf.radius) {
+            return Err(ConfigError::new("widgets.shelf.radius must be 0 to 100"));
+        }
+        if !(1..=200).contains(&shelf.max_items) {
+            return Err(ConfigError::new("widgets.shelf.max_items must be 1 to 200"));
+        }
+        Hotkey::parse(&self.widgets.call.mute_hotkey).map_err(ConfigError::new)?;
+        let sessions = &self.widgets.claude.sessions;
+        if !(1..=4).contains(&sessions.max_rows) {
+            return Err(ConfigError::new(
+                "widgets.claude.sessions.max_rows must be 1 to 4",
+            ));
+        }
+        if sessions.stale_after.as_millis() < 60_000 {
+            return Err(ConfigError::new(
+                "widgets.claude.sessions.stale_after must be at least 1m",
+            ));
         }
         let clock = &self.widgets.clock;
         for format in [&clock.format, &clock.alt_format] {

@@ -5,23 +5,26 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use chrono::{Local, Timelike};
+use nutch_core::accent;
 use nutch_core::action::Action;
 use nutch_core::activity::{Kind, Payload, Scheduler};
 use nutch_core::bluetooth::{self, Bluetooth};
+use nutch_core::call::Call;
 use nutch_core::clock::{self, Tick};
-use nutch_core::config::{Config, Shape, View, file};
+use nutch_core::config::{Config, HotkeyScope, Shape, View, file};
 use nutch_core::fullscreen;
 use nutch_core::geometry::scale_for_dpi;
 use nutch_core::hit::{Button, PointerEvent};
-use nutch_core::island::{Direction, Effect, Event};
+use nutch_core::island::{Direction, Effect, Event, Visible};
 use nutch_core::media::Media;
 use nutch_core::msg::Msg;
 use nutch_core::notifications;
 use nutch_core::power::{self, Battery};
 use nutch_core::provider::{Demand, Host};
+use nutch_core::sessions;
 #[cfg(debug_assertions)]
 use nutch_core::shape::Target;
 use nutch_core::shape::Variant;
@@ -30,39 +33,46 @@ use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens::{self, Rgb};
 use nutch_core::updates::{self, Package, Source};
 use nutch_providers::audio;
+use nutch_providers::shell_icon;
 use nutch_providers::tray as tray_icons;
 use windows::System::DispatcherQueueController;
 use windows::UI::Composition::Compositor;
 use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetCursorPos, GetMessageW, KillTimer, MSG, PostQuitMessage, SetTimer,
-    TranslateMessage, WM_CHAR, WM_HOTKEY, WM_INPUT, WM_MOUSEMOVE, WM_TIMER,
+    TranslateMessage, WM_CHAR, WM_HOTKEY, WM_INPUT, WM_MOUSEMOVE, WM_SYSCHAR, WM_TIMER,
 };
 use windows::core::Result;
 
+use crate::drop_target::Dropped;
 use crate::foreground;
 use crate::gestures::{self, DragWatch};
 use crate::hotkeys::{self, ExpandedInput};
 use crate::hud;
+use crate::icon;
 use crate::island_window::{
-    COLLAPSE_TIMER, HOVER_TIMER, IslandWindow, Look, REVEAL_TIMER, TIMER_SPAN,
+    COLLAPSE_TIMER, DragSource, HOVER_TIMER, IslandWindow, Look, REVEAL_TIMER, TIMER_SPAN,
 };
 use crate::keys;
 use crate::language;
 use crate::lock_keys::{self, Locks};
 use crate::logger;
+use crate::menu::{self, Menu};
 use crate::monitors;
 use crate::open_app;
 use crate::paint::Paint;
 use crate::power_actions;
 use crate::providers::{self, Commands};
+use crate::shelf_files;
 use crate::system;
 use crate::text_input::TextInput;
-use crate::tray::{self, Menu};
+use crate::tray;
 use crate::ui::Shared;
+use crate::ui::pages::{inbox, shelf as shelf_view};
 use crate::update_all;
 use crate::window::{self, REBUILD_TIMER, Window, session_event};
 use crate::winevents::{self, WinEvents};
@@ -107,6 +117,10 @@ const GLASS_DELAY_MS: u32 = 2500;
 /// One-shot controller timer that drops the windows of the theme before, once
 /// they have faded.
 const THEME_TIMER: usize = 10;
+/// The glyph of a popup that says something failed.
+const WARNING: char = '\u{E7BA}';
+/// One-shot controller timer for the next Claude Code session to go stale.
+const SESSION_TIMER: usize = 11;
 
 /// The islands of the theme before, kept while they fade out. The islands go
 /// first, since they draw with the paint.
@@ -123,7 +137,48 @@ struct Pinned {
     menu_of: Option<u32>,
 }
 
+/// A press that becomes a drag out once the pointer moves.
+#[derive(Clone, Copy)]
+struct Armed {
+    island: usize,
+    at: (i32, i32),
+    source: DragSource,
+}
+
+/// A drag out of the shelf, to be run once the application is not borrowed.
+struct DragOut {
+    island: usize,
+    window: HWND,
+    ids: Vec<u64>,
+    paths: Vec<String>,
+}
+
+/// The file drag over an island.
+#[derive(Clone, Copy)]
+struct Incoming {
+    island: usize,
+    files: usize,
+    over: bool,
+}
+
+/// How many more ticks the catch zones stay after the button is up, so that a
+/// drop is not lost to them shrinking first.
+const ZONE_LINGER: u8 = 2;
+
 struct App {
+    armed: Option<Armed>,
+    drag_out: Option<DragOut>,
+    /// Our own drag is under way; the islands do not take it back.
+    dragging_out: bool,
+    incoming: Option<Incoming>,
+    /// The island whose virtual files are being written.
+    copying: Option<usize>,
+    /// Ticks left before the catch zones are taken back.
+    zones: u8,
+    /// The island a drag was over at the last tick.
+    drag_over: Option<usize>,
+    /// The shelf items whose thumbnail has been asked for.
+    thumbs_asked: HashSet<u64>,
     fading: Option<Fading>,
     /// The next rebuild cross-fades from what is on screen.
     cross_fade: bool,
@@ -150,7 +205,11 @@ struct App {
     checking: bool,
     started: Instant,
     store: Store,
+    /// The accent in use: the album's while something plays (D31), else
+    /// `own_accent`.
     accent: Rgb,
+    /// The Windows accent, or the configured one.
+    own_accent: Rgb,
     /// Hidden by the tray menu's Pause.
     hidden: bool,
     tray: Option<tray::Icon>,
@@ -170,8 +229,8 @@ struct App {
     /// The island taking typed text, and the window that has the keyboard.
     typing: Option<(usize, TextInput)>,
     pinned: Option<Pinned>,
-    /// A menu to show once the application is no longer borrowed.
-    menu: Option<Menu>,
+    /// The open menu, with the drawing device it made if there was none.
+    menu: Option<(menu::Popup, Option<Paint>)>,
     /// The lock keys as last read.
     locks: Locks,
     /// The window the layout was last read from.
@@ -208,6 +267,10 @@ impl App {
 
     /// Replaces every island window with a fresh one for the current monitors.
     fn rebuild(&mut self) {
+        self.close_menu();
+        self.armed = None;
+        self.incoming = None;
+        self.zones = 0;
         // A stashed island stays stashed through it.
         let stashed: Vec<String> = self
             .islands
@@ -237,9 +300,11 @@ impl App {
         self.paint = Paint::new(&self.compositor, &self.controller)
             .inspect_err(|err| log::warn!("no drawing device, using solid: {err}"))
             .ok();
-        self.accent = Rgb::parse(&self.config.appearance.accent)
+        self.own_accent = Rgb::parse(&self.config.appearance.accent)
             .or_else(system::accent)
             .unwrap_or(tokens::get().color.ink.primary);
+        self.accent = self.wanted_accent();
+        self.paint_accent(None);
         for monitor in monitors::enumerate() {
             let shared = self.paint.as_ref().map(|paint| Shared {
                 compositor: &self.compositor,
@@ -298,8 +363,48 @@ impl App {
         self.arm(THEME_TIMER, wait as u32);
     }
 
+    /// The accent the islands should have now.
+    fn wanted_accent(&self) -> Rgb {
+        let appearance = &self.config.appearance;
+        let tokens = tokens::get();
+        self.store
+            .media
+            .as_ref()
+            .filter(|media| media.playing && appearance.media_tint && appearance.media_tint_accent)
+            .and_then(|media| media.tint)
+            .and_then(accent::album)
+            // Light glass takes album colors darker (D35).
+            .map(|album| {
+                let ink = tokens.color.ink.primary;
+                if ink.lightness() < 0.5 {
+                    album.dimmed(ink, 0.55)
+                } else {
+                    album
+                }
+            })
+            .unwrap_or(self.own_accent)
+    }
+
+    /// Gives the shared accent brushes their color, easing as the glass tint
+    /// does when `ease_ms` is set.
+    fn paint_accent(&self, ease_ms: Option<u64>) {
+        let Some(paint) = &self.paint else { return };
+        let soft = tokens::get().color.accent_tile_opacity;
+        if let Err(err) = paint.accents.set(self.accent, soft, ease_ms) {
+            log::warn!("accent: {err}");
+        }
+    }
+
     /// Redraws what the islands show from the latest data.
     fn refresh(&mut self) {
+        let accent = self.wanted_accent();
+        if accent != self.accent {
+            self.accent = accent;
+            self.paint_accent(Some(tokens::get().motion.duration.slow));
+            for island in &mut self.islands {
+                island.restyle();
+            }
+        }
         let Some(paint) = &self.paint else { return };
         let shared = Shared {
             compositor: &self.compositor,
@@ -363,6 +468,22 @@ impl App {
             Action::ToggleMicMute => {
                 if let Some(input) = self.store.audio.input {
                     self.audio(audio::Command::SetMicMute(!input.muted));
+                }
+            }
+            Action::ToggleCallMute => self.toggle_mute(),
+            Action::ClearShelf => {
+                let left = self.store.shelf.clear();
+                self.shelf_changed(&left);
+            }
+            Action::RemoveFromShelf(id) => {
+                let left: Vec<_> = self.store.shelf.remove(id).into_iter().collect();
+                self.shelf_changed(&left);
+            }
+            Action::OpenShelved(id) => {
+                if let Some(item) = self.store.shelf.get(id) {
+                    let path = item.path.clone();
+                    self.broadcast(Event::Escape);
+                    system::open(&path);
                 }
             }
             Action::Volume(percent) => {
@@ -459,6 +580,13 @@ impl App {
                 }
             }
             Action::Settings(page) => open_settings(Some(page)),
+            Action::FocusSession(id) => {
+                if let Some(session) = self.store.sessions.get(&id) {
+                    let processes = session.processes.clone();
+                    self.broadcast(Event::Escape);
+                    open_app::raise(&processes);
+                }
+            }
         }
         // A click may have opened or closed a line to type in.
         self.watch_typing();
@@ -587,6 +715,359 @@ impl App {
         self.announced = Some(today);
     }
 
+    fn prompt(&mut self) {
+        let Some(incoming) = self.incoming else {
+            return;
+        };
+        self.with_island(incoming.island, |window, shared| {
+            window.prompt(shared, incoming.files, incoming.over);
+            None::<()>
+        });
+    }
+
+    fn file_drag_enter(&mut self, island: usize, files: usize, (x, y): (i32, i32)) -> bool {
+        let Some(window) = self.islands.get_mut(island) else {
+            return false;
+        };
+        if files == 0 || self.dragging_out || self.copying.is_some() {
+            // What is under the zone gets the drag at once.
+            window.set_zone(None);
+            return false;
+        }
+        let over = window.contains(x, y);
+        self.incoming = Some(Incoming {
+            island,
+            files,
+            over,
+        });
+        // Drawn before the shape changes, so it is there as it fades in.
+        if !self.islands[island].expanded() {
+            self.prompt();
+        }
+        self.event(island, Event::Drag(false));
+        self.event(island, Event::FileDrag(true));
+        let window = &self.islands[island];
+        let taken = matches!(window.state.visible(), Visible::DropTarget) || window.expanded();
+        if !taken {
+            self.incoming = None;
+            self.islands[island].set_zone(None);
+        }
+        taken
+    }
+
+    fn file_drag_over(&mut self, island: usize, (x, y): (i32, i32)) {
+        let over = self
+            .islands
+            .get(island)
+            .is_some_and(|window| window.contains(x, y));
+        if let Some(incoming) = &mut self.incoming
+            && incoming.island == island
+            && incoming.over != over
+        {
+            incoming.over = over;
+            if !self.islands[island].expanded() {
+                self.prompt();
+            }
+        }
+    }
+
+    fn file_drag_leave(&mut self, island: usize) {
+        self.incoming = None;
+        self.end_file_drag(island);
+    }
+
+    fn end_file_drag(&mut self, island: usize) {
+        self.event(island, Event::FileDrag(false));
+        // The popup layer is the popup's again.
+        self.refresh();
+    }
+
+    fn file_drop(&mut self, island: usize, dropped: Dropped) {
+        self.incoming = None;
+        match dropped {
+            Dropped::Paths(paths) => {
+                self.end_file_drag(island);
+                self.shelve(paths.into_iter().map(|path| (path, false)).collect());
+            }
+            Dropped::Virtual(files) => {
+                // The prompt stays while they are written.
+                let Some(tx) = self.bus.clone() else {
+                    return self.end_file_drag(island);
+                };
+                self.copying = Some(island);
+                let most = self.config.widgets.shelf.max_saved_mb;
+                shelf_files::save_virtual(files, &self.store.shelf, most.into(), tx);
+            }
+        }
+    }
+
+    fn on_shelf_saved(&mut self, saved: std::result::Result<Vec<String>, bool>) {
+        if let Some(island) = self.copying.take() {
+            self.end_file_drag(island);
+        }
+        match saved {
+            Ok(paths) => self.shelve(paths.into_iter().map(|path| (path, true)).collect()),
+            Err(full) => self.activity(
+                Kind::ShelfAdded,
+                Payload::Card {
+                    icon: WARNING,
+                    title: if full {
+                        "Shelf is full".to_owned()
+                    } else {
+                        "Could not save the file".to_owned()
+                    },
+                    body: None,
+                },
+            ),
+        }
+    }
+
+    /// Parks files and says how many.
+    fn shelve(&mut self, files: Vec<(String, bool)>) {
+        let Some((last, _)) = files.last().cloned() else {
+            return;
+        };
+        let count = files.len();
+        let most = self.config.widgets.shelf.max_items as usize;
+        let left = self.store.shelf.add(files, most);
+        self.shelf_changed(&left);
+        let side = (inbox::ICON * max_scale()).round() as u32;
+        let icon = shell_icon::of_path(&last, side, true).ok().map(Arc::new);
+        self.activity(
+            Kind::ShelfAdded,
+            Payload::Toast {
+                icon,
+                title: nutch_core::shelf::count(count),
+                body: String::new(),
+            },
+        );
+    }
+
+    /// Cleans up after those that left, saves the list and redraws.
+    fn shelf_changed(&mut self, left: &[nutch_core::shelf::Item]) {
+        shelf_files::delete(left);
+        if self.config.widgets.shelf.persist {
+            shelf_files::save(&self.store.shelf);
+        }
+        let shelf = &self.store.shelf;
+        self.store
+            .thumbnails
+            .retain(|&id, _| shelf.get(id).is_some());
+        self.refresh();
+        self.watch_shelf();
+    }
+
+    /// Forgets the files that are gone.
+    fn prune_shelf(&mut self) {
+        let left = self.store.shelf.prune(shelf_files::exists);
+        if !left.is_empty() {
+            self.shelf_changed(&left);
+        }
+    }
+
+    /// Thumbnails are made only while the Shelf view is looked at, and let go
+    /// when the island closes.
+    fn watch_shelf(&mut self) {
+        let looking = self.islands.iter().any(|w| w.showing(View::Shelf));
+        if !looking {
+            if !self.islands.iter().any(IslandWindow::expanded) {
+                self.thumbs_asked.clear();
+                self.store.thumbnails.clear();
+            }
+            return;
+        }
+        if self.thumbs_asked.is_empty() {
+            self.prune_shelf();
+        }
+        let wanted: Vec<_> = self
+            .store
+            .shelf
+            .items()
+            .iter()
+            .filter(|item| !self.thumbs_asked.contains(&item.id))
+            .cloned()
+            .collect();
+        let Some(tx) = self.bus.clone().filter(|_| !wanted.is_empty()) else {
+            return;
+        };
+        self.thumbs_asked.extend(wanted.iter().map(|item| item.id));
+        let side = (shelf_view::THUMB * max_scale()).round() as u32;
+        shelf_files::thumbnails(wanted, side, tx);
+    }
+
+    /// The pointer moved far enough from a press on something draggable.
+    fn start_drag_out(&mut self, armed: Armed) {
+        self.prune_shelf();
+        let shelf = &self.store.shelf;
+        let items: Vec<_> = match armed.source {
+            DragSource::All => shelf.items().to_vec(),
+            DragSource::One(id) => shelf.get(id).cloned().into_iter().collect(),
+        };
+        let Some(window) = self.islands.get(armed.island) else {
+            return;
+        };
+        if items.is_empty() {
+            return;
+        }
+        self.drag_out = Some(DragOut {
+            island: armed.island,
+            window: window.hit.window().hwnd(),
+            ids: items.iter().map(|item| item.id).collect(),
+            paths: items.into_iter().map(|item| item.path).collect(),
+        });
+        self.dragging_out = true;
+        self.event(armed.island, Event::ControlUsed);
+    }
+
+    fn dragged_out(&mut self, island: usize, ids: &[u64], moved: bool) {
+        self.dragging_out = false;
+        let rule = self.config.widgets.shelf.remove_on_drag_out;
+        let left = self
+            .store
+            .shelf
+            .dragged_out(ids, rule, moved, shelf_files::exists);
+        if !left.is_empty() {
+            self.shelf_changed(&left);
+        }
+        // The drag took the button's release and the pointer's leaving.
+        let outside = gestures::cursor().is_some_and(|(x, y)| {
+            self.islands
+                .get(island)
+                .is_some_and(|window| !window.contains(x, y))
+        });
+        if outside && let Some(window) = self.islands.get_mut(island) {
+            window.hit.forget_hover();
+            window.hover(false);
+            self.event(island, Event::PointerLeave);
+        }
+    }
+
+    /// One Claude Code hook: the rows and the ring follow, and what is news
+    /// pops up.
+    fn on_session(&mut self, hook: sessions::Hook, processes: Vec<u32>) {
+        let popup = self.store.sessions.apply(hook, processes, Instant::now());
+        self.watch_sessions();
+        self.refresh();
+        match popup {
+            Some(sessions::Popup::NeedsYou { project, reason }) => self.activity(
+                Kind::ClaudeNeedsYou,
+                Payload::Card {
+                    icon: CLAUDE,
+                    title: project,
+                    body: Some(reason),
+                },
+            ),
+            Some(sessions::Popup::Done { project }) => self.activity(
+                Kind::ClaudeDone,
+                Payload::Card {
+                    icon: CLAUDE,
+                    title: project,
+                    body: Some("Finished".to_owned()),
+                },
+            ),
+            None => {}
+        }
+    }
+
+    /// Drops the sessions that went silent and waits for the next one.
+    fn watch_sessions(&mut self) {
+        let settings = &self.config.widgets.claude.sessions;
+        if !settings.enabled || !self.config.hooks.enabled {
+            self.store.sessions.clear();
+        }
+        let stale = Duration::from_millis(settings.stale_after.as_millis());
+        let now = Instant::now();
+        if self.store.sessions.expire(now, stale) {
+            self.refresh();
+        }
+        match self.store.sessions.expires_in(now, stale) {
+            Some(wait) => self.arm(
+                SESSION_TIMER,
+                wait.as_millis().clamp(1, u32::MAX.into()) as u32,
+            ),
+            // Fails when the timer is not set, which is fine.
+            None => {
+                // SAFETY: our own window.
+                let _ = unsafe { KillTimer(Some(self.controller.hwnd()), SESSION_TIMER) };
+            }
+        }
+    }
+
+    fn toggle_mute(&mut self) {
+        if let Some(call) = &self.store.call {
+            self.audio(audio::Command::SetCallMute(!call.muted));
+        } else if let Some(input) = self.store.audio.input {
+            self.audio(audio::Command::SetMicMute(!input.muted));
+        }
+    }
+
+    /// The mute hotkey is held only during a call, unless the config says
+    /// always.
+    fn register_mute(&self) {
+        let call = &self.config.widgets.call;
+        let window = self.controller.hwnd();
+        let wanted =
+            call.enabled && (call.hotkey_scope == HotkeyScope::Always || self.store.call.is_some());
+        if wanted {
+            hotkeys::register(window, hotkeys::MUTE, &call.mute_hotkey);
+        } else {
+            hotkeys::unregister(window, hotkeys::MUTE);
+        }
+    }
+
+    fn on_call(&mut self, call: Option<Call>) {
+        let before = std::mem::replace(&mut self.store.call, call.clone());
+        let began = before.as_ref().map(|call| call.started);
+        if call.as_ref().map(|call| call.started) != began {
+            self.store.call_icon = call
+                .as_ref()
+                .and_then(|call| icon::of_exe(&call.path))
+                .map(Arc::new);
+            self.register_mute();
+        }
+        self.refresh();
+        match (before, call) {
+            (None, Some(call)) => self.activity(
+                Kind::CallStarted,
+                Payload::Toast {
+                    icon: self.store.call_icon.clone(),
+                    title: call.app,
+                    body: String::new(),
+                },
+            ),
+            (Some(before), Some(call)) if before.muted != call.muted => {
+                // The open views show it on their own tiles.
+                if self.controls_open() {
+                    return;
+                }
+                let level = nutch_core::store::Level {
+                    percent: self.store.audio.input.map_or(100, |input| input.percent),
+                    muted: call.muted,
+                };
+                self.activity(
+                    Kind::MicMute,
+                    Payload::Level {
+                        icon: hud::microphone(level),
+                        percent: if call.muted { 0 } else { level.percent },
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+
+    fn on_call_ended(&mut self, call: Call, length: Duration) {
+        let icon = icon::of_exe(&call.path).map(Arc::new);
+        self.activity(
+            Kind::CallEnded,
+            Payload::Toast {
+                icon,
+                title: call.app,
+                body: nutch_core::call::timer(length),
+            },
+        );
+    }
+
     fn audio(&self, command: audio::Command) {
         if let Some(audio) = &self.commands.audio {
             audio.run(command);
@@ -695,6 +1176,7 @@ impl App {
         self.watch_gestures();
         self.watch_typing();
         self.mark_read();
+        self.watch_shelf();
     }
 
     fn broadcast(&mut self, event: Event) {
@@ -846,6 +1328,7 @@ impl App {
     fn watch_gestures(&mut self) {
         let ghost = self.config.behavior.ghost.enabled;
         let wanted = self.dragging
+            || self.zones > 0
             || self
                 .islands
                 .iter()
@@ -877,6 +1360,16 @@ impl App {
         let dragging = self.dragging && gestures::primary_button_down();
         let drag_ended = self.dragging && !dragging;
         self.dragging = dragging;
+        if !dragging && self.zones > 0 {
+            self.zones -= 1;
+            if self.zones == 0 {
+                self.islands.iter_mut().for_each(|w| w.set_zone(None));
+            }
+        }
+        // A drag ghosts an island it has stayed over for two ticks, which
+        // leaves the drop target the time to say that it brings files.
+        let was_over_island = self.drag_over;
+        self.drag_over = None;
         for island in 0..self.islands.len() {
             let window = &self.islands[island];
             let over = cursor.is_some_and(|(x, y)| window.contains(x, y));
@@ -894,7 +1387,12 @@ impl App {
             if drag_ended {
                 self.event(island, Event::Drag(false));
             } else if dragging {
-                self.event(island, Event::Drag(over));
+                if over {
+                    self.drag_over = Some(island);
+                }
+                let stayed = over && was_over_island == Some(island);
+                let through = self.config.behavior.drag_through && self.incoming.is_none();
+                self.event(island, Event::Drag(stayed && through));
             }
             let window = &self.islands[island];
             if window.state.pointer_over() || window.state.ghost() {
@@ -908,8 +1406,14 @@ impl App {
     fn drag_started(&mut self) {
         let over =
             gestures::cursor().is_some_and(|(x, y)| self.islands.iter().any(|w| w.contains(x, y)));
-        if self.config.behavior.drag_through && !over {
+        if !over {
             self.dragging = true;
+            // Wide enough to hear files coming.
+            self.zones = ZONE_LINGER;
+            let radius = self.config.widgets.shelf.radius;
+            self.islands
+                .iter_mut()
+                .for_each(|w| w.set_zone(Some(radius)));
             self.watch_gestures();
         }
     }
@@ -931,6 +1435,7 @@ impl App {
                     window.page(&shared, direction);
                 }
                 self.mark_read();
+                self.watch_shelf();
             }
             _ => {}
         }
@@ -1017,18 +1522,85 @@ impl App {
         }
     }
 
+    /// Drags are watched for the shelf as much as for drag-through.
     fn watch_drags(&mut self) {
-        let wanted = self.config.behavior.drag_through;
-        if wanted && self.drag_watch.is_none() {
+        if self.drag_watch.is_none() {
             self.drag_watch = Some(DragWatch::new(self.controller.hwnd()));
-        } else if !wanted {
-            self.drag_watch = None;
         }
     }
 
-    fn command(&mut self, command: tray::Command) {
-        use tray::Command;
+    fn open_menu(&mut self, kind: Menu) {
+        self.close_menu();
+        // While paused there are no islands and nothing to draw with.
+        let own = match self.paint {
+            Some(_) => None,
+            None => match Paint::new(&self.compositor, &self.controller) {
+                Ok(paint) => Some(paint),
+                Err(err) => return log::warn!("no menu: {err}"),
+            },
+        };
+        let Some(paint) = own.as_ref().or(self.paint.as_ref()) else {
+            return;
+        };
+        if let Some(own) = &own {
+            let soft = tokens::get().color.accent_tile_opacity;
+            if let Err(err) = own.accents.set(self.accent, soft, None) {
+                log::warn!("accent: {err}");
+            }
+        }
+        let shared = Shared {
+            compositor: &self.compositor,
+            paint,
+            config: &self.config,
+            store: &self.store,
+            accent: self.accent,
+        };
+        let popup = menu::Popup::new(
+            kind,
+            &self.compositor,
+            &self.controller,
+            &shared,
+            self.look.acrylic,
+        );
+        match popup {
+            Ok(popup) => self.menu = Some((popup, own)),
+            Err(err) => log::warn!("no menu: {err}"),
+        }
+    }
+
+    fn close_menu(&mut self) {
+        if let Some((popup, _paint)) = self.menu.take() {
+            popup.close();
+        }
+    }
+
+    /// Returns whether the message was consumed.
+    fn menu_message(&mut self, message: &MSG) -> bool {
+        let Some((popup, _)) = &mut self.menu else {
+            return false;
+        };
+        let answer = popup.message(message);
+        self.menu_answer(answer);
+        // Dispatching it would only beep; the rest goes on, so that keys
+        // become characters.
+        message.message == WM_SYSCHAR
+    }
+
+    fn menu_answer(&mut self, answer: menu::Answer) {
+        match answer {
+            menu::Answer::Stay => {}
+            menu::Answer::Close => self.close_menu(),
+            menu::Answer::Choose(command) => {
+                self.close_menu();
+                self.command(command);
+            }
+        }
+    }
+
+    fn command(&mut self, command: menu::Command) {
+        use menu::Command;
         match command {
+            Command::ClearShelf => self.act(Action::ClearShelf),
             Command::Settings => open_settings(None),
             Command::TogglePause => {
                 self.hidden = !self.hidden;
@@ -1088,6 +1660,14 @@ impl App {
                 self.event(island, Event::OpenHotkey);
             }
             hotkeys::STASH => self.broadcast(Event::StashHotkey),
+            hotkeys::MUTE => self.toggle_mute(),
+            // An open menu is what Esc closes first.
+            hotkeys::ESCAPE if self.menu.is_some() => {
+                if let Some((menu, _)) = &mut self.menu {
+                    let answer = menu.escape();
+                    self.menu_answer(answer);
+                }
+            }
             // While a line is typed, Esc only gives up on it.
             hotkeys::ESCAPE if self.typing.is_some() => self.typed('\u{1b}'),
             hotkeys::ESCAPE => self.dismiss(Event::Escape),
@@ -1106,6 +1686,10 @@ impl App {
     }
 
     fn mouse_down(&mut self, x: i32, y: i32) {
+        // A click on the menu is not a click outside the island.
+        if self.menu.as_ref().is_some_and(|(m, _)| m.contains(x, y)) {
+            return;
+        }
         // A click on an expanded island is that island's business.
         if self
             .islands
@@ -1153,6 +1737,18 @@ impl App {
                     Payload::Text(format!("Config error: {err}")),
                 );
             }
+            Msg::ClaudeSession(hook, processes) => self.on_session(hook, processes),
+            Msg::Call(call) => self.on_call(call),
+            Msg::ShelfSaved(saved) => self.on_shelf_saved(saved),
+            Msg::ShelfThumbnail(id, pixels) => {
+                // Not one that closing has let go since.
+                if self.thumbs_asked.contains(&id) {
+                    self.store.thumbnails.insert(id, pixels);
+                    self.refresh();
+                }
+            }
+            Msg::CallEnded(call, length) => self.on_call_ended(call, length),
+            Msg::AudioSwitchFailed => system::open("ms-settings:sound"),
             Msg::Workspaces(workspaces) => {
                 self.store.workspaces = workspaces;
                 self.refresh();
@@ -1443,7 +2039,15 @@ impl App {
         }
         log::info!("config applied");
         self.cross_fade = config.appearance.theme != self.config.appearance.theme;
+        let kept = self.config.widgets.shelf.persist;
         self.config = config;
+        if self.config.widgets.shelf.persist && !kept {
+            shelf_files::save(&self.store.shelf);
+        }
+        // The audio provider starts afresh and says if a call is on.
+        self.store.call = None;
+        self.register_mute();
+        self.watch_sessions();
         self.register_hotkeys();
         self.watch_drags();
         if let Some(tx) = &self.bus {
@@ -1617,6 +2221,7 @@ impl App {
                 now_ms: self.now_ms(),
             },
             PointerEvent::Up(button) => {
+                self.armed = None;
                 let (x, y) = self.islands[island].hit.pointer();
                 let action = self.paint.as_ref().and_then(|paint| {
                     let shared = Shared {
@@ -1635,18 +2240,35 @@ impl App {
                     }
                     None if button == Button::Left => Event::Click,
                     None if button == Button::Right => {
-                        self.menu = Some(Menu::Island);
-                        return;
+                        // The island must not open under the menu.
+                        self.event(island, Event::ControlUsed);
+                        return self.open_menu(Menu::Island {
+                            shelf: !self.store.shelf.is_empty(),
+                        });
                     }
                     None => return,
                 }
             }
             PointerEvent::Move { .. } => {
+                if let Some(armed) = self.armed.filter(|armed| armed.island == island) {
+                    if !gestures::primary_button_down() {
+                        self.armed = None;
+                    } else if gestures::cursor().is_some_and(|now| gestures::dragged(armed.at, now))
+                    {
+                        self.armed = None;
+                        self.start_drag_out(armed);
+                        return;
+                    }
+                }
                 self.islands[island].hover(true);
                 let over = self.islands[island].over_control();
                 Event::OverControl(over)
             }
             PointerEvent::Down(Button::Left) => {
+                self.armed = self.islands[island]
+                    .drag_source()
+                    .zip(gestures::cursor())
+                    .map(|(source, at)| Armed { island, at, source });
                 if let Some(action) = self.with_island(island, IslandWindow::press) {
                     self.held = Some((island, false));
                     self.islands[island].hit.capture(true);
@@ -1729,9 +2351,22 @@ impl App {
                     return true;
                 }
                 window::WM_APP_TRAY_MENU => {
-                    self.menu = Some(Menu::Tray {
+                    self.open_menu(Menu::Tray {
                         paused: self.hidden,
+                        shelf: !self.store.shelf.is_empty(),
                     });
+                    return true;
+                }
+                window::WM_APP_MENU_CLOSE => {
+                    // Not a menu that has been replaced since.
+                    let of = message.wParam.0;
+                    if self
+                        .menu
+                        .as_ref()
+                        .is_some_and(|(m, _)| m.hwnd().0 as usize == of)
+                    {
+                        self.close_menu();
+                    }
                     return true;
                 }
                 window::WM_APP_SECOND_LAUNCH => {
@@ -1789,6 +2424,13 @@ impl App {
                 self.typed(key);
             }
             return true;
+        }
+        if self
+            .menu
+            .as_ref()
+            .is_some_and(|(m, _)| m.hwnd() == message.hwnd)
+        {
+            return self.menu_message(message);
         }
         if !self.edge_message(message) {
             self.pointer_message(message);
@@ -1859,6 +2501,11 @@ impl App {
                 let _ = unsafe { KillTimer(controller, LANGUAGE_TIMER) };
                 self.update_language(false);
             }
+            SESSION_TIMER => {
+                // SAFETY: this countdown fires once; watching arms it again.
+                let _ = unsafe { KillTimer(controller, SESSION_TIMER) };
+                self.watch_sessions();
+            }
             ACTIVITY_TIMER => {
                 let now = self.now_ms();
                 self.scheduler.tick(now);
@@ -1902,6 +2549,28 @@ fn deliver(msg: Msg) {
     drain();
 }
 
+/// Files came into the catch zone of an island. Returns whether it takes them.
+pub fn file_drag_enter(island: usize, files: usize, at: (i32, i32)) -> bool {
+    let taken = with_app(|app| app.file_drag_enter(island, files, at)) == Some(true);
+    drain();
+    taken
+}
+
+pub fn file_drag_over(island: usize, at: (i32, i32)) {
+    with_app(|app| app.file_drag_over(island, at));
+    drain();
+}
+
+pub fn file_drag_leave(island: usize) {
+    with_app(|app| app.file_drag_leave(island));
+    drain();
+}
+
+pub fn file_drop(island: usize, dropped: Dropped) {
+    with_app(|app| app.file_drop(island, dropped));
+    drain();
+}
+
 fn drain() {
     while let Some(()) = with_app(|app| {
         PENDING
@@ -1921,6 +2590,14 @@ pub fn run(config: Config) -> Result<()> {
     let controller = Window::controller()?;
     let controller_hwnd = controller.hwnd();
     let mut app = App {
+        armed: None,
+        drag_out: None,
+        dragging_out: false,
+        incoming: None,
+        copying: None,
+        zones: 0,
+        drag_over: None,
+        thumbs_asked: HashSet::new(),
         fading: None,
         cross_fade: false,
         look: Look {
@@ -1938,6 +2615,7 @@ pub fn run(config: Config) -> Result<()> {
         bus: None,
         store: Store::default(),
         accent: tokens::get().color.ink.primary,
+        own_accent: tokens::get().color.ink.primary,
         views: HashMap::new(),
         icons: HashMap::new(),
         language_window: HWND::default(),
@@ -1965,8 +2643,17 @@ pub fn run(config: Config) -> Result<()> {
         compositor: Compositor::new()?,
         controller,
     };
+    // Files are dropped through OLE, on this thread.
+    // SAFETY: once, on the UI thread, whose apartment is single-threaded.
+    if let Err(err) = unsafe { OleInitialize(None) } {
+        log::warn!("files cannot be dropped: {err}");
+    }
+    if app.config.widgets.shelf.persist {
+        app.store.shelf = shelf_files::load();
+    }
     app.rebuild();
     app.register_hotkeys();
+    app.register_mute();
     app.win_events = Some(WinEvents::new(controller_hwnd));
     app.watch_drags();
     app.tray = Some(tray::Icon::new(controller_hwnd));
@@ -1996,6 +2683,13 @@ pub fn run(config: Config) -> Result<()> {
     crate::debug_pipe::serve(controller_hwnd);
 
     let result = message_loop();
+    // A shelf that is not kept takes its copies with it.
+    with_app(|app| {
+        if !app.config.widgets.shelf.persist {
+            let left = app.store.shelf.clear();
+            shelf_files::delete(&left);
+        }
+    });
     // Torn down here, while the dispatcher queue still exists.
     APP.with_borrow_mut(|slot| *slot = None);
     result
@@ -2011,12 +2705,12 @@ fn message_loop() -> Result<()> {
             _ => {}
         }
         let consumed = with_app(|app| app.window_message(&message)) == Some(true);
-        // Shown here: a menu runs a message loop of its own.
-        let menu = with_app(|app| app.menu.take().map(|menu| (app.controller.hwnd(), menu)));
-        if let Some((window, menu)) = menu.flatten()
-            && let Some(command) = tray::show(window, menu)
-        {
-            with_app(|app| app.command(command));
+        // Run here: a drag runs a message loop of its own.
+        if let Some(drag) = with_app(|app| app.drag_out.take()).flatten() {
+            let moved = shelf_files::drag_out(drag.window, &drag.paths)
+                .inspect_err(|err| log::warn!("drag: {err}"))
+                .unwrap_or(false);
+            with_app(|app| app.dragged_out(drag.island, &drag.ids, moved));
         }
         if !consumed {
             // The application is not borrowed here: dispatching may run queued

@@ -20,6 +20,7 @@ use crate::window::WM_APP_MOUSE_DOWN;
 pub const OPEN: i32 = 10;
 pub const STASH: i32 = 11;
 pub const ESCAPE: i32 = 12;
+pub const MUTE: i32 = 13;
 
 /// Registers `text` as hotkey `id`, replacing what the id had. A combination
 /// that is taken or invalid is logged and left unregistered.

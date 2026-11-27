@@ -313,6 +313,9 @@ impl Inbox {
                 color,
                 opacity,
             )?;
+            if lit {
+                back.fill_with(&ctx.accents.solid)?;
+            }
             place(&back.visual, left, top + ((header - tall) / 2.0).round())?;
             children.InsertAtTop(&back.visual)?;
             Ok(back)
@@ -652,6 +655,13 @@ impl Page for Inbox {
             self.shown = Some(wanted);
         }
         Ok(())
+    }
+
+    fn restyle(&mut self) {
+        // The link under the list is in the accent.
+        if let Err(err) = self.wipe() {
+            log::warn!("inbox: {err}");
+        }
     }
 
     fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {

@@ -5,8 +5,9 @@ Installs Nutch from an unpacked release for the current user.
 .DESCRIPTION
 Copies the programs to %LOCALAPPDATA%\Programs\nutch, trusts the release's
 certificate for packages (one administrator prompt, for that alone), registers
-the sparse package that gives Nutch its identity, starts Nutch with Windows and
-starts it now. Run it again to update.
+the sparse package that gives Nutch its identity, lists Nutch in the installed
+apps and the Start menu, starts Nutch with Windows and starts it now. Run it
+again to update.
 
     powershell -ExecutionPolicy Bypass -File install.ps1
 
@@ -56,6 +57,36 @@ Get-AppxPackage Nutch.Island | Remove-AppxPackage
 Add-AppxPackage -Path (Join-Path $target 'nutch.msix') -ExternalLocation $target
 
 $island = Join-Path $target 'nutch.exe'
+
+# Settings > Apps > Installed apps, for this user, with its Uninstall button.
+$entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Nutch'
+New-Item $entry -Force | Out-Null
+$uninstall = Join-Path $target 'uninstall.ps1'
+$size = (Get-ChildItem $target -Recurse -File | Measure-Object Length -Sum).Sum
+$text = @{
+    DisplayName     = 'Nutch'
+    DisplayVersion  = (Get-AppxPackage Nutch.Island).Version
+    Publisher       = 'Nutch Dev'
+    DisplayIcon     = "$island,0"
+    InstallLocation = $target
+    InstallDate     = Get-Date -Format yyyyMMdd
+    UninstallString = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$uninstall`""
+}
+foreach ($name in $text.Keys) {
+    New-ItemProperty $entry -Name $name -Value ([string]$text[$name]) -PropertyType String -Force | Out-Null
+}
+foreach ($number in @{ EstimatedSize = [int]($size / 1KB); NoModify = 1; NoRepair = 1 }.GetEnumerator()) {
+    New-ItemProperty $entry -Name $number.Key -Value $number.Value -PropertyType DWord -Force | Out-Null
+}
+
+# Starting it again while it runs opens the settings.
+$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut(
+    (Join-Path ([Environment]::GetFolderPath('Programs')) 'Nutch.lnk'))
+$shortcut.TargetPath = $island
+$shortcut.WorkingDirectory = $target
+$shortcut.Description = 'A notch for Windows'
+$shortcut.Save()
+
 if (-not $NoAutostart) {
     # The same value the settings app's "Start with Windows" switch writes.
     Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Nutch' -Value "`"$island`""

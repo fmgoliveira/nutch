@@ -230,7 +230,7 @@ impl Card {
         };
         let ink = if on { on_accent(ctx) } else { ctx.primary() };
         if on {
-            self.button.set_color(ctx.accent, 1.0)?;
+            self.button.fill_with(&ctx.accents.solid)?;
         } else {
             let track = ctx.tokens.color.track;
             self.button.set_color(track.color, track.opacity)?;
@@ -376,7 +376,7 @@ impl Square {
         }
         self.shown = Some((glyph, on));
         if on {
-            self.back.set_color(ctx.accent, 1.0)?;
+            self.back.fill_with(&ctx.accents.solid)?;
         } else {
             let (color, opacity) = tile_color(ctx);
             self.back
@@ -937,9 +937,7 @@ impl Controls {
             let on = current == Some(*handle);
             let color = &ctx.tokens.color;
             if on {
-                square
-                    .back
-                    .set_color(ctx.accent, color.accent_tile_opacity)?;
+                square.back.fill_with(&ctx.accents.soft)?;
             } else {
                 square.back.set_color(color.tile.color, 0.0)?;
             }
@@ -1225,6 +1223,15 @@ impl Page for Controls {
             if let Err(err) = row.thumb.visual.SetIsVisible(over) {
                 log::warn!("controls: {err}");
             }
+        }
+    }
+
+    fn restyle(&mut self) {
+        let switches = self.switches.iter_mut().map(|(_, square)| square);
+        let power = self.power.iter_mut().map(|(_, square)| square);
+        let modes = self.modes.iter_mut().map(|(_, square)| square);
+        for square in switches.chain(power).chain(modes).chain(&mut self.tray) {
+            square.shown = None;
         }
     }
 

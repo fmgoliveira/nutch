@@ -15,6 +15,8 @@ pub enum Action {
     ToggleWifi,
     ToggleDnd,
     ToggleMicMute,
+    /// Mute or unmute the call's microphones; the default one without a call.
+    ToggleCallMute,
     /// Output volume, 0 to 100.
     Volume(u8),
     /// Microphone level, 0 to 100.
@@ -47,6 +49,14 @@ pub enum Action {
     /// Taken care of by the view itself.
     Handled,
     RefreshClaude,
+    /// Take every file off the shelf.
+    ClearShelf,
+    /// Take this one off.
+    RemoveFromShelf(u64),
+    /// Open this one with its app.
+    OpenShelved(u64),
+    /// Bring up the window this Claude Code session runs in.
+    FocusSession(String),
     /// Bring up the app of this application user model id.
     OpenApp(String),
     /// Open the settings app on this page.

@@ -129,6 +129,12 @@ impl Pager {
         self.root.Parent()?.Children()?.Remove(&self.root)
     }
 
+    pub fn restyle(&mut self) {
+        for slot in &mut self.slots {
+            slot.page.restyle();
+        }
+    }
+
     /// Tells the pages that nobody sees them.
     pub fn rest(&mut self) {
         for slot in &mut self.slots {
@@ -344,6 +350,10 @@ impl Pager {
             )?;
         }
         Ok(())
+    }
+
+    pub fn drags(&self, x: f32, y: f32) -> Option<u64> {
+        self.slots.get(self.current)?.page.drags(x, y)
     }
 
     /// A button released at `(x, y)` pixels from the island's corner.

@@ -15,7 +15,9 @@ use std::time::Duration;
 use nutch_core::config::Updates as Settings;
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
-use nutch_core::updates::{Package, Source, done_event, parse_scoop, parse_winget, without};
+use nutch_core::updates::{
+    Package, Source, done_event, parse_scoop, parse_winget, without, without_refused,
+};
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Com::{
@@ -27,7 +29,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::System::UpdateAgent::{IUpdateSession, UpdateSession};
 use windows::core::{BSTR, HSTRING};
 
-use crate::http::{read_cache, unix_now, write_cache};
+use crate::http::{cache_file, read_cache, unix_now, write_cache};
 use crate::job::Job;
 
 /// A command that takes longer is ended.
@@ -117,6 +119,11 @@ impl UpdatesProvider {
         self.events.push(event);
         Ok(())
     }
+}
+
+/// The offers winget refused, which "Update all" appends to.
+pub fn refused_file() -> Option<std::path::PathBuf> {
+    cache_file("updates_refused.txt")
 }
 
 #[derive(Serialize, Deserialize)]
@@ -262,6 +269,7 @@ fn windows_update() -> windows::core::Result<Vec<Package>> {
                 Ok(Package {
                     id: String::new(),
                     name: updates.get_Item(index)?.Title()?.to_string(),
+                    version: String::new(),
                 })
             })
             .collect()
@@ -285,7 +293,13 @@ fn run(check: &Check, tx: &Sender<Msg>, job: &Job, receiver: &Receiver<Signal>) 
     let source = check.source;
     let cache = format!("updates_{}.json", source.name().replace(' ', "_"));
     let send = |packages: Vec<Package>| {
-        let packages = without(source, packages, &check.exclude);
+        let mut packages = without(source, packages, &check.exclude);
+        // What "Update all" found winget unable to upgrade.
+        if source == Source::Winget
+            && let Some(refused) = refused_file().and_then(|f| std::fs::read_to_string(f).ok())
+        {
+            packages = without_refused(packages, &refused);
+        }
         tx.send(Msg::Updates(source, packages)).is_ok()
     };
     let mut due = unix_now() + SETTLE;

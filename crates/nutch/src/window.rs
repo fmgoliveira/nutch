@@ -17,9 +17,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, IDC_ARROW,
     LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW,
     RegisterShellHookWindow, RegisterWindowMessageW, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes,
-    SetTimer, SetWindowLongPtrW, ShowWindow, WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_MOUSEACTIVATE, WM_POWERBROADCAST, WM_RBUTTONUP,
-    WM_SETTINGCHANGE, WM_TIMECHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    SetTimer, SetWindowLongPtrW, ShowWindow, WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_CLOSE,
+    WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_MOUSEACTIVATE, WM_POWERBROADCAST,
+    WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMECHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
     WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, Result, w};
@@ -27,6 +27,7 @@ use windows::core::{BOOL, PCWSTR, Result, w};
 const ISLAND_CLASS: PCWSTR = w!("NutchIsland");
 const HIT_CLASS: PCWSTR = w!("NutchHit");
 const CONTROLLER_CLASS: PCWSTR = w!("NutchController");
+const MENU_CLASS: PCWSTR = w!("NutchMenu");
 
 /// Posted to the controller by an island window whose DPI changed.
 const WM_APP_DISPLAYS_CHANGED: u32 = WM_APP;
@@ -62,6 +63,10 @@ pub const WM_APP_SECOND_LAUNCH: u32 = WM_APP + 9;
 /// Posted to the controller when the taskbar was recreated.
 pub const WM_APP_TASKBAR: u32 = WM_APP + 10;
 
+/// Posted to the controller when the menu window in `wparam` lost the
+/// keyboard or was told to close.
+pub const WM_APP_MENU_CLOSE: u32 = WM_APP + 12;
+
 /// What `WM_APP_SESSION` reports.
 pub mod session_event {
     pub const LOCKED: usize = 0;
@@ -95,6 +100,7 @@ pub fn register_classes() -> Result<()> {
             ),
             (HIT_CLASS, island_proc, black),
             (CONTROLLER_CLASS, controller_proc, HBRUSH::default()),
+            (MENU_CLASS, menu_proc, HBRUSH::default()),
         ] {
             let class = WNDCLASSW {
                 lpfnWndProc: Some(proc),
@@ -162,6 +168,18 @@ impl Window {
         let window = create(
             HIT_CLASS,
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+            rect,
+            None,
+        )?;
+        window.remember(controller);
+        Ok(window)
+    }
+
+    /// The popup menu's window, which takes the keyboard; see `menu`.
+    pub fn menu(rect: Rect, controller: &Window) -> Result<Self> {
+        let window = create(
+            MENU_CLASS,
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
             rect,
             None,
         )?;
@@ -358,6 +376,30 @@ fn post(window: HWND, message: u32, wparam: usize) {
 /// Asks the loop to rebuild the islands, from any thread.
 pub fn request_rebuild(controller: isize) {
     post(HWND(controller as *mut _), WM_APP_DISPLAYS_CHANGED, 0);
+}
+
+unsafe extern "system" fn menu_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // The low word of `wparam` is 0 when the window stops being active.
+    let left = message == WM_ACTIVATE && wparam.0 & 0xFFFF == 0;
+    if left || message == WM_CLOSE {
+        // SAFETY: reads back the controller handle stored at creation.
+        let controller = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
+        if controller != 0 {
+            post(
+                HWND(controller as *mut _),
+                WM_APP_MENU_CLOSE,
+                hwnd.0 as usize,
+            );
+        }
+        return LRESULT(0);
+    }
+    // SAFETY: forwards the message exactly as received.
+    unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
 unsafe extern "system" fn island_proc(

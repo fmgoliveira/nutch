@@ -9,12 +9,15 @@ use nutch_core::config::{Auto, Config, Location, Place, Script, Slot, View, Widg
 use nutch_core::duration::Dur;
 use nutch_core::weather::{Found, places, search_url};
 
+use crate::claude;
 use crate::controls::{choice, choice_control, divider, row, section, switch, toggle};
 use crate::fields::{duration, levels, list, note, split, text, typed};
 use crate::theme;
 
 /// The widgets that can be left off the closed island.
-const HIDEABLE: [(&str, &str, char); 10] = [
+const HIDEABLE: [(&str, &str, char); 12] = [
+    ("call", "Call timer", '\u{E717}'),
+    ("shelf", "File shelf", '\u{E7B8}'),
     ("workspaces", "Workspaces", '\u{E8A9}'),
     ("media", "Media bars", '\u{E8D6}'),
     ("clock", "Clock", '\u{E916}'),
@@ -37,6 +40,172 @@ pub struct State {
     found: Vec<Found>,
     message: String,
     alias: String,
+    /// Whether Claude Code has Nutch's hooks; read once, then after a button.
+    connected: Option<bool>,
+    /// Why the last try failed.
+    claude_error: String,
+}
+
+/// The file shelf.
+fn shelf(ui: &mut Ui, widgets: &mut Widgets) {
+    let shelf = &mut widgets.shelf;
+    row(
+        ui,
+        '\u{E7B8}',
+        "Catch distance",
+        "Pixels around the island; 0 is over it",
+        |ui| {
+            ui.add(egui::DragValue::new(&mut shelf.radius).range(0.0..=100.0));
+        },
+    );
+    divider(ui);
+    toggle(
+        ui,
+        '\u{E74E}',
+        "Keep it across restarts",
+        "",
+        &mut shelf.persist,
+    );
+    divider(ui);
+    choice(
+        ui,
+        '\u{E8DE}',
+        "Leaves when dragged out",
+        "Only when moved, always, or never",
+        &mut shelf.remove_on_drag_out,
+    );
+    divider(ui);
+    row(
+        ui,
+        '\u{E71D}',
+        "Most files",
+        "The oldest leave first",
+        |ui| {
+            ui.add(egui::DragValue::new(&mut shelf.max_items).range(1..=200));
+        },
+    );
+    divider(ui);
+    row(
+        ui,
+        '\u{EDA2}',
+        "Room for saved files",
+        "MB, for images and attachments",
+        |ui| {
+            ui.add(egui::DragValue::new(&mut shelf.max_saved_mb).range(0..=100_000));
+        },
+    );
+}
+
+/// Call mode: what counts as a call and how to mute.
+fn call(ui: &mut Ui, widgets: &mut Widgets) {
+    let call = &mut widgets.call;
+    toggle(
+        ui,
+        '\u{E717}',
+        "Call mode",
+        "A timer and a mute button while an app of the list uses the microphone",
+        &mut call.enabled,
+    );
+    divider(ui);
+    row(ui, '\u{E71D}', "Call apps", "Programs, with commas", |ui| {
+        list(ui, "call apps", &mut call.apps, 300.0);
+    });
+    divider(ui);
+    row(ui, '\u{E711}', "Never", "Programs, with commas", |ui| {
+        list(ui, "call ignore", &mut call.ignore, 300.0);
+    });
+    divider(ui);
+    duration(
+        ui,
+        '\u{E916}',
+        "Starts after",
+        "Of microphone use",
+        &mut call.start_after,
+    );
+    divider(ui);
+    duration(
+        ui,
+        '\u{E916}',
+        "Ends after",
+        "Without it",
+        &mut call.end_after,
+    );
+    divider(ui);
+    text(
+        ui,
+        '\u{E765}',
+        "Mute hotkey",
+        "Such as Ctrl+Alt+M",
+        &mut call.mute_hotkey,
+        160.0,
+    );
+    divider(ui);
+    choice(
+        ui,
+        '\u{E765}',
+        "Hotkey works",
+        "In a call, or always",
+        &mut call.hotkey_scope,
+    );
+    divider(ui);
+    toggle(ui, '\u{E916}', "Show the timer", "", &mut call.show_timer);
+}
+
+/// Claude Code's sessions: the rows, and the hooks that feed them.
+fn sessions(ui: &mut Ui, config: &mut Config, state: &mut State) {
+    let settings = &mut config.widgets.claude.sessions;
+    toggle(
+        ui,
+        '\u{E756}',
+        "Show sessions",
+        "What each Claude Code session is doing",
+        &mut settings.enabled,
+    );
+    divider(ui);
+    row(ui, '\u{E8FD}', "Rows", "At most", |ui| {
+        ui.add(egui::DragValue::new(&mut settings.max_rows).range(1..=4));
+    });
+    divider(ui);
+    duration(
+        ui,
+        '\u{E916}',
+        "Forget after",
+        "A session silent this long leaves; at least 1m",
+        &mut settings.stale_after,
+    );
+    divider(ui);
+    let connected = *state.connected.get_or_insert_with(claude::connected);
+    let help = if connected {
+        "Its settings.json has Nutch's hooks"
+    } else {
+        "Adds hooks to its settings.json, after a backup"
+    };
+    row(ui, '\u{E99A}', "Claude Code", help, |ui| {
+        let label = if connected {
+            "Disconnect"
+        } else {
+            "Connect Claude Code"
+        };
+        if ui.button(label).clicked() {
+            let result = if connected {
+                claude::disconnect()
+            } else {
+                claude::connect(config.hooks.port)
+            };
+            match result {
+                Ok(()) => {
+                    state.claude_error.clear();
+                    // The hooks have nobody to talk to otherwise.
+                    config.hooks.enabled |= !connected;
+                }
+                Err(err) => state.claude_error = err,
+            }
+            state.connected = None;
+        }
+    });
+    if !state.claude_error.is_empty() {
+        note(ui, &state.claude_error);
+    }
 }
 
 fn search(ctx: egui::Context, query: String) -> Search {
@@ -459,7 +628,6 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
         );
     });
     section(ui, "Update checks", |ui| {
-        note(ui, "Used once the update check is built.");
         duration(
             ui,
             '\u{E895}',
@@ -527,5 +695,8 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             });
         }
     });
+    section(ui, "Claude Code", |ui| sessions(ui, config, state));
+    section(ui, "Calls", |ui| call(ui, &mut config.widgets));
+    section(ui, "File shelf", |ui| shelf(ui, &mut config.widgets));
     scripts(ui, config);
 }

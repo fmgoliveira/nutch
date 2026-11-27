@@ -56,6 +56,19 @@ pub enum Msg {
     Weather(crate::weather::Weather),
     /// `None` without Claude Code's credentials.
     Claude(Option<crate::claude::Usage>),
+    /// The copies of virtual files that were written, or whether they were
+    /// refused for being too large (else they failed).
+    ShelfSaved(Result<Vec<String>, bool>),
+    /// The thumbnail of a file on the shelf, by its id.
+    ShelfThumbnail(u64, std::sync::Arc<crate::store::Pixels>),
+    /// The call that is on, or `None`.
+    Call(Option<crate::call::Call>),
+    /// A call ended after lasting this long.
+    CallEnded(crate::call::Call, std::time::Duration),
+    /// The default audio device could not be changed.
+    AudioSwitchFailed,
+    /// A Claude Code hook, and the processes its caller runs under.
+    ClaudeSession(crate::sessions::Hook, Vec<u32>),
     /// What a script widget said, or, without an id, only an announcement.
     Script(Option<String>, crate::script::Output),
     /// From the fake provider of debug builds.

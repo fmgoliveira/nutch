@@ -112,10 +112,35 @@ fn the_schema_accepts_the_example_file() {
 #[test]
 fn the_calendar_view_leaves_while_nothing_plays() {
     let views = [View::Home, View::Calendar, View::System];
-    assert_eq!(shown_views(&views, true), views);
-    assert_eq!(shown_views(&views, false), [View::Home, View::System]);
+    let playing = Present {
+        media: true,
+        ..Present::default()
+    };
+    let quiet = Present::default();
+    assert_eq!(shown_views(&views, &[], playing), views);
+    assert_eq!(shown_views(&views, &[], quiet), [View::Home, View::System]);
+    let session = Present {
+        claude: true,
+        ..Present::default()
+    };
+    assert_eq!(
+        shown_views(&[View::Home], &[], session),
+        [View::Home, View::Claude]
+    );
+    assert_eq!(
+        shown_views(&[View::Home], &[View::Claude], session),
+        [View::Home]
+    );
+    assert_eq!(
+        shown_views(&[View::Claude, View::Home], &[], session),
+        [View::Claude, View::Home]
+    );
+    assert_eq!(
+        shown_views(&[View::Claude, View::Home], &[], quiet),
+        [View::Home]
+    );
     // Without a Home view there is no other calendar.
-    assert_eq!(shown_views(&[View::Calendar], false), [View::Calendar]);
+    assert_eq!(shown_views(&[View::Calendar], &[], quiet), [View::Calendar]);
 }
 
 #[test]
@@ -168,4 +193,32 @@ fn reduced_motion_follows_windows_unless_set() {
     assert!(with(ReducedMotion::Auto).reduces_motion(false));
     assert!(with(ReducedMotion::On).reduces_motion(true));
     assert!(!with(ReducedMotion::Off).reduces_motion(false));
+}
+
+#[test]
+fn a_view_that_comes_on_its_own_can_be_hidden_and_shown_again() {
+    let mut profile = Profile {
+        views: vec![View::Home, View::Tray, View::Controls],
+        ..Profile::default()
+    };
+    assert_eq!(
+        profile.arranged_views(),
+        [
+            View::Call,
+            View::Home,
+            View::Tray,
+            View::Controls,
+            View::Shelf,
+            View::Claude
+        ]
+    );
+    profile.arrange_view(View::Claude, None);
+    assert_eq!(profile.hidden_views, [View::Claude]);
+    assert!(!profile.arranged_views().contains(&View::Claude));
+    profile.arrange_view(View::Claude, Some(0));
+    assert!(profile.hidden_views.is_empty());
+    assert_eq!(profile.views[0], View::Claude);
+    // Another view is only left out of the list.
+    profile.arrange_view(View::Home, None);
+    assert!(profile.hidden_views.is_empty() && !profile.views.contains(&View::Home));
 }

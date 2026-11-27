@@ -25,20 +25,53 @@ use crate::system;
 /// Shows the app `id` stands for.
 pub fn open(id: &str) {
     match window_of(id) {
-        Some(window) => {
-            // SAFETY: a window just enumerated; both calls fail harmlessly if
-            // it has gone since. The click that got here lets us pass the
-            // foreground on.
-            unsafe {
-                if IsIconic(window).as_bool() {
-                    let _ = ShowWindow(window, SW_RESTORE);
-                }
-                if !SetForegroundWindow(window).as_bool() {
-                    log::debug!("cannot bring {id} forward");
-                }
-            }
-        }
+        Some(window) => bring(window),
         None => system::open(&format!("shell:AppsFolder\\{id}")),
+    }
+}
+
+/// Brings up the window of the first of `processes` that has one, nearest
+/// first: the terminal or editor a Claude Code session runs in. Nothing happens
+/// when none has.
+pub fn raise(processes: &[u32]) {
+    let mut windows: Vec<(u32, HWND)> = Vec::new();
+    // SAFETY: the callback only uses the context during this call.
+    let _ = unsafe { EnumWindows(Some(collect), LPARAM(&raw mut windows as isize)) };
+    let window = processes.iter().find_map(|process| {
+        windows
+            .iter()
+            .find(|(owner, _)| owner == process)
+            .map(|(_, window)| *window)
+    });
+    match window {
+        Some(window) => bring(window),
+        None => log::debug!("no window to bring up"),
+    }
+}
+
+unsafe extern "system" fn collect(window: HWND, context: LPARAM) -> BOOL {
+    // SAFETY: the context is the list `raise` is waiting on.
+    let windows = unsafe { &mut *(context.0 as *mut Vec<(u32, HWND)>) };
+    if is_main(window) {
+        let mut process = 0;
+        // SAFETY: a valid out pointer.
+        unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+        windows.push((process, window));
+    }
+    true.into()
+}
+
+/// Restores a window and gives it the foreground. The click that got here
+/// lets us pass it on; both calls fail harmlessly if the window has gone.
+fn bring(window: HWND) {
+    // SAFETY: any window handle is accepted.
+    unsafe {
+        if IsIconic(window).as_bool() {
+            let _ = ShowWindow(window, SW_RESTORE);
+        }
+        if !SetForegroundWindow(window).as_bool() {
+            log::debug!("cannot bring a window forward");
+        }
     }
 }
 

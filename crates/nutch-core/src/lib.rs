@@ -1,10 +1,13 @@
 //! Config types, state store, messages and pure logic. No Windows UI code.
 
+pub mod accent;
 pub mod action;
 pub mod activity;
 pub mod bluetooth;
 pub mod calendar;
+pub mod call;
 pub mod claude;
+pub mod claude_hooks;
 pub mod clock;
 pub mod config;
 pub mod controls;
@@ -16,6 +19,7 @@ pub mod hit;
 pub mod hotkey;
 pub mod island;
 pub mod media;
+pub mod menu;
 pub mod msg;
 pub mod network;
 pub mod notifications;
@@ -23,7 +27,9 @@ pub mod power;
 pub mod provider;
 pub mod script;
 pub mod secret;
+pub mod sessions;
 pub mod shape;
+pub mod shelf;
 pub mod stats;
 pub mod store;
 pub mod surface;

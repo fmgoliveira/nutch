@@ -94,10 +94,27 @@ impl Compact {
                 width: 0.0,
             })
         };
+        // The call chip joins the centre of every profile, which it takes
+        // over while a call is on.
+        let mut center = slots.center.clone();
+        let listed = |wanted: &str| {
+            [&slots.left, &slots.center, &slots.right]
+                .iter()
+                .any(|slot| slot.iter().any(|name| name == wanted))
+        };
+        if ctx.config.widgets.call.enabled && !listed("call") {
+            center.push("call".to_owned());
+        }
+        // The shelf glyph joins the right of every profile that does not
+        // place it itself.
+        let mut right = slots.right.clone();
+        if !listed("shelf") {
+            right.push("shelf".to_owned());
+        }
         let slots = [
             build(&slots.left, Side::Left)?,
-            build(&slots.center, Side::Center)?,
-            build(&slots.right, Side::Right)?,
+            build(&center, Side::Center)?,
+            build(&right, Side::Right)?,
         ];
         let mut compact = Self {
             slots,
@@ -217,6 +234,12 @@ impl Compact {
     /// click.
     pub fn holds_open(&mut self, x: f32, width: f32) -> bool {
         self.at(x, width).is_some_and(|(item, _)| item.holds_open())
+    }
+
+    /// Whether `x` pixels from the left is on a widget that can be dragged
+    /// out.
+    pub fn drags(&mut self, x: f32, width: f32) -> bool {
+        self.at(x, width).is_some_and(|(item, _)| item.drags())
     }
 
     /// A button released on the compact island. `None` means no widget wants

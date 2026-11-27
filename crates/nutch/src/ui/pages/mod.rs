@@ -1,12 +1,15 @@
 //! The expanded views. Each is one page of the pager.
 
 mod calendar;
+mod call;
+mod claude;
 mod controls;
 mod detail;
 mod home;
 pub mod inbox;
 mod manage;
 mod sheet;
+pub mod shelf;
 mod system;
 mod tile;
 pub mod tray;
@@ -35,11 +38,20 @@ pub trait Page {
     /// Redraws what changed.
     fn update(&mut self, ctx: &Ctx) -> Result<()>;
 
+    /// The accent changed. Fills follow by themselves; text in the accent, or
+    /// chosen to read on it, is drawn again.
+    fn restyle(&mut self) {}
+
     /// The island is no longer expanded.
     fn rest(&mut self) {}
 
     /// The parts that come in one after another when the island opens.
     fn tiles(&self) -> Vec<Visual>;
+
+    /// The id of what pressing and moving at `(x, y)` would drag out.
+    fn drags(&self, _x: f32, _y: f32) -> Option<u64> {
+        None
+    }
 
     /// A button released at `(x, y)` pixels from the page's corner.
     fn click(&mut self, _ctx: &Ctx, _button: Button, _x: f32, _y: f32) -> Option<Action> {
@@ -90,5 +102,8 @@ pub fn create(ctx: &Ctx, view: View) -> Result<Box<dyn Page>> {
         View::Controls => Box::new(controls::Controls::new(ctx)?),
         View::Inbox => Box::new(inbox::Inbox::new(ctx)?),
         View::Tray => Box::new(tray::Tray::new(ctx)?),
+        View::Claude => Box::new(claude::Claude::new(ctx)?),
+        View::Call => Box::new(call::Call::new(ctx)?),
+        View::Shelf => Box::new(shelf::Shelf::new(ctx)?),
     })
 }

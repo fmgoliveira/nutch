@@ -21,6 +21,8 @@ pub enum Visible {
     Strip,
     Compact,
     Peek,
+    /// A file drag is in the catch zone: the drop prompt.
+    DropTarget,
     Activity(Kind),
     /// The index of the view that shows.
     Expanded(usize),
@@ -63,6 +65,8 @@ pub struct State {
     pressing: bool,
     modifier: bool,
     drag: bool,
+    /// Files are being dragged in the catch zone.
+    file_drag: bool,
     ghost: Option<Cause>,
     last_page_ms: Option<u64>,
     /// Travel of the scroll or swipe in progress, when it was last felt and
@@ -89,6 +93,7 @@ impl State {
             pressing: false,
             modifier: false,
             drag: false,
+            file_drag: false,
             ghost: None,
             last_page_ms: None,
             swipe: 0,
@@ -100,6 +105,8 @@ impl State {
     pub fn visible(&self) -> Visible {
         if self.fullscreen && !self.revealed {
             Visible::Hidden
+        } else if self.file_drag && self.base != Base::Expanded {
+            Visible::DropTarget
         } else if self.stashed && !self.revealed {
             // A popup comes out of the stash and takes the island back in
             // when it ends.
@@ -184,6 +191,9 @@ pub enum Event {
     EdgeRelease,
     /// It pushed against the edge for long enough.
     RevealElapsed,
+    /// Files dragged into the catch zone, or out of it; also sent after a
+    /// drop.
+    FileDrag(bool),
     /// A fullscreen app on this monitor wants the island hidden, or stopped.
     Fullscreen(bool),
     /// An app with a `strip` rule came to the front on this monitor, or left.
@@ -223,6 +233,32 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
     let mut next = state;
     let mut effects = Vec::new();
     match event {
+        Event::FileDrag(on) => {
+            let refused = next.fullscreen && !next.revealed || next.strip_rests();
+            if on && !refused {
+                next.file_drag = true;
+                // The prompt is not a hover: it must not open.
+                if next.base == Base::Peek {
+                    next.base = Base::Compact;
+                    next.revealed = false;
+                }
+                next.drag = false;
+                if next.pressing {
+                    next.pressing = false;
+                    effects.push(Effect::CancelRevealTimer);
+                    effects.push(Effect::Press(false));
+                }
+                effects.push(Effect::CancelHoverTimer);
+            } else if !on && next.file_drag {
+                next.file_drag = false;
+                next.drag = false;
+                if next.base != Base::Expanded {
+                    next.pointer_over = false;
+                }
+            }
+        }
+        // The drag is not the pointer resting there.
+        Event::PointerEnter if next.file_drag && next.base != Base::Expanded => {}
         Event::PointerEnter => {
             next.pointer_over = true;
             // On a popup of a stashed island: it is only there to be read.
@@ -337,7 +373,7 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
             }
         }
         Event::GhostModifier(down) => next.modifier = down,
-        Event::Drag(on) => next.drag = on,
+        Event::Drag(on) => next.drag = on && !next.file_drag,
         Event::StashHotkey => {
             next.stashed = !next.stashed;
             // Stashing puts away the popup that is up as well.

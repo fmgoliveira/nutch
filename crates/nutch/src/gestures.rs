@@ -14,8 +14,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_SYSTEM_CAPTURESTART, EVENT_SYSTEM_MOVESIZESTART, GetClassNameW, GetCursorPos,
-    GetSystemMetrics, GetWindowThreadProcessId, PostMessageW, SM_SWAPBUTTON, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WindowFromPoint,
+    GetSystemMetrics, GetWindowThreadProcessId, PostMessageW, SM_CXDRAG, SM_CYDRAG, SM_SWAPBUTTON,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WindowFromPoint,
 };
 
 use crate::window::WM_APP_GESTURE;
@@ -48,6 +48,18 @@ pub fn cursor() -> Option<(i32, i32)> {
     // SAFETY: a valid out pointer.
     unsafe { GetCursorPos(&mut point) }.ok()?;
     Some((point.x, point.y))
+}
+
+/// Whether the pointer has moved far enough from a press to be a drag.
+pub fn dragged(from: (i32, i32), to: (i32, i32)) -> bool {
+    // SAFETY: no preconditions.
+    let (x, y) = unsafe {
+        (
+            GetSystemMetrics(SM_CXDRAG).max(1),
+            GetSystemMetrics(SM_CYDRAG).max(1),
+        )
+    };
+    (to.0 - from.0).abs() >= x || (to.1 - from.1).abs() >= y
 }
 
 static TARGET: AtomicIsize = AtomicIsize::new(0);

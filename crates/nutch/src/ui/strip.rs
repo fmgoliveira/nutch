@@ -35,7 +35,7 @@ impl Strip {
 
     /// Follows the media; DWM extrapolates between its reports.
     pub fn update(&mut self, ctx: &Ctx) -> Result<()> {
-        self.bar.fill.set_color(ctx.accent, 1.0)?;
+        self.bar.fill.fill_with(&ctx.accents.solid)?;
         let playing = ctx
             .store
             .media

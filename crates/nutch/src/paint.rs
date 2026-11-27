@@ -1,6 +1,7 @@
 //! What drawing needs, recreated with the island windows so that a lost or
 //! replaced device is simply rebuilt.
 
+use nutch_render::draw::Accents;
 use nutch_render::glass;
 use nutch_render::graphics::Graphics;
 use nutch_render::text::TextEngine;
@@ -16,6 +17,7 @@ pub struct Paint {
     _device_watch: Option<DeviceWatch>,
     pub graphics: Graphics,
     pub text: TextEngine,
+    pub accents: Accents,
 }
 
 impl Paint {
@@ -37,6 +39,7 @@ impl Paint {
             _device_watch: device_watch,
             graphics,
             text: TextEngine::new()?,
+            accents: Accents::new(compositor)?,
         })
     }
 }

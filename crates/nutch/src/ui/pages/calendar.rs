@@ -63,6 +63,8 @@ pub struct Calendar {
     frame: Option<Frame>,
     /// The offset and selection on screen.
     shown: Option<(i32, Option<NaiveDate>)>,
+    /// What is on screen is in an accent that is gone.
+    stale: bool,
     layout: Layout,
     /// The date panel and the month's name, redrawn on every change.
     side: ContainerVisual,
@@ -84,6 +86,7 @@ impl Calendar {
             selected: None,
             frame: None,
             shown: None,
+            stale: false,
             layout: Layout::default(),
             side: empty()?,
             title: empty()?,
@@ -112,6 +115,10 @@ impl Calendar {
         (left..left + padding + panel).contains(&x) && (top..top + height).contains(&y)
     }
 
+    pub fn restyle(&mut self) {
+        self.stale = true;
+    }
+
     /// Back to today, for the next time the tile is seen.
     pub fn reset(&mut self) {
         self.offset = 0;
@@ -133,7 +140,7 @@ impl Calendar {
             self.shown = None;
         }
         let wanted = (self.offset, self.selected);
-        if self.shown == Some(wanted) {
+        if self.shown == Some(wanted) && !self.stale {
             return Ok(());
         }
         let from = self.shown.map(|(offset, _)| offset);
@@ -141,6 +148,7 @@ impl Calendar {
         self.draw_title(ctx, frame)?;
         self.draw_days(ctx, frame, from)?;
         self.shown = Some(wanted);
+        self.stale = false;
         Ok(())
     }
 
@@ -337,6 +345,9 @@ impl Calendar {
                     (t.color.track.color, t.color.track.opacity)
                 };
                 let circle = Panel::new(ctx.compositor, mark, mark, mark / 2.0, fill.0, fill.1)?;
+                if today {
+                    circle.fill_with(&ctx.accents.solid)?;
+                }
                 let x = column as f32 * layout.column + (layout.column - mark) / 2.0;
                 place(&circle.visual, x, y + (layout.row - mark) / 2.0)?;
                 children.InsertAtTop(&circle.visual)?;
@@ -428,6 +439,10 @@ impl DateCard {
             root: container(ctx.compositor, 0.0, 0.0)?,
             shown: None,
         })
+    }
+
+    pub fn restyle(&mut self) {
+        self.shown = None;
     }
 
     /// Draws the card at `rect` on the page if the day or the place changed.
@@ -530,6 +545,10 @@ impl Page for Month {
 
     fn update(&mut self, ctx: &Ctx) -> Result<()> {
         self.calendar.update(ctx, Self::rect(ctx))
+    }
+
+    fn restyle(&mut self) {
+        self.calendar.restyle();
     }
 
     fn tiles(&self) -> Vec<Visual> {

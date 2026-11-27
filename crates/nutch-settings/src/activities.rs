@@ -12,7 +12,7 @@ use crate::theme::palette;
 type Field = fn(&mut Activities) -> &mut ActivityOverride;
 
 /// Kind, its setting, name, key and icon.
-const KINDS: [(Kind, Field, &str, &str, char); 14] = [
+const KINDS: [(Kind, Field, &str, &str, char); 19] = [
     (
         Kind::MediaTrackChanged,
         |a| &mut a.media_track_changed,
@@ -68,6 +68,41 @@ const KINDS: [(Kind, Field, &str, &str, char); 14] = [
         "Claude usage",
         "claude.threshold",
         '\u{E99A}',
+    ),
+    (
+        Kind::ClaudeNeedsYou,
+        |a| &mut a.claude_needs_you,
+        "Claude needs you",
+        "claude.needs_you",
+        '\u{E99A}',
+    ),
+    (
+        Kind::ClaudeDone,
+        |a| &mut a.claude_done,
+        "Claude finished",
+        "claude.done",
+        '\u{E73E}',
+    ),
+    (
+        Kind::CallStarted,
+        |a| &mut a.call_started,
+        "Call started",
+        "call.started",
+        '\u{E717}',
+    ),
+    (
+        Kind::CallEnded,
+        |a| &mut a.call_ended,
+        "Call ended",
+        "call.ended",
+        '\u{E778}',
+    ),
+    (
+        Kind::ShelfAdded,
+        |a| &mut a.shelf_added,
+        "Files shelved",
+        "shelf.added",
+        '\u{E7B8}',
     ),
     (
         Kind::Notification,

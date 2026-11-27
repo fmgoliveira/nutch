@@ -4,6 +4,7 @@
 
 mod activities;
 mod app;
+mod claude;
 mod controls;
 mod document;
 mod fields;

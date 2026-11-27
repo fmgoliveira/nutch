@@ -15,6 +15,8 @@ Each monitor takes the profile named for its device (`\.\DISPLAY2`), else `prima
 
 Compact widget names: `workspaces`, `media`, `active_window`, `clock`, `wifi`, `bluetooth`, `language`, `battery`, and the optional stat rings `cpu` and `ram` (the widget's icon and a ring). CPU and memory are sampled every `widgets.stats.cpu_interval` and `ram_interval` while the System view is open or a ring is on screen. With a System view in some profile they, and the network, are otherwise sampled every 5 s so the sparklines are already full; nothing is redrawn meanwhile. Sparklines keep the last `widgets.stats.history` samples. The System view's GPU tiles (the Intel adapter first, then the NVIDIA one) are read every `widgets.stats.gpu_interval`, only while that view is open. The network tile reads every `widgets.traffic.interval` while open, and the disk tile (`widgets.stats.disk_volumes`, every 60 s; an empty list leaves the tile out).
 
+The `call`, `shelf` and `claude` views come on their own while there is a call, a parked file or a session, whether or not a profile lists them; listing one places it, and `hidden_views: [call, shelf, claude]` in a profile leaves it out there. The settings app's Layout page does both. On the closed island, `widgets.hidden` takes `shelf` (the glyph), `call` (the timer) and `claude` (the ring).
+
 ## Weather
 
 The Home view's right tile. With `widgets.weather.location: auto` Windows is asked for a coarse position, at most once per refresh and never more than every 10 minutes (D15); `{ lat, lon, name }` asks for none. Without a position the last known one is used, and with none the tile offers to open settings. The position, its name (D25) and the last forecast are cached in `%LOCALAPPDATA%\nutch\cache`. The forecast is fetched every `interval` (at least 1 minute) while the session is on, and 60 s after a failure.
@@ -55,6 +57,8 @@ Windows must allow access to notifications (Settings > Privacy & security > Noti
 
 A source whose command is missing stays silent. Checks run only while a profile has the Inbox view or `updates_badge`, wait while the session is locked or the screen off, and no process lives between them; the answers are cached, so a restart does not ask again early. A source is also asked again as soon as its "Update all" has run, and when the Inbox opens on updates found more than a minute ago, so that what was installed some other way goes too.
 
+winget offers some upgrades it then refuses (another install technology, or none that applies to this system). When "Update all" meets one, it is noted in `%LOCALAPPDATA%\nutch\cache\updates_refused.txt` and no longer counted until a newer version is offered. To silence a package without trying it, add its id or name to `widgets.updates.winget.exclude` (settings: Widgets, "winget skips").
+
 The Inbox lists the sources that have updates. "Update all" opens a terminal that stays open and upgrades the listed packages by name (so exclusions hold); for Windows Update it opens its Settings page. `updates_badge` shows while anything is pending, and once a day a popup (`activities.updates.available`) sums them up, 90 s after the first source answers.
 
 ## Tray
@@ -75,9 +79,17 @@ The `claude` widget is a ring of the 5-hour or 7-day usage (`widgets.claude.ring
 
 `scripts:` is a list of `{ id, command, mode, interval, render, slot, view }`; only `id` is required (`mode` defaults to `interval`, `interval` to 30s, `render` to `text`). `hooks: { enabled, port }` opens the local endpoint. The protocol is in [`SCRIPTS.md`](SCRIPTS.md).
 
-## File shelf, Claude sessions and calls
+## Claude Code sessions
 
-These blocks arrive with T44–T49 (D26–D28). `max_saved_mb` caps the copies of virtual files kept in `%LOCALAPPDATA%\nutch\shelf\`.
+With `hooks.enabled` and `widgets.claude.sessions.enabled`, what Claude Code's hooks post to `/claude` ([`SCRIPTS.md`](SCRIPTS.md)) is shown: the `claude` ring sweeps while a session works and carries a dot while one needs you, the `claude.needs_you` and `claude.done` popups come out, and the `claude` view lists up to `max_rows` (1 to 4) sessions, those that need you first, then those at work, then the idle ones, the latest prompted first, with the minutes since the last prompt, over the 5 h and 7 d usage. A click on a row brings up the terminal or editor it runs in, where one can be found. A session silent for `stale_after` (at least 1m) leaves. The view exists only while a session is known; a profile that does not list it in `views` gets it after the others. "Connect Claude Code" in the settings app (Widgets) adds the hooks.
+
+## Calls
+
+With `widgets.call.enabled`, a call is on while a program of `apps` (itself or the first of its parents that is listed), and not of `ignore`, uses a microphone for `start_after`; it ends `end_after` after the last such use stops. During a call the centre of the closed island shows the microphone and the timer (`show_timer`), a click on it mutes, and so does `mute_hotkey`, which Nutch holds only during a call (`hotkey_scope: call`) or all the time (`always`; without a call it mutes the default microphone). Mute is the system mute of the microphones the call uses; the stroke of the island turns red meanwhile. When the call ends, Nutch unmutes what it muted itself. The `call` view (first while a call is on, also in a profile that does not list it) has a mute tile, and the default output and input with their volumes and the devices to switch to; where Windows cannot be asked to switch, a click opens Sound settings. Popups: `call.started`, `call.ended` (the length), and mute changes as `audio.mic_mute`.
+
+## File shelf
+
+A file drag within `widgets.shelf.radius` (0 to 100 px; 0 is only over the island) turns the island into a drop prompt; dropping parks the files. Real files are only referred to. Virtual ones (an image out of a browser, a mail attachment) are copied to `%LOCALAPPDATA%\nutch\shelf\`, at most `max_saved_mb` in all, and deleted when they leave. The shelf holds `max_items` (1 to 200); past that the oldest leave. With `persist` it is saved to `shelf.json` beside it. While it holds files, the right of the closed island shows a glyph with the count (place it with the `shelf` widget, or list it in `widgets.hidden`), and the `shelf` view exists (also in a profile that does not list it). Dragging the glyph drags every file, dragging a tile that file; `remove_on_drag_out` says whether it then leaves: `moved` (default), `always` or `never`.
 
 ```yaml
 widgets:
