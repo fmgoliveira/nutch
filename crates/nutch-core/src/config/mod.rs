@@ -346,6 +346,8 @@ pub struct Activities {
     #[serde(rename = "claude.threshold")]
     pub claude_threshold: ActivityOverride,
     pub notification: ActivityOverride,
+    #[serde(rename = "updates.available")]
+    pub updates_available: ActivityOverride,
     #[serde(rename = "language.changed")]
     pub language_changed: ActivityOverride,
     #[serde(rename = "keyboard.lock_keys")]
@@ -518,12 +520,14 @@ impl Default for Winget {
 #[serde(default, deny_unknown_fields)]
 pub struct Scoop {
     pub interval: Dur,
+    pub exclude: Vec<String>,
 }
 
 impl Default for Scoop {
     fn default() -> Self {
         Scoop {
             interval: Dur::secs(4 * 3600),
+            exclude: Vec::new(),
         }
     }
 }
@@ -532,12 +536,15 @@ impl Default for Scoop {
 #[serde(default, deny_unknown_fields)]
 pub struct WindowsUpdate {
     pub interval: Dur,
+    /// Parts of titles.
+    pub exclude: Vec<String>,
 }
 
 impl Default for WindowsUpdate {
     fn default() -> Self {
         WindowsUpdate {
             interval: Dur::secs(24 * 3600),
+            exclude: Vec::new(),
         }
     }
 }

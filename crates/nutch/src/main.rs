@@ -31,6 +31,7 @@ mod session;
 mod system;
 mod tray;
 mod ui;
+mod update_all;
 mod window;
 mod winevents;
 

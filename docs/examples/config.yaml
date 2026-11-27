@@ -62,6 +62,7 @@ activities:            # per activity kind: enabled, duration, priority
   power.low:           { enabled: true, duration: 4.0s, priority: 5, at: [20, 10] }
   claude.threshold:    { enabled: true, duration: 3.0s, priority: 4, at: [80, 95] }
   notification:        { enabled: true, duration: 4.0s, priority: 4 }
+  updates.available:   { enabled: true, duration: 4.0s, priority: 1 }
   language.changed:    { enabled: true, duration: 1.2s, priority: 1 }
   keyboard.lock_keys:  { enabled: true, duration: 2.0s, priority: 3 }
   workspace.changed:   { enabled: false }

@@ -24,6 +24,7 @@ pub mod scripts;
 mod shell_icon;
 pub mod stats;
 pub mod traffic;
+pub mod updates;
 pub mod weather;
 mod wmi;
 mod wnf;

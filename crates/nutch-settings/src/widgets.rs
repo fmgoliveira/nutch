@@ -477,12 +477,29 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             "",
             &mut w.updates.scoop.interval,
         );
+        row(ui, '\u{E711}', "Scoop skips", "Names, with commas", |ui| {
+            list(ui, "scoop", &mut w.updates.scoop.exclude, 260.0);
+        });
         duration(
             ui,
             '\u{E895}',
             "Windows Update every",
             "",
             &mut w.updates.windows_update.interval,
+        );
+        row(
+            ui,
+            '\u{E711}',
+            "Windows skips",
+            "Parts of titles, with commas",
+            |ui| {
+                list(
+                    ui,
+                    "windows_update",
+                    &mut w.updates.windows_update.exclude,
+                    260.0,
+                );
+            },
         );
     });
     section(ui, "Controls view", |ui| {

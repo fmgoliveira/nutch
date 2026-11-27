@@ -32,6 +32,8 @@ pub enum Msg {
     Overlay(Option<crate::controls::Overlay>),
     /// The notification center.
     Notifications(crate::notifications::Inbox),
+    /// What one source has to update.
+    Updates(crate::updates::Source, Vec<crate::updates::Package>),
     /// The panel brightness, and whether it is a change.
     Brightness(u8, bool),
     /// The battery, or `None` without one.

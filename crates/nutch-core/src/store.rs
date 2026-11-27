@@ -105,6 +105,8 @@ pub struct Store {
     pub notifications: Option<crate::notifications::Inbox>,
     /// A notification arrived since the Inbox was last on screen.
     pub unread: bool,
+    /// What each source had to update when last asked.
+    pub updates: std::collections::BTreeMap<crate::updates::Source, Vec<crate::updates::Package>>,
     /// `None` until first read.
     pub bluetooth: Option<Bluetooth>,
     /// `None` until first read.

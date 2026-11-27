@@ -67,6 +67,7 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
         "active_window" => Some(boxed(active_window::Window::new(ctx))),
         "clock" => Some(boxed(clock::Clock::new(ctx))),
         "notifications_badge" => Some(boxed(badge::Badge::new(ctx, badge::Kind::Notifications))),
+        "updates_badge" => Some(boxed(badge::Badge::new(ctx, badge::Kind::Updates))),
         "workspaces" => Some(boxed(workspaces::Workspaces::new(ctx))),
         _ => ctx
             .config

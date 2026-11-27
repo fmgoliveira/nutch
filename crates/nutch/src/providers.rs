@@ -10,7 +10,7 @@ use nutch_core::tokens;
 use crate::ui::pages::inbox;
 use nutch_providers::{
     audio, bluetooth, brightness, claude, disk, dnd, glazewm, gpu, hooks, media, network,
-    notifications, power, scripts, stats, traffic, weather,
+    notifications, power, scripts, stats, traffic, updates, weather,
 };
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
@@ -144,6 +144,10 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         let (provider, handle) = notifications::NotificationsProvider::new(side);
         start(host, Box::new(provider), tx, config);
         commands.notifications = Some(handle);
+    }
+    if has_view(config, View::Inbox) || used(config, "updates_badge") {
+        let provider = updates::UpdatesProvider::new();
+        start(host, Box::new(provider), tx, config);
     }
     // Popups for notifications stay away while Do not disturb is on.
     if toggle("dnd") || inbox {

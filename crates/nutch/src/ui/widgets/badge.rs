@@ -16,10 +16,12 @@ use crate::ui::{Ctx, container, place};
 /// `docs/DESIGN.md#components`: the diameter of a badge.
 const DOT: f32 = 6.0;
 const BELL: char = '\u{EA8F}';
+const DOWNLOAD: char = '\u{E896}';
 
 #[derive(Clone, Copy)]
 pub enum Kind {
     Notifications,
+    Updates,
 }
 
 pub struct Badge {
@@ -54,6 +56,10 @@ impl Item for Badge {
     fn update(&mut self, ctx: &Ctx) -> Result<f32> {
         let (glyph, lit) = match self.kind {
             Kind::Notifications => (BELL, ctx.store.unread),
+            Kind::Updates => (
+                DOWNLOAD,
+                ctx.store.updates.values().any(|list| !list.is_empty()),
+            ),
         };
         if !lit {
             return Ok(0.0);
@@ -82,8 +88,7 @@ impl Item for Badge {
     }
 
     fn click(&mut self, _ctx: &Ctx, button: Button, _x: f32) -> Option<Action> {
-        (button == Button::Left).then_some(match self.kind {
-            Kind::Notifications => Action::ShowView(View::Inbox),
-        })
+        // Both kinds are summed up in the Inbox.
+        (button == Button::Left).then_some(Action::ShowView(View::Inbox))
     }
 }
