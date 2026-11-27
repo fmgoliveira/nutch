@@ -479,9 +479,11 @@ impl IslandWindow {
             .update(&ctx)
             .inspect_err(|err| log::warn!("compact: {err}"))
             .unwrap_or(false);
-        if !matches!(self.state.visible(), Visible::Expanded(_)) {
+        let open = matches!(self.state.visible(), Visible::Expanded(_));
+        if !open {
             content.pager.rest();
         }
+        content.pager.set_open(open);
         if let Err(err) = content.pager.update(&ctx) {
             log::warn!("pages: {err}");
         }

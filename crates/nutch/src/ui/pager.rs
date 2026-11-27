@@ -136,6 +136,12 @@ impl Pager {
         }
     }
 
+    pub fn set_open(&mut self, open: bool) {
+        for slot in &mut self.slots {
+            slot.page.set_open(open);
+        }
+    }
+
     pub fn update(&mut self, ctx: &Ctx) -> Result<()> {
         for slot in &mut self.slots {
             slot.page.update(ctx)?;

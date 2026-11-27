@@ -26,6 +26,10 @@ pub trait Page {
     /// The island height this view wants, in device-independent pixels.
     fn height(&self, ctx: &Ctx) -> f32;
 
+    /// Whether the island is open, told before every update, so that a view
+    /// with much to draw can wait until somebody looks.
+    fn set_open(&mut self, _open: bool) {}
+
     /// Redraws what changed.
     fn update(&mut self, ctx: &Ctx) -> Result<()>;
 
