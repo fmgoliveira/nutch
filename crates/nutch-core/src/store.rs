@@ -107,6 +107,10 @@ pub struct Store {
     pub unread: bool,
     /// What each source had to update when last asked.
     pub updates: std::collections::BTreeMap<crate::updates::Source, Vec<crate::updates::Package>>,
+    /// The networks in range, as last looked for.
+    pub wifi: crate::wifi::Scan,
+    /// The devices as last managed.
+    pub bluetooth_manage: crate::bluetooth::Manage,
     /// `None` until first read.
     pub bluetooth: Option<Bluetooth>,
     /// `None` until first read.

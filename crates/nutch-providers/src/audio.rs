@@ -209,7 +209,7 @@ impl Drop for Endpoint {
 }
 
 /// A string the system allocated, which this frees.
-fn take(text: PWSTR) -> String {
+pub(crate) fn take(text: PWSTR) -> String {
     // SAFETY: a null-terminated string from the system, freed once.
     unsafe {
         let owned = text.to_string().unwrap_or_default();
@@ -223,7 +223,7 @@ fn id_of(device: &IMMDevice) -> Option<String> {
     unsafe { device.GetId().ok().map(take) }
 }
 
-fn name_of(device: &IMMDevice) -> Option<String> {
+pub(crate) fn name_of(device: &IMMDevice) -> Option<String> {
     // SAFETY: plain COM calls on a live device.
     unsafe {
         let store = device.OpenPropertyStore(STGM_READ).ok()?;

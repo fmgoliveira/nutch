@@ -29,3 +29,6 @@ Status: **Decided** is final. **Pending** must not be implemented until resolved
 | D23 | Config path | Decided | `%USERPROFILE%\.config\nutch\config.yaml` (override with `--config` or `NUTCH_CONFIG`). |
 | D24 | License | Decided | None (private repository, all rights reserved). |
 | D25 | Weather place name | Decided | Reverse-geocode with OpenStreetMap Nominatim, only when the position moves more than 5 km; cached; generic User-Agent; failure shows the last name or "Current location". |
+| D26 | Undocumented Windows interfaces | Decided | Allowed where there is no public API, with the failure logged and the feature quietly absent: Do not disturb (`IQuietHoursSettings`, WNF), default audio device (`IPolicyConfig`), notification changes without the package event (WNF), power mode overlay. |
+| D27 | Tray hosting | Decided | A hook DLL of our own loaded into Explorer (`docs/research/tray.md`, option A), behind `widgets.tray.hook`. |
+| D28 | Controls view | Decided | Wi-Fi and Bluetooth are managed fully in the island. Their tiles, and the device lists of the sliders, grow over the view like the System tiles. |

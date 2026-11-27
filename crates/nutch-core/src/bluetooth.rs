@@ -1,6 +1,7 @@
 //! Bluetooth radio and connected devices.
 
 use crate::config::Bluetooth as Settings;
+use crate::secret::Secret;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Device {
@@ -15,6 +16,63 @@ pub struct Bluetooth {
     pub radio_on: Option<bool>,
     /// Connected devices, by name.
     pub devices: Vec<Device>,
+}
+
+/// A device this PC has been paired with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Paired {
+    pub id: String,
+    pub name: String,
+    pub connected: bool,
+    pub battery: Option<u8>,
+    /// Windows can be asked to connect audio devices; others connect when
+    /// they are switched on.
+    pub audio: bool,
+}
+
+/// A device in range that could be paired.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Nearby {
+    pub id: String,
+    pub name: String,
+}
+
+/// What a pairing under way asks of the user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Prompt {
+    /// Does the device show this number?
+    Confirm { name: String, pin: String },
+    /// Type the device's PIN here.
+    Enter { name: String },
+    /// Type this number on the device.
+    Show { name: String, pin: String },
+}
+
+/// What the Controls view manages, while it is open.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Manage {
+    /// Connected first, then by name.
+    pub paired: Vec<Paired>,
+    /// By name.
+    pub nearby: Vec<Nearby>,
+    /// The id of a device being paired or connected.
+    pub busy: Option<String>,
+    /// The name of the last device something failed for.
+    pub failed: Option<String>,
+    pub prompt: Option<Prompt>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Command {
+    /// The list is on screen (`true`) or gone.
+    Watch(bool),
+    Connect(String),
+    Disconnect(String),
+    Remove(String),
+    Pair(String),
+    /// The answer to a [`Prompt`]: refused, or accepted with the PIN if one
+    /// was asked for.
+    Answer(Option<Secret>),
 }
 
 pub const ICON: char = '\u{E702}';

@@ -38,7 +38,7 @@ use windows::Win32::System::WinRT::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetCursorPos, GetMessageW, KillTimer, MSG, PostQuitMessage, SetTimer,
-    TranslateMessage, WM_HOTKEY, WM_INPUT, WM_MOUSEMOVE, WM_TIMER,
+    TranslateMessage, WM_CHAR, WM_HOTKEY, WM_INPUT, WM_MOUSEMOVE, WM_TIMER,
 };
 use windows::core::Result;
 
@@ -59,6 +59,7 @@ use crate::paint::Paint;
 use crate::power_actions;
 use crate::providers::{self, Commands};
 use crate::system;
+use crate::text_input::TextInput;
 use crate::tray::{self, Menu};
 use crate::ui::Shared;
 use crate::update_all;
@@ -140,6 +141,8 @@ struct App {
     announced: Option<String>,
     /// The countdown to the next summary runs.
     summing: bool,
+    /// The island taking typed text, and the window that has the keyboard.
+    typing: Option<(usize, TextInput)>,
     /// A menu to show once the application is no longer borrowed.
     menu: Option<Menu>,
     /// The lock keys as last read.
@@ -191,6 +194,9 @@ impl App {
         }
         self.islands.clear();
         self.held = None;
+        if let Some((_, input)) = self.typing.take() {
+            input.close();
+        }
         self.paint = None;
         if self.hidden {
             self.watch_expanded();
@@ -350,6 +356,18 @@ impl App {
                 }
             }
             Action::ShowView(view) => self.show_view(view),
+            Action::Wifi(command) => {
+                if let Some(network) = &self.commands.network {
+                    network.wifi(command);
+                }
+                self.refresh();
+            }
+            Action::Bluetooth(command) => {
+                if let Some(bluetooth) = &self.commands.bluetooth {
+                    bluetooth.manage(command);
+                }
+                self.refresh();
+            }
             Action::UpdateAll(source) => {
                 self.broadcast(Event::Escape);
                 let packages = self
@@ -369,6 +387,8 @@ impl App {
             }
             Action::Settings(page) => open_settings(Some(page)),
         }
+        // A click may have opened or closed a line to type in.
+        self.watch_typing();
     }
 
     /// Opens the island under the pointer on `view`. Without that view there,
@@ -479,11 +499,64 @@ impl App {
         self.islands.iter().any(|w| w.showing(View::Controls))
     }
 
+    /// Gives the keyboard to the input window while a view wants text, and
+    /// back to whoever had it once it no longer does.
+    fn watch_typing(&mut self) {
+        let wanted = self.islands.iter().position(IslandWindow::typing);
+        match (wanted, &self.typing) {
+            (Some(island), None) => match TextInput::new() {
+                Ok(input) => self.typing = Some((island, input)),
+                Err(err) => log::warn!("cannot take the keyboard: {err}"),
+            },
+            (None, Some(_)) => {
+                if let Some((island, input)) = self.typing.take() {
+                    input.close();
+                    // The collapse that was held back happens now.
+                    let away = self.islands.get(island).is_some_and(|w| {
+                        gestures::cursor().is_some_and(|(x, y)| !w.contains(x, y))
+                    });
+                    if away {
+                        self.event(island, Event::PointerLeave);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// One typed character, to the view that asked for them.
+    fn typed(&mut self, key: char) {
+        let Some(island) = self.typing.as_ref().map(|(island, _)| *island) else {
+            return;
+        };
+        // Ctrl+V.
+        let keys: Vec<char> = if key == '\u{16}' {
+            crate::text_input::clipboard()
+                .unwrap_or_default()
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect()
+        } else {
+            vec![key]
+        };
+        for key in keys {
+            if let Some(action) = self.with_island(island, |window, shared| window.key(shared, key))
+            {
+                self.act(action);
+            }
+        }
+        self.watch_typing();
+    }
+
     fn event(&mut self, island: usize, event: Event) {
         let Some(window) = self.islands.get_mut(island) else {
             return;
         };
         let was_open = window.expanded();
+        // While a line is typed the island stays put, wherever the pointer is.
+        if event == Event::PointerLeave && window.typing() {
+            return;
+        }
         for effect in window.handle(event, &self.config) {
             self.effect(island, effect);
         }
@@ -492,11 +565,21 @@ impl App {
             self.refresh();
         }
         if was_open && self.islands.get(island).is_some_and(|w| !w.expanded()) {
+            // Nobody looks at the lists any more.
+            if let Some(network) = &self.commands.network {
+                network.close();
+            }
+            if let Some(bluetooth) = &self.commands.bluetooth {
+                bluetooth.manage(nutch_core::bluetooth::Command::Watch(false));
+            }
+            self.store.wifi = Default::default();
+            self.store.bluetooth_manage = Default::default();
             let wait = tokens::get().motion.content.out_ms + SETTLE_AFTER_MS;
             self.arm(SETTLE_TIMER, wait as u32);
         }
         self.watch_expanded();
         self.watch_gestures();
+        self.watch_typing();
         self.mark_read();
     }
 
@@ -596,6 +679,10 @@ impl App {
 
     fn win_event(&mut self, kind: usize) {
         if kind == winevents::FOREGROUND {
+            // Another window took the keyboard: the line is given up.
+            if self.typing.as_ref().is_some_and(|(_, input)| input.lost()) {
+                self.typed('\u{1b}');
+            }
             if let Some(events) = &mut self.win_events {
                 events.follow_foreground();
             }
@@ -884,6 +971,8 @@ impl App {
                 self.event(island, Event::OpenHotkey);
             }
             hotkeys::STASH => self.broadcast(Event::StashHotkey),
+            // While a line is typed, Esc only gives up on it.
+            hotkeys::ESCAPE if self.typing.is_some() => self.typed('\u{1b}'),
             hotkeys::ESCAPE => self.broadcast(Event::Escape),
             _ => return false,
         }
@@ -940,6 +1029,14 @@ impl App {
             Msg::Bluetooth(state) => self.on_bluetooth(state),
             Msg::Notifications(inbox) => self.on_notifications(inbox),
             Msg::Updates(source, packages) => self.on_updates(source, packages),
+            Msg::WifiScan(scan) => {
+                self.store.wifi = scan;
+                self.refresh();
+            }
+            Msg::BluetoothManage(manage) => {
+                self.store.bluetooth_manage = manage;
+                self.refresh();
+            }
             Msg::Devices(devices) => {
                 self.store.devices = devices;
                 self.refresh();
@@ -1532,6 +1629,15 @@ impl App {
             // Dispatched too, so the system can release the input.
             return false;
         }
+        if let Some((_, input)) = &self.typing
+            && message.hwnd == input.hwnd()
+            && message.message == WM_CHAR
+        {
+            if let Some(key) = char::from_u32(message.wParam.0 as u32) {
+                self.typed(key);
+            }
+            return true;
+        }
         if !self.edge_message(message) {
             self.pointer_message(message);
         }
@@ -1680,6 +1786,7 @@ pub fn run(config: Config) -> Result<()> {
         hidden: false,
         tray: None,
         held: None,
+        typing: None,
         announced: None,
         summing: false,
         seen: BTreeSet::new(),

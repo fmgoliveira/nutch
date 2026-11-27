@@ -28,6 +28,10 @@ pub enum Action {
     Layout(isize),
     /// Remove these from the notification center.
     Dismiss(Vec<u32>),
+    /// Something for the Wi-Fi networks.
+    Wifi(crate::wifi::Command),
+    /// Something for the Bluetooth devices.
+    Bluetooth(crate::bluetooth::Command),
     /// Run a source's "Update all".
     UpdateAll(crate::updates::Source),
     /// Open the island on this view.

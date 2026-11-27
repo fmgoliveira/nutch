@@ -29,6 +29,7 @@ mod power_actions;
 mod providers;
 mod session;
 mod system;
+mod text_input;
 mod tray;
 mod ui;
 mod update_all;

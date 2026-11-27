@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
-use nutch_core::bluetooth::{Bluetooth, Device};
+use nutch_core::bluetooth::{Bluetooth, Command, Device};
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice};
@@ -17,6 +17,8 @@ use windows::Foundation::{IPropertyValue, TypedEventHandler};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::{HSTRING, IInspectable, Interface};
 use windows_collections::{IIterable, IMapView};
+
+use crate::bt_manage::{self, Manager};
 
 /// The device battery level, in the property-key form the query syntax accepts.
 /// It is present only where Windows knows it.
@@ -38,6 +40,8 @@ enum Signal {
     Listed,
     Radio,
     Toggle,
+    Manage(Command),
+    Managed(bt_manage::Event),
     Stop,
 }
 
@@ -49,6 +53,10 @@ impl Commands {
     pub fn toggle(&self) {
         // The receiver only goes away on shutdown.
         let _ = self.0.send(Signal::Toggle);
+    }
+
+    pub fn manage(&self, command: Command) {
+        let _ = self.0.send(Signal::Manage(command));
     }
 }
 
@@ -210,8 +218,21 @@ fn run(tx: &Sender<Msg>, signals: &Sender<Signal>, receiver: &Receiver<Signal>) 
     let mut devices: BTreeMap<String, Device> = BTreeMap::new();
     let mut listing = watchers.len();
     let mut last = None;
+    // The management speaks on a channel of its own, passed on to this one.
+    let mut manager = Manager::default();
+    let (tell, told) = mpsc::channel();
+    let forward = signals.clone();
+    thread::spawn(move || {
+        for event in told {
+            if forward.send(Signal::Managed(event)).is_err() {
+                break;
+            }
+        }
+    });
     while let Ok(signal) = receiver.recv() {
         match signal {
+            Signal::Manage(command) => manager.run(command, &tell),
+            Signal::Managed(event) => manager.hear(event),
             Signal::Added { id, device } => {
                 devices.insert(id, device);
             }
@@ -239,6 +260,15 @@ fn run(tx: &Sender<Msg>, signals: &Sender<Signal>, receiver: &Receiver<Signal>) 
         // connected, so that it does not read as new connections.
         if listing > 0 {
             continue;
+        }
+        let connected = devices
+            .iter()
+            .map(|(id, device)| (id.clone(), device.battery))
+            .collect();
+        if let Some(manage) = manager.report(&connected)
+            && tx.send(Msg::BluetoothManage(manage)).is_err()
+        {
+            break;
         }
         let state = Bluetooth {
             radio_on: radio

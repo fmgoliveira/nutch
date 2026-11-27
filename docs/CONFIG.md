@@ -23,9 +23,15 @@ The Home view's right tile. With `widgets.weather.location: auto` Windows is ask
 
 `widgets.controls` lists, in order, what the Controls view shows; unknown names are ignored and whatever the machine does not have is left out.
 
-- `toggles`: `wifi` and `bluetooth` (the radios), `dnd` (Do not disturb) and `mic_mute`. A right click on one opens its Windows settings.
-- `sliders`: `volume`, `brightness` (internal panels only) and `mic`. Dragging, clicking or the wheel (steps of 2) sets them; the chevron of volume and mic lists the devices, and a click makes one the default.
+- `toggles`: `wifi`, `bluetooth`, `dnd` (Do not disturb) and `mic_mute`. DND and mic mute switch on a click; their right click opens Windows settings. A click on Wi-Fi or Bluetooth grows it over the view (a right click switches the radio; the grown header has the switch and a button to Windows settings).
+- `sliders`: `volume`, `brightness` (internal panels only) and `mic`. Dragging, clicking or the wheel (steps of 2) sets them; the chevron of volume and mic grows the device list, and a click makes one the default.
 - `power`: `lock`, `sleep`, `restart` and `shutdown`. Restart and shutdown need a second click within 3 s.
+
+**Wi-Fi** lists the networks in range: click one to join (a new secured network asks for the password in place; Enter sends, Esc gives up, Ctrl+V pastes), the cross disconnects, and the bin forgets a saved one (twice within 3 s). Company (802.1X) networks open Windows settings. Windows lists networks only with location access.
+
+**Bluetooth** lists paired devices and, while open, what is nearby. A click pairs a nearby device, answering its PIN questions in place. Audio devices can be connected; others connect when they are switched on. The cross disconnects, the bin removes (twice within 3 s).
+
+While a line is typed, a window of Nutch's own off the screen has the keyboard, and the island stays open.
 
 Below them are the keyboard layouts (only with more than one), the battery (percent, watts, time left) and the Windows power mode.
 
