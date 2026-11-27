@@ -39,6 +39,18 @@ New notifications also pop up (`activities.notification`), except while Do not d
 
 Windows must allow access to notifications (Settings > Privacy & security > Notifications). `tools/dev-cert.ps1` gives a local build the package identity of D22. Windows hands the list over slowly, about 70 ms for each notification it holds, so popups trail Windows' banner by a few seconds when the notification center is full.
 
+## Updates
+
+`widgets.updates` has a block per source, each with `interval` (at least 5m) and `exclude`:
+
+- `winget`: `winget upgrade --include-unknown`; `exclude` takes ids or names.
+- `scoop`: `scoop update` (refreshes the buckets, upgrades nothing) and `scoop status`; held apps are left out; `exclude` takes names.
+- `windows_update`: the Windows Update agent's search for software not installed; `exclude` takes parts of titles.
+
+A source whose command is missing stays silent. Checks run only while a profile has the Inbox view or `updates_badge`, wait while the session is locked or the screen off, and no process lives between them; the answers are cached, so a restart does not ask again early.
+
+The Inbox lists the sources that have updates. "Update all" opens a terminal that stays open and upgrades the listed packages by name (so exclusions hold); for Windows Update it opens its Settings page. `updates_badge` shows while anything is pending, and once a day a popup (`activities.updates.available`) sums them up, 90 s after the first source answers.
+
 ## Claude usage
 
 The `claude` widget is a ring of the 5-hour or 7-day usage (`widgets.claude.ring`); right-click switches, middle-click fetches now, and a dot marks figures that are stale because Claude Code's token has expired. Nutch reads the token from `%CLAUDE_CONFIG_DIR%` or `~/.claude/.credentials.json`, never renews or logs it, and sends it only to `api.anthropic.com`. It asks every `interval`, unless the cached answer is younger than `cache_ttl`. Without a credentials file the widget and its System view tile are absent. The `claude.threshold` popup fires when the 5-hour, 7-day or a per-model limit goes up past a level of `activities.claude.threshold.at`, or of `widgets.claude.thresholds` when `at` is not set.
@@ -116,6 +128,7 @@ activities:            # per activity kind: enabled, duration, priority
   power.low:           { enabled: true, duration: 4.0s, priority: 5, at: [20, 10] }
   claude.threshold:    { enabled: true, duration: 3.0s, priority: 4, at: [80, 95] }
   notification:        { enabled: true, duration: 4.0s, priority: 4 }
+  updates.available:   { enabled: true, duration: 4.0s, priority: 1 }
   language.changed:    { enabled: true, duration: 1.2s, priority: 1 }
   keyboard.lock_keys:  { enabled: true, duration: 2.0s, priority: 3 }
   workspace.changed:   { enabled: false }

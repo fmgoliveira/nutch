@@ -28,6 +28,7 @@ use nutch_core::shape::Variant;
 use nutch_core::store::{Audio, Pixels, Store};
 use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens::{self, Rgb};
+use nutch_core::updates::{self, Package, Source};
 use nutch_providers::audio;
 use windows::System::DispatcherQueueController;
 use windows::UI::Composition::Compositor;
@@ -60,11 +61,18 @@ use crate::providers::{self, Commands};
 use crate::system;
 use crate::tray::{self, Menu};
 use crate::ui::Shared;
+use crate::update_all;
 use crate::window::{self, REBUILD_TIMER, Window, session_event};
 use crate::winevents::{self, WinEvents};
 
 /// The icon of Claude: the font has no logo, so its robot stands in.
 const CLAUDE: char = '\u{E99A}';
+/// One-shot controller timer that sums up the updates once the other sources
+/// have had time to answer too.
+const UPDATES_TIMER: usize = 9;
+const UPDATES_DELAY_MS: u32 = 90_000;
+/// The icon of pending updates.
+const DOWNLOAD: char = '\u{E896}';
 /// The icon of a layout switch.
 const KEYBOARD: char = '\u{E765}';
 /// `WM_MOUSELEAVE`, which lives in a feature module of its own.
@@ -128,6 +136,10 @@ struct App {
     held: Option<(usize, bool)>,
     /// The notifications that have been on screen.
     seen: BTreeSet<u32>,
+    /// The day the updates were last summed up.
+    announced: Option<String>,
+    /// The countdown to the next summary runs.
+    summing: bool,
     /// A menu to show once the application is no longer borrowed.
     menu: Option<Menu>,
     /// The lock keys as last read.
@@ -338,6 +350,15 @@ impl App {
                 }
             }
             Action::ShowView(view) => self.show_view(view),
+            Action::UpdateAll(source) => {
+                self.broadcast(Event::Escape);
+                let packages = self
+                    .store
+                    .updates
+                    .get(&source)
+                    .map_or(&[][..], Vec::as_slice);
+                update_all::run(source, packages);
+            }
             Action::Handled => {}
             Action::Open(address) => system::open(&address),
             Action::OpenApp(id) => open_app::open(&id),
@@ -405,6 +426,45 @@ impl App {
                 },
             );
         }
+    }
+
+    /// Keeps what a source has to update.
+    fn on_updates(&mut self, source: Source, packages: Vec<Package>) {
+        let pending = !packages.is_empty();
+        self.store.updates.insert(source, packages);
+        self.refresh();
+        let today = Local::now().date_naive().to_string();
+        if pending && !self.summing && self.announced.as_deref() != Some(today.as_str()) {
+            self.summing = true;
+            self.arm(UPDATES_TIMER, UPDATES_DELAY_MS);
+        }
+    }
+
+    /// Sums up the pending updates, the first time of the day.
+    fn announce_updates(&mut self) {
+        self.summing = false;
+        let today = Local::now().date_naive().to_string();
+        let text = updates::summary(
+            self.store
+                .updates
+                .iter()
+                .map(|(source, list)| (source, list.len())),
+        );
+        if text.is_empty() {
+            return;
+        }
+        if update_all::announced().as_deref() != Some(today.as_str()) {
+            update_all::remember(&today);
+            self.activity(
+                Kind::UpdatesAvailable,
+                Payload::Status {
+                    icon: DOWNLOAD,
+                    text,
+                    color: None,
+                },
+            );
+        }
+        self.announced = Some(today);
     }
 
     fn audio(&self, command: audio::Command) {
@@ -875,6 +935,7 @@ impl App {
             Msg::Battery(battery) => self.on_battery(battery),
             Msg::Bluetooth(state) => self.on_bluetooth(state),
             Msg::Notifications(inbox) => self.on_notifications(inbox),
+            Msg::Updates(source, packages) => self.on_updates(source, packages),
             Msg::Devices(devices) => {
                 self.store.devices = devices;
                 self.refresh();
@@ -1516,6 +1577,11 @@ impl App {
                 let _ = unsafe { KillTimer(controller, SETTLE_TIMER) };
                 self.refresh();
             }
+            UPDATES_TIMER => {
+                // SAFETY: this countdown fires once.
+                let _ = unsafe { KillTimer(controller, UPDATES_TIMER) };
+                self.announce_updates();
+            }
             LOCK_TIMER => {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, LOCK_TIMER) };
@@ -1610,6 +1676,8 @@ pub fn run(config: Config) -> Result<()> {
         hidden: false,
         tray: None,
         held: None,
+        announced: None,
+        summing: false,
         seen: BTreeSet::new(),
         menu: None,
         scheduler: Scheduler::default(),

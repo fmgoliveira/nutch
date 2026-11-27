@@ -28,6 +28,8 @@ pub enum Action {
     Layout(isize),
     /// Remove these from the notification center.
     Dismiss(Vec<u32>),
+    /// Run a source's "Update all".
+    UpdateAll(crate::updates::Source),
     /// Open the island on this view.
     ShowView(View),
     /// Taken care of by the view itself.

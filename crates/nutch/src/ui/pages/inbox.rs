@@ -6,6 +6,7 @@ use nutch_core::action::Action;
 use nutch_core::hit::Button;
 use nutch_core::notifications::{Inbox as Notes, Notification, grouped};
 use nutch_core::text::TypeToken;
+use nutch_core::updates::{Package, Source};
 use nutch_render::anim;
 use nutch_render::draw::{Panel, v2};
 use nutch_render::text::TextVisual;
@@ -34,6 +35,7 @@ const PADDING: f32 = 14.0;
 const CLOSE: char = '\u{E711}';
 const CLEAR: char = '\u{E74D}';
 const BELL: char = '\u{EA8F}';
+const DOWNLOAD: char = '\u{E896}';
 const DENIED: char = '\u{E7ED}';
 
 /// Where something is on the list, before scrolling.
@@ -46,6 +48,11 @@ struct Row {
     cross: TextVisual,
 }
 
+/// The pending updates of each source that has some.
+type Pending = Vec<(Source, Vec<Package>)>;
+/// What was drawn: the notifications and the pending updates.
+type Drawn = (Option<Notes>, Pending);
+
 pub struct Inbox {
     root: ContainerVisual,
     /// Clips the list; the list moves under it.
@@ -57,7 +64,9 @@ pub struct Inbox {
     view: (f32, f32),
     content: f32,
     scroll: f32,
-    shown: Option<Notes>,
+    shown: Option<Drawn>,
+    /// The "Update all" buttons, by their place on the list.
+    updates: Vec<(f32, f32, Source)>,
     /// The "clear all" button: left, top and side.
     clear: Option<(f32, f32, f32)>,
     height: f32,
@@ -85,6 +94,7 @@ impl Inbox {
             content: 0.0,
             scroll: 0.0,
             shown: None,
+            updates: Vec::new(),
             clear: None,
             height: size.min_height,
         };
@@ -205,16 +215,90 @@ impl Inbox {
         Ok(top + height + ctx.px(ROW_GAP))
     }
 
-    fn build(&mut self, ctx: &Ctx, notes: Option<&Notes>) -> Result<()> {
+    /// A source with updates: how many, which, and the button that runs them.
+    fn update_row(
+        &mut self,
+        ctx: &Ctx,
+        source: Source,
+        packages: &[Package],
+        top: f32,
+    ) -> Result<f32> {
+        let t = &ctx.tokens;
+        let padding = ctx.px(t.island.padding);
+        let width = ctx.px(t.size.expanded.width) - 2.0 * padding;
+        let height = ctx.px(ROW);
+        let inset = ctx.px(PADDING) / 2.0;
+        let children = self.list.Children()?;
+        let back = Panel::new(
+            ctx.compositor,
+            width,
+            height,
+            ctx.px(t.radius.control),
+            t.color.tile.color,
+            t.color.tile.opacity,
+        )?;
+        place(&back.visual, padding, top)?;
+        children.InsertAtTop(&back.visual)?;
+        let side = ctx.px(ICON);
+        let count = ctx.label(
+            &packages.len().to_string(),
+            TypeToken::DisplayMd,
+            ctx.primary(),
+            None,
+        )?;
+        place(
+            count.visual(),
+            padding + inset + (side - count.size().0) / 2.0,
+            top + (height - count.size().1) / 2.0,
+        )?;
+        children.InsertAtTop(count.visual())?;
+
+        let gap = ctx.px(t.island.gap);
+        let button = ctx.px(BUTTON);
+        let x = padding + inset + side + gap;
+        let room = (padding + width - x - button - gap) / ctx.scale;
+        let title = ctx.label(source.name(), TypeToken::Body, ctx.primary(), Some(room))?;
+        let names = packages
+            .iter()
+            .map(|package| package.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let names = ctx.label(&names, TypeToken::Caption, ctx.secondary(), Some(room))?;
+        let y = top + ((height - title.size().1 - names.size().1) / 2.0).round();
+        place(title.visual(), x, y)?;
+        place(names.visual(), x, y + title.size().1)?;
+        children.InsertAtTop(title.visual())?;
+        children.InsertAtTop(names.visual())?;
+
+        let icon = glyph(ctx, DOWNLOAD, TypeToken::IconToggle, ctx.primary())?;
+        let (w, h) = icon.size();
+        let left = padding + width - button - inset;
+        place(
+            icon.visual(),
+            left + (button - w) / 2.0,
+            top + (height - h) / 2.0,
+        )?;
+        children.InsertAtTop(icon.visual())?;
+        self.updates.push((top, left, source));
+        Ok(top + height + ctx.px(ROW_GAP))
+    }
+
+    fn build(
+        &mut self,
+        ctx: &Ctx,
+        notes: Option<&Notes>,
+        pending: &[(Source, Vec<Package>)],
+    ) -> Result<()> {
         self.list.Children()?.RemoveAll()?;
         self.header.Children()?.RemoveAll()?;
         self.rows.clear();
+        self.updates.clear();
         self.clear = None;
         self.content = 0.0;
         self.view = (0.0, 0.0);
 
         let list = notes.map_or(&[][..], Notes::list);
-        if list.is_empty() {
+        if list.is_empty() && pending.is_empty() {
             self.height = match notes {
                 Some(Notes::Denied) => self.empty(
                     ctx,
@@ -231,15 +315,17 @@ impl Inbox {
         let width = ctx.px(t.size.expanded.width);
         let header = ctx.px(HEADER);
         let button = ctx.px(BUTTON);
-        let clear = glyph(ctx, CLEAR, TypeToken::Icon, ctx.secondary())?;
-        let left = width - padding - button;
-        place(
-            clear.visual(),
-            left + (button - clear.size().0) / 2.0,
-            padding + (header - clear.size().1) / 2.0,
-        )?;
-        self.header.Children()?.InsertAtTop(clear.visual())?;
-        self.clear = Some((left, padding, button));
+        if !list.is_empty() {
+            let clear = glyph(ctx, CLEAR, TypeToken::Icon, ctx.secondary())?;
+            let left = width - padding - button;
+            place(
+                clear.visual(),
+                left + (button - clear.size().0) / 2.0,
+                padding + (header - clear.size().1) / 2.0,
+            )?;
+            self.header.Children()?.InsertAtTop(clear.visual())?;
+            self.clear = Some((left, padding, button));
+        }
 
         let mut top = 0.0;
         for group in grouped(list) {
@@ -261,6 +347,20 @@ impl Inbox {
                 top = self.row(ctx, notification, top)?;
             }
         }
+        if !pending.is_empty() {
+            let line = ctx.px(GROUP);
+            let name = ctx.label("Updates", TypeToken::Caption, ctx.secondary(), None)?;
+            place(
+                name.visual(),
+                padding + ctx.px(PADDING) / 2.0,
+                top + (line - name.size().1) / 2.0,
+            )?;
+            self.list.Children()?.InsertAtTop(name.visual())?;
+            top += line;
+            for (source, packages) in pending {
+                top = self.update_row(ctx, *source, packages, top)?;
+            }
+        }
         self.content = top;
 
         // The list starts level with the clear button, so the first app's name
@@ -275,6 +375,20 @@ impl Inbox {
         self.window.SetSize(v2(width, shown))?;
         let scroll = self.scroll;
         self.scroll_to(ctx, scroll, false)
+    }
+
+    /// The "Update all" button at a point of the page.
+    fn update_at(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Source> {
+        let (top, height) = self.view;
+        if y < top || y >= top + height {
+            return None;
+        }
+        let y = y - top + self.scroll;
+        let row = ctx.px(ROW);
+        self.updates
+            .iter()
+            .find(|&&(at, left, _)| y >= at && y < at + row && x >= left)
+            .map(|&(.., source)| source)
     }
 
     /// The row at a point of the page.
@@ -313,17 +427,30 @@ impl Page for Inbox {
     }
 
     fn update(&mut self, ctx: &Ctx) -> Result<()> {
-        let notes = ctx.store.notifications.as_ref();
-        if self.shown.as_ref() == notes && notes.is_some() {
+        let pending: Pending = ctx
+            .store
+            .updates
+            .iter()
+            .filter(|(_, packages)| !packages.is_empty())
+            .map(|(source, packages)| (*source, packages.clone()))
+            .collect();
+        let wanted = (ctx.store.notifications.clone(), pending);
+        if self.shown.as_ref() == Some(&wanted) {
             return Ok(());
         }
-        self.build(ctx, notes)?;
-        self.shown = notes.cloned();
+        self.build(ctx, wanted.0.as_ref(), &wanted.1)?;
+        self.shown = Some(wanted);
         Ok(())
     }
 
-    fn click(&mut self, _ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {
-        if self.shown == Some(Notes::Denied) {
+    fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {
+        if button == Button::Left
+            && let Some(source) = self.update_at(ctx, x, y)
+        {
+            return Some(Action::UpdateAll(source));
+        }
+        let denied = matches!(&self.shown, Some((Some(Notes::Denied), _)));
+        if denied && self.updates.is_empty() {
             return (button == Button::Left)
                 .then(|| Action::Open("ms-settings:privacy-notifications".to_owned()));
         }

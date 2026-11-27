@@ -22,6 +22,8 @@ pub enum Kind {
     PowerLow,
     ClaudeThreshold,
     Notification,
+    /// The daily word on pending updates.
+    UpdatesAvailable,
     LanguageChanged,
     /// Caps Lock, Num Lock or Insert.
     LockKeys,
@@ -98,6 +100,7 @@ pub fn rules(kind: Kind, config: &Config) -> Option<(u8, u64)> {
         Kind::PowerLow => (&a.power_low, true, p.warning, ms.notification),
         Kind::ClaudeThreshold => (&a.claude_threshold, true, p.notification, 3000),
         Kind::Notification => (&a.notification, true, p.notification, ms.notification),
+        Kind::UpdatesAvailable => (&a.updates_available, true, p.info, ms.notification),
         Kind::LanguageChanged => (&a.language_changed, true, p.info, ms.hud),
         Kind::LockKeys => (&a.keyboard_lock_keys, true, p.hud, 2000),
         Kind::WorkspaceChanged => (&a.workspace_changed, false, p.info, ms.hud),
