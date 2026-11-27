@@ -1571,7 +1571,9 @@ dependencies = [
  "nutch-core",
  "nutch-providers",
  "nutch-render",
+ "serde_json",
  "windows",
+ "windows-core",
  "windows-numerics",
 ]
 

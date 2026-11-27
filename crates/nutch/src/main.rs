@@ -10,6 +10,7 @@ mod debug_keys;
 mod debug_pipe;
 #[cfg(debug_assertions)]
 mod debug_provider;
+mod drop_target;
 mod foreground;
 mod gestures;
 mod hotkeys;
@@ -29,6 +30,7 @@ mod paint;
 mod power_actions;
 mod providers;
 mod session;
+mod shelf_files;
 mod system;
 mod text_input;
 mod tray;

@@ -48,16 +48,18 @@ pub enum Command {
     Reload,
     OpenConfigFolder,
     OpenLogs,
+    ClearShelf,
     Quit,
 }
 
 /// Which menu to show.
 #[derive(Clone, Copy, Debug)]
 pub enum Menu {
-    /// From the notification area; `paused` checks its item.
-    Tray { paused: bool },
+    /// From the notification area; `paused` checks its item. `shelf` is
+    /// whether it holds files to clear.
+    Tray { paused: bool, shelf: bool },
     /// From a right-click on the island.
-    Island,
+    Island { shelf: bool },
 }
 
 struct Item {
@@ -83,28 +85,41 @@ fn item(command: Command, icon: char, label: &'static str, key: char) -> Item {
 
 fn items(menu: Menu) -> Vec<Item> {
     let settings = item(Command::Settings, '\u{E713}', "Settings", 's');
-    match menu {
-        Menu::Island => vec![settings],
-        Menu::Tray { paused } => vec![
-            settings,
-            Item {
-                checked: paused,
-                ..item(Command::TogglePause, '\u{E769}', "Pause", 'p')
-            },
-            item(Command::Reload, '\u{E72C}', "Reload config", 'r'),
-            item(
-                Command::OpenConfigFolder,
-                '\u{E8B7}',
-                "Open config folder",
-                'c',
-            ),
-            item(Command::OpenLogs, '\u{E7C3}', "Open logs", 'l'),
-            Item {
-                separated: true,
-                ..item(Command::Quit, '\u{E7E8}', "Quit", 'q')
-            },
-        ],
+    let clear = item(Command::ClearShelf, '\u{E74D}', "Clear shelf", 'h');
+    let (shelf, mut list) = match menu {
+        Menu::Island { shelf } => (shelf, vec![settings]),
+        Menu::Tray { paused, shelf } => (
+            shelf,
+            vec![
+                settings,
+                Item {
+                    checked: paused,
+                    ..item(Command::TogglePause, '\u{E769}', "Pause", 'p')
+                },
+                item(Command::Reload, '\u{E72C}', "Reload config", 'r'),
+                item(
+                    Command::OpenConfigFolder,
+                    '\u{E8B7}',
+                    "Open config folder",
+                    'c',
+                ),
+                item(Command::OpenLogs, '\u{E7C3}', "Open logs", 'l'),
+                Item {
+                    separated: true,
+                    ..item(Command::Quit, '\u{E7E8}', "Quit", 'q')
+                },
+            ],
+        ),
+    };
+    if shelf {
+        // Before Quit, which stays last.
+        let at = list
+            .iter()
+            .position(|item| item.command == Command::Quit)
+            .unwrap_or(list.len());
+        list.insert(at, clear);
     }
+    list
 }
 
 /// What a message did to the menu.
@@ -200,7 +215,7 @@ impl Popup {
         let (area, corner) = menu::place(
             match menu {
                 Menu::Tray { .. } => Anchor::Above,
-                Menu::Island => Anchor::At,
+                Menu::Island { .. } => Anchor::At,
             },
             at,
             (width as i32, height as i32),

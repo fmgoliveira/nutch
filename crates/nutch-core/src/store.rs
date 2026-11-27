@@ -133,6 +133,10 @@ pub struct Store {
     pub weather: Option<crate::weather::Weather>,
     /// `None` without Claude Code's credentials.
     pub claude: Option<crate::claude::Usage>,
+    /// The parked files.
+    pub shelf: crate::shelf::Shelf,
+    /// Their thumbnails, while the Shelf view is open.
+    pub thumbnails: std::collections::BTreeMap<u64, Arc<Pixels>>,
     /// The call that is on.
     pub call: Option<crate::call::Call>,
     /// The icon of the app of the call.

@@ -27,6 +27,47 @@ fn expanded() -> State {
     after(&[PointerEnter, HoverElapsed])
 }
 
+/// The rows of `docs/ARCHITECTURE.md` for `DropTarget`.
+#[test]
+fn a_file_drag_prompts_from_compact_peek_and_stashed() {
+    let config = Config::default();
+    let from = |events: &[Event]| {
+        let mut state = State::new(2);
+        for &event in events {
+            state = step(state, event, &config).0;
+        }
+        state
+    };
+    for events in [&[][..], &[Event::PointerEnter], &[Event::StashHotkey]] {
+        let before = from(events);
+        let (over, _) = step(before, Event::FileDrag(true), &config);
+        assert_eq!(over.visible(), Visible::DropTarget, "{events:?}");
+        // The pointer of the drag neither ghosts nor opens it.
+        let (still, _) = step(over, Event::PointerEnter, &config);
+        let (still, _) = step(still, Event::Drag(true), &config);
+        let (still, _) = step(still, Event::HoverElapsed, &config);
+        assert_eq!(still.visible(), Visible::DropTarget);
+        assert!(!still.ghost());
+        let (left, _) = step(still, Event::FileDrag(false), &config);
+        let was = match before.visible() {
+            Visible::Peek => Visible::Compact,
+            other => other,
+        };
+        assert_eq!(left.visible(), was, "{events:?}");
+    }
+}
+
+#[test]
+fn a_file_drag_leaves_an_open_island_open_and_a_hidden_one_hidden() {
+    let config = Config::default();
+    let open = step(State::new(2), Event::Click, &config).0;
+    let (over, _) = step(open, Event::FileDrag(true), &config);
+    assert_eq!(over.visible(), Visible::Expanded(0));
+    let hidden = step(State::new(2), Event::Fullscreen(true), &config).0;
+    let (over, _) = step(hidden, Event::FileDrag(true), &config);
+    assert_eq!(over.visible(), Visible::Hidden);
+}
+
 #[test]
 fn compact_pointer_enter_peeks_and_starts_the_hover_delay() {
     let (state, effects) = run(State::new(3), &[PointerEnter]);

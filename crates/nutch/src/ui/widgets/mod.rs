@@ -9,6 +9,7 @@ mod clock;
 mod glyph;
 mod media;
 mod script;
+mod shelf;
 mod stat;
 mod workspaces;
 
@@ -44,6 +45,11 @@ pub trait Item {
         false
     }
 
+    /// Whether pressing and moving it drags something out.
+    fn drags(&self) -> bool {
+        false
+    }
+
     /// A button released `x` pixels into the widget. `None` leaves the click to
     /// the island.
     fn click(&mut self, _ctx: &Ctx, _button: Button, _x: f32) -> Option<Action> {
@@ -63,6 +69,7 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
         "battery" => Some(boxed(battery::BatteryItem::new(ctx))),
         "media" => Some(boxed(media::Bars::new(ctx))),
         "call" => Some(boxed(call::Chip::new(ctx))),
+        "shelf" => Some(boxed(shelf::Parked::new(ctx))),
         "claude" => Some(boxed(claude::Claude::new(ctx))),
         "cpu" => Some(boxed(stat::Stat::new(ctx, stat::Kind::Cpu))),
         "ram" => Some(boxed(stat::Stat::new(ctx, stat::Kind::Ram))),

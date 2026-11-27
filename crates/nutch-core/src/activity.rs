@@ -27,6 +27,8 @@ pub enum Kind {
     ClaudeDone,
     CallStarted,
     CallEnded,
+    /// Files were parked on the shelf, or could not be.
+    ShelfAdded,
     Notification,
     /// The daily word on pending updates.
     UpdatesAvailable,
@@ -61,6 +63,12 @@ pub enum Payload {
         icon: char,
         title: String,
         body: Option<String>,
+    },
+    /// The prompt of a file drag: how many files, and whether the pointer is
+    /// over the island itself.
+    Drop {
+        files: usize,
+        over: bool,
     },
     /// A lock key and whether it is now on.
     Lock {
@@ -115,6 +123,7 @@ pub fn rules(kind: Kind, config: &Config) -> Option<(u8, u64)> {
         Kind::ClaudeDone => (&a.claude_done, true, p.media, ms.default),
         Kind::CallStarted => (&a.call_started, true, p.hud, 2000),
         Kind::CallEnded => (&a.call_ended, true, p.media, 3000),
+        Kind::ShelfAdded => (&a.shelf_added, true, p.media, 1500),
         Kind::Notification => (&a.notification, true, p.notification, ms.notification),
         Kind::UpdatesAvailable => (&a.updates_available, true, p.info, ms.notification),
         Kind::LanguageChanged => (&a.language_changed, true, p.info, ms.hud),

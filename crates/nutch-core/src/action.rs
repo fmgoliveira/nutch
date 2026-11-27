@@ -49,6 +49,12 @@ pub enum Action {
     /// Taken care of by the view itself.
     Handled,
     RefreshClaude,
+    /// Take every file off the shelf.
+    ClearShelf,
+    /// Take this one off.
+    RemoveFromShelf(u64),
+    /// Open this one with its app.
+    OpenShelved(u64),
     /// Bring up the window this Claude Code session runs in.
     FocusSession(String),
     /// Bring up the app of this application user model id.

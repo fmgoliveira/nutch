@@ -2,7 +2,7 @@
 //! the effects of its transitions.
 
 use nutch_core::action::Action;
-use nutch_core::activity::Activity;
+use nutch_core::activity::{Activity, Kind, Payload};
 use nutch_core::clock::Tick;
 use nutch_core::config::{Config, Present, Profile, View, shown_views};
 use nutch_core::geometry::{Rect, scale_for_dpi, window_rect};
@@ -22,6 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 use windows::core::{Interface, Result};
 use windows_numerics::Vector2;
 
+use crate::drop_target;
 use crate::input::HitWindow;
 use crate::monitors::Monitor;
 use crate::ui::activity::ActivityView;
@@ -36,6 +37,15 @@ pub const HOVER_TIMER: usize = 100;
 pub const COLLAPSE_TIMER: usize = 200;
 pub const REVEAL_TIMER: usize = 300;
 pub const TIMER_SPAN: usize = 100;
+
+/// What a press on the island would drag out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DragSource {
+    /// Every file, from the compact glyph.
+    All,
+    /// One file, from its tile.
+    One(u64),
+}
 
 /// `docs/DESIGN.md#call-mode`: the red of the stroke while a call is muted.
 const MUTED_STROKE: f32 = 0.6;
@@ -100,6 +110,8 @@ impl Content {
 /// Field order is drop order: the composition target is released before its
 /// window is destroyed.
 pub struct IslandWindow {
+    /// Dropping files; revoked before the window goes.
+    _drops: Option<drop_target::Registration>,
     pub island: Island,
     /// Holds the island, so that all of it can cross-fade to another theme.
     frame: ContainerVisual,
@@ -124,6 +136,9 @@ pub struct IslandWindow {
     tint: Option<Rgb>,
     /// The stroke shows a muted call.
     muted: bool,
+    /// While something is dragged, the hit region reaches this many pixels
+    /// around the island.
+    zone: Option<i32>,
     /// The height of the current view, in device-independent pixels.
     expanded_height: f32,
     /// The height the current activity needs.
@@ -190,7 +205,12 @@ impl IslandWindow {
                 .ok()
         });
 
+        let drops = drop_target::register(hit.window().hwnd(), index)
+            .inspect_err(|err| log::warn!("files cannot be dropped: {err}"))
+            .ok();
         let mut created = Self {
+            _drops: drops,
+            zone: None,
             island,
             frame,
             content,
@@ -252,12 +272,69 @@ impl IslandWindow {
             return Ok(());
         }
         let mut shape = self.hit_shape();
+        if let Some(reach) = self.zone
+            && self.state.visible() != Visible::Hidden
+        {
+            shape.left -= reach;
+            shape.right += reach;
+            shape.bottom += reach;
+            shape.top = (shape.top - reach).max(0);
+            shape.radius += reach;
+        }
         if self.from_edge {
             // The pointer is at the screen edge, above a floating island.
             shape.top = 0;
             shape.round_top = false;
         }
         self.hit.set_shape(shape)
+    }
+
+    /// Grows the hit region into the catch zone of `radius`, or takes it
+    /// back to the island.
+    pub fn set_zone(&mut self, radius: Option<f32>) {
+        let reach = radius.map(|radius| (radius * self.scale).round() as i32);
+        if reach == self.zone {
+            return;
+        }
+        self.zone = reach;
+        let away = matches!(self.state.visible(), Visible::Hidden | Visible::Stashed);
+        if reach.is_none() && away {
+            self.hit.clear_shape();
+        } else if let Err(err) = self.update_hit_shape() {
+            log::warn!("catch zone: {err}");
+        }
+    }
+
+    /// Draws the drop prompt.
+    pub fn prompt(&mut self, shared: &Shared, files: usize, over: bool) {
+        let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        let activity = Activity {
+            kind: Kind::ShelfAdded,
+            priority: 0,
+            duration_ms: 0,
+            payload: Payload::Drop { files, over },
+        };
+        if let Some(content) = &mut self.content
+            && let Err(err) = content.activity.update(&ctx, &activity)
+        {
+            log::warn!("drop prompt: {err}");
+        }
+    }
+
+    /// What pressing where the pointer is, and moving, would drag out.
+    pub fn drag_source(&mut self) -> Option<DragSource> {
+        let (x, y) = self.hit.pointer();
+        let shape = self.hit_shape();
+        let (x, y) = self.local(x, y);
+        let content = self.content.as_mut()?;
+        match self.state.visible() {
+            Visible::Compact | Visible::Peek => content
+                .compact
+                .drags(x, (shape.right - shape.left) as f32)
+                .then_some(DragSource::All),
+            Visible::Expanded(_) => content.pager.drags(x, y).map(DragSource::One),
+            _ => None,
+        }
     }
 
     /// The window handle of the top edge watcher, if it is up.
@@ -431,6 +508,8 @@ impl IslandWindow {
         }
         if shown {
             self.morph(self.target_for(to, config), spring_for(from, to))?;
+        } else if self.zone.is_some() {
+            self.update_hit_shape()?;
         } else {
             self.hit.clear_shape();
         }
@@ -480,6 +559,9 @@ impl IslandWindow {
                 compact.height + t.size.peek_grow,
             ),
             Visible::Activity(_) => Target::new(t.size.activity.width, self.activity_height),
+            Visible::DropTarget => {
+                Target::new(t.size.activity.max_width, t.size.activity.height_double)
+            }
             Visible::Expanded(_) => Target::new(t.size.expanded.width, self.expanded_height),
         }
     }
@@ -521,7 +603,9 @@ impl IslandWindow {
             return;
         };
         let mut grown = false;
-        if let Some(activity) = activity {
+        // The drop prompt has the popup layer while it shows.
+        let prompting = self.state.visible() == Visible::DropTarget;
+        if let Some(activity) = activity.filter(|_| !prompting) {
             if let Err(err) = content.activity.update(&ctx, activity) {
                 log::warn!("activity: {err}");
             }
@@ -786,6 +870,7 @@ fn present(shared: &Shared) -> Present {
         media: shared.store.media.is_some(),
         claude: !shared.store.sessions.is_empty(),
         call: shared.store.call.is_some(),
+        shelf: !shared.store.shelf.is_empty(),
     }
 }
 

@@ -29,6 +29,7 @@ pub mod script;
 pub mod secret;
 pub mod sessions;
 pub mod shape;
+pub mod shelf;
 pub mod stats;
 pub mod store;
 pub mod surface;

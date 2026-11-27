@@ -25,7 +25,7 @@ mod poll;
 pub mod power;
 pub mod processes;
 pub mod scripts;
-mod shell_icon;
+pub mod shell_icon;
 pub mod stats;
 pub mod traffic;
 pub mod tray;

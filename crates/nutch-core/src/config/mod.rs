@@ -282,6 +282,8 @@ pub enum View {
     Claude,
     /// The call that is on.
     Call,
+    /// The parked files.
+    Shelf,
 }
 
 /// What there is to show right now, which decides the views offered.
@@ -293,14 +295,16 @@ pub struct Present {
     pub claude: bool,
     /// A call is on.
     pub call: bool,
+    /// The shelf holds files.
+    pub shelf: bool,
 }
 
 /// The views an island offers right now. While no player has anything loaded,
 /// Home shows the month, so the Calendar view beside it is left out. The
 /// Controls view holds the tray, so a Tray view beside it is left out too.
-/// The Claude view exists only while there is a session, and then also in a
-/// profile that does not list it, after the others. So does the Call view
-/// while a call is on, but before the others.
+/// The Shelf and Claude views exist only while there are files or a session,
+/// and then also in a profile that does not list them, after the others. So
+/// does the Call view while a call is on, but before the others.
 pub fn shown_views(views: &[View], present: Present) -> Vec<View> {
     let home = views.contains(&View::Home);
     let controls = views.contains(&View::Controls);
@@ -311,7 +315,11 @@ pub fn shown_views(views: &[View], present: Present) -> Vec<View> {
         .filter(|&view| view != View::Tray || !controls)
         .filter(|&view| view != View::Claude || present.claude)
         .filter(|&view| view != View::Call || present.call)
+        .filter(|&view| view != View::Shelf || present.shelf)
         .collect();
+    if present.shelf && !shown.contains(&View::Shelf) {
+        shown.push(View::Shelf);
+    }
     if present.call && !shown.contains(&View::Call) {
         shown.insert(0, View::Call);
     }
@@ -399,6 +407,8 @@ pub struct Activities {
     pub claude_needs_you: ActivityOverride,
     #[serde(rename = "claude.done")]
     pub claude_done: ActivityOverride,
+    #[serde(rename = "shelf.added")]
+    pub shelf_added: ActivityOverride,
     #[serde(rename = "call.started")]
     pub call_started: ActivityOverride,
     #[serde(rename = "call.ended")]
@@ -463,6 +473,42 @@ pub struct Claude {
     pub ring: ClaudeRing,
     pub thresholds: Vec<u8>,
     pub sessions: ClaudeSessions,
+}
+
+/// When a file dragged off the shelf leaves it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum RemoveOnDragOut {
+    #[default]
+    Moved,
+    Always,
+    Never,
+}
+
+/// The file shelf (D26).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Shelf {
+    /// How near a file drag must come, 0 to 100 px; 0 is over the island.
+    pub radius: f32,
+    pub persist: bool,
+    pub remove_on_drag_out: RemoveOnDragOut,
+    /// 1 to 200.
+    pub max_items: u32,
+    /// The most the copies of virtual files may take.
+    pub max_saved_mb: u32,
+}
+
+impl Default for Shelf {
+    fn default() -> Self {
+        Shelf {
+            radius: 60.0,
+            persist: true,
+            remove_on_drag_out: RemoveOnDragOut::Moved,
+            max_items: 50,
+            max_saved_mb: 1024,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -785,6 +831,7 @@ pub struct Widgets {
     pub workspaces: Workspaces,
     pub claude: Claude,
     pub call: Call,
+    pub shelf: Shelf,
     pub weather: Weather,
     pub stats: Stats,
     pub traffic: Traffic,
@@ -850,7 +897,7 @@ fn script_interval() -> Dur {
 }
 
 /// The widget names that are Nutch's own, which a script cannot take.
-pub const WIDGET_NAMES: [&str; 13] = [
+pub const WIDGET_NAMES: [&str; 14] = [
     "workspaces",
     "media",
     "active_window",
@@ -859,6 +906,7 @@ pub const WIDGET_NAMES: [&str; 13] = [
     "bluetooth",
     "language",
     "battery",
+    "shelf",
     "claude",
     "cpu",
     "ram",
@@ -979,6 +1027,13 @@ impl Config {
         }
         for hotkey in [&self.behavior.open_hotkey, &self.behavior.stash_hotkey] {
             Hotkey::parse(hotkey).map_err(ConfigError::new)?;
+        }
+        let shelf = &self.widgets.shelf;
+        if !(0.0..=100.0).contains(&shelf.radius) {
+            return Err(ConfigError::new("widgets.shelf.radius must be 0 to 100"));
+        }
+        if !(1..=200).contains(&shelf.max_items) {
+            return Err(ConfigError::new("widgets.shelf.max_items must be 1 to 200"));
         }
         Hotkey::parse(&self.widgets.call.mute_hotkey).map_err(ConfigError::new)?;
         let sessions = &self.widgets.claude.sessions;

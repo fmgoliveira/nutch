@@ -8,7 +8,7 @@ use crate::controls::{divider, row, section, switch};
 use crate::fields::note;
 use crate::theme::{self, PILL, palette};
 
-const VIEWS: [(View, &str, char); 8] = [
+const VIEWS: [(View, &str, char); 9] = [
     (View::Home, "Home", '\u{E80F}'),
     (View::Calendar, "Calendar", '\u{E787}'),
     (View::System, "System", '\u{E9D9}'),
@@ -17,6 +17,7 @@ const VIEWS: [(View, &str, char); 8] = [
     (View::Inbox, "Inbox", '\u{EA8F}'),
     (View::Claude, "Claude Code", '\u{E99A}'),
     (View::Call, "Call", '\u{E717}'),
+    (View::Shelf, "File shelf", '\u{E7B8}'),
 ];
 
 const CHIP_PADDING: f32 = 12.0;
@@ -49,6 +50,7 @@ fn label(name: &str) -> &str {
         "language" => "Language",
         "battery" => "Battery",
         "claude" => "Claude usage",
+        "shelf" => "File shelf",
         "cpu" => "CPU ring",
         "ram" => "RAM ring",
         "notifications_badge" => "Notifications",

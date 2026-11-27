@@ -87,7 +87,7 @@ With `widgets.call.enabled`, a call is on while a program of `apps` (itself or t
 
 ## File shelf
 
-This block arrives with T44 and T45 (D26). `max_saved_mb` caps the copies of virtual files kept in `%LOCALAPPDATA%\nutch\shelf\`.
+A file drag within `widgets.shelf.radius` (0 to 100 px; 0 is only over the island) turns the island into a drop prompt; dropping parks the files. Real files are only referred to. Virtual ones (an image out of a browser, a mail attachment) are copied to `%LOCALAPPDATA%\nutch\shelf\`, at most `max_saved_mb` in all, and deleted when they leave. The shelf holds `max_items` (1 to 200); past that the oldest leave. With `persist` it is saved to `shelf.json` beside it. While it holds files, the right of the closed island shows a glyph with the count (place it with the `shelf` widget, or list it in `widgets.hidden`), and the `shelf` view exists (also in a profile that does not list it). Dragging the glyph drags every file, dragging a tile that file; `remove_on_drag_out` says whether it then leaves: `moved` (default), `always` or `never`.
 
 ```yaml
 widgets:

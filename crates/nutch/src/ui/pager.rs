@@ -352,6 +352,10 @@ impl Pager {
         Ok(())
     }
 
+    pub fn drags(&self, x: f32, y: f32) -> Option<u64> {
+        self.slots.get(self.current)?.page.drags(x, y)
+    }
+
     /// A button released at `(x, y)` pixels from the island's corner.
     pub fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {
         self.slots

@@ -15,7 +15,8 @@ use crate::fields::{duration, levels, list, note, split, text, typed};
 use crate::theme;
 
 /// The widgets that can be left off the closed island.
-const HIDEABLE: [(&str, &str, char); 10] = [
+const HIDEABLE: [(&str, &str, char); 11] = [
+    ("shelf", "File shelf", '\u{E7B8}'),
     ("workspaces", "Workspaces", '\u{E8A9}'),
     ("media", "Media bars", '\u{E8D6}'),
     ("clock", "Clock", '\u{E916}'),
@@ -42,6 +43,56 @@ pub struct State {
     connected: Option<bool>,
     /// Why the last try failed.
     claude_error: String,
+}
+
+/// The file shelf.
+fn shelf(ui: &mut Ui, widgets: &mut Widgets) {
+    let shelf = &mut widgets.shelf;
+    row(
+        ui,
+        '\u{E7B8}',
+        "Catch distance",
+        "Pixels around the island; 0 is over it",
+        |ui| {
+            ui.add(egui::DragValue::new(&mut shelf.radius).range(0.0..=100.0));
+        },
+    );
+    divider(ui);
+    toggle(
+        ui,
+        '\u{E74E}',
+        "Keep it across restarts",
+        "",
+        &mut shelf.persist,
+    );
+    divider(ui);
+    choice(
+        ui,
+        '\u{E8DE}',
+        "Leaves when dragged out",
+        "Only when moved, always, or never",
+        &mut shelf.remove_on_drag_out,
+    );
+    divider(ui);
+    row(
+        ui,
+        '\u{E71D}',
+        "Most files",
+        "The oldest leave first",
+        |ui| {
+            ui.add(egui::DragValue::new(&mut shelf.max_items).range(1..=200));
+        },
+    );
+    divider(ui);
+    row(
+        ui,
+        '\u{EDA2}',
+        "Room for saved files",
+        "MB, for images and attachments",
+        |ui| {
+            ui.add(egui::DragValue::new(&mut shelf.max_saved_mb).range(0..=100_000));
+        },
+    );
 }
 
 /// Call mode: what counts as a call and how to mute.
@@ -645,5 +696,6 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
     });
     section(ui, "Claude Code", |ui| sessions(ui, config, state));
     section(ui, "Calls", |ui| call(ui, &mut config.widgets));
+    section(ui, "File shelf", |ui| shelf(ui, &mut config.widgets));
     scripts(ui, config);
 }
