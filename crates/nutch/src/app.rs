@@ -146,6 +146,8 @@ struct App {
     held: Option<(usize, bool)>,
     /// The notifications that have been on screen.
     seen: BTreeSet<u32>,
+    /// Notifications asked to be removed that Windows may still list.
+    dismissed: BTreeSet<u32>,
     /// The day the updates were last summed up.
     announced: Option<String>,
     /// The countdown to the next summary runs.
@@ -361,11 +363,7 @@ impl App {
                     media.run(command);
                 }
             }
-            Action::Dismiss(ids) => {
-                if let Some(notifications) = &self.commands.notifications {
-                    notifications.dismiss(ids);
-                }
-            }
+            Action::Dismiss(ids) => self.dismiss_notifications(ids),
             Action::ShowView(view) => self.show_view(view),
             Action::Wifi(command) => {
                 if let Some(network) = &self.commands.network {
@@ -458,8 +456,27 @@ impl App {
         }
     }
 
+    /// Takes notifications off the Inbox at once, and asks Windows to remove
+    /// them, which takes it seconds over a long list.
+    fn dismiss_notifications(&mut self, ids: Vec<u32>) {
+        let Some(commands) = &self.commands.notifications else {
+            return;
+        };
+        self.dismissed.extend(&ids);
+        commands.dismiss(ids);
+        if let Some(inbox) = &mut self.store.notifications {
+            *inbox = inbox.without(&self.dismissed);
+            self.store.unread = notifications::unread(inbox.list(), &self.seen);
+        }
+        self.refresh();
+    }
+
     /// Keeps the list for the Inbox and announces what is new.
     fn on_notifications(&mut self, inbox: notifications::Inbox) {
+        // A list read before the removals were done still has them.
+        let listed = notifications::ids(inbox.list());
+        self.dismissed.retain(|id| listed.contains(id));
+        let inbox = inbox.without(&self.dismissed);
         let before = self.store.notifications.replace(inbox.clone());
         // What was there when Nutch started is not news.
         if before.is_none() {
@@ -1862,6 +1879,7 @@ pub fn run(config: Config) -> Result<()> {
         announced: None,
         summing: false,
         seen: BTreeSet::new(),
+        dismissed: BTreeSet::new(),
         menu: None,
         scheduler: Scheduler::default(),
         expanded_input: None,

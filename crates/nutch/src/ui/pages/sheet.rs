@@ -16,7 +16,7 @@ use windows::core::Result;
 
 use super::detail::{Rect, spring_to, surface};
 use crate::ui::parts::glyph;
-use crate::ui::{Ctx, container, place};
+use crate::ui::{Ctx, container, jump, place};
 
 const HEADER: f32 = 40.0;
 const SECTION: f32 = 26.0;
@@ -387,8 +387,7 @@ impl Grown {
                 ctx.tokens.motion.spring.page,
             )
         } else {
-            anim::stop(&self.list, "Offset.Y")?;
-            place(&self.list, 0.0, -self.scroll)
+            jump(&self.list, "Offset.Y", 0.0, -self.scroll)
         }
     }
 

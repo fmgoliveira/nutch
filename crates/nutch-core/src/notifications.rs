@@ -36,6 +36,17 @@ pub enum Inbox {
 }
 
 impl Inbox {
+    /// The same, less the notifications of `ids`.
+    pub fn without(&self, ids: &BTreeSet<u32>) -> Self {
+        match self {
+            Self::Listed(list) if list.iter().any(|n| ids.contains(&n.id)) => {
+                let kept = list.iter().filter(|n| !ids.contains(&n.id));
+                Self::Listed(Arc::new(kept.cloned().collect()))
+            }
+            same => same.clone(),
+        }
+    }
+
     pub fn list(&self) -> &[Notification] {
         match self {
             Inbox::Denied => &[],
@@ -247,5 +258,13 @@ mod tests {
         let texts = ["Ann".to_owned(), "two\nlines".to_owned(), String::new()];
         assert_eq!(lines(&texts), ("Ann".to_owned(), "two lines".to_owned()));
         assert_eq!(lines(&[]), (String::new(), String::new()));
+    }
+
+    #[test]
+    fn removed_ones_leave_at_once() {
+        let inbox = Inbox::Listed(Arc::new(vec![note(1, "a", 1), note(2, "a", 2)]));
+        let left = inbox.without(&BTreeSet::from([1]));
+        assert_eq!(ids(left.list()), BTreeSet::from([2]));
+        assert_eq!(Inbox::Denied.without(&BTreeSet::from([1])), Inbox::Denied);
     }
 }
