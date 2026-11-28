@@ -140,7 +140,8 @@
       "default": {
         "hidden": [],
         "battery": {
-          "style": "ring"
+          "style": "ring",
+          "green": true
         },
         "language": {
           "always_show": false
@@ -761,7 +762,8 @@
         "battery": {
           "$ref": "#/$defs/Battery",
           "default": {
-            "style": "ring"
+            "style": "ring",
+            "green": true
           }
         },
         "language": {
@@ -933,6 +935,11 @@
         "style": {
           "$ref": "#/$defs/BatteryStyle",
           "default": "ring"
+        },
+        "green": {
+          "description": "Green above the low thresholds. Off, it is the primary ink there.",
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false

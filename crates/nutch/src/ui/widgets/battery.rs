@@ -1,6 +1,7 @@
 //! `battery`: a ring that empties with the charge, or the percentage, in the
-//! state color at the low thresholds. While charging a bolt shows inside the
-//! ring, or before the percentage.
+//! state color at the low thresholds and green above them (`green: false`
+//! keeps the primary ink there). While plugged in a bolt shows inside the ring,
+//! or before the percentage.
 
 use nutch_core::config::BatteryStyle;
 use nutch_core::power::{Severity, severity};
@@ -62,10 +63,14 @@ impl Item for BatteryItem {
         let (rgb, opacity) = match severity(&battery) {
             Severity::Critical => (state.crit, 1.0),
             Severity::Low => (state.warn, 1.0),
+            Severity::Normal if ctx.config.widgets.battery.green => (state.good, 1.0),
             Severity::Normal => ctx.primary(),
         };
         let side = ctx.px(t.icon.size);
         let ring = ctx.config.widgets.battery.style == BatteryStyle::Ring;
+        // Plugged in, like YASB's charging icon: Windows reports a battery held
+        // below full by a charge limit as not charging, which hid the bolt.
+        let plugged = battery.charging || battery.on_ac;
         // The value's size: the ring, or the percentage as text.
         let (width, height) = if ring {
             let diameter = ctx.px(RING);
@@ -89,8 +94,8 @@ impl Item for BatteryItem {
 
         let height = height.max(side);
         let mut x = 0.0;
-        self.icon.visual().SetIsVisible(battery.charging && !ring)?;
-        if battery.charging && !ring {
+        self.icon.visual().SetIsVisible(plugged && !ring)?;
+        if plugged && !ring {
             ctx.set_label(
                 &mut self.icon,
                 &CHARGING.to_string(),
@@ -117,7 +122,7 @@ impl Item for BatteryItem {
                         x + (width - size.X) / 2.0,
                         top + (width - size.Y) / 2.0,
                     )?;
-                    mark.SetIsVisible(battery.charging)?;
+                    mark.SetIsVisible(plugged)?;
                 }
             }
             None => place(self.value.visual(), x, (height - self.value.size().1) / 2.0)?,

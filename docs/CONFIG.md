@@ -203,7 +203,7 @@ widgets:               # per-widget options; each widget issue defines its block
   updates: { winget: { interval: 4h, exclude: [Microsoft.Edge] }, scoop: { interval: 4h }, windows_update: { interval: 24h } }
   bluetooth: { aliases: { "DOQAUS LIFE 4": headphones, "Buds": headphones }, only_connected: true }
   hidden: []                     # widgets left off the closed island, e.g. [wifi]
-  battery: { style: ring }       # ring | percent
+  battery: { style: ring, green: true }   # ring | percent; green above the low thresholds
   language: { always_show: false }   # show the code on the first layout too
   controls:
     toggles: [wifi, bluetooth, dnd, mic_mute]
