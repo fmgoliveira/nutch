@@ -18,6 +18,7 @@ const HAS_MESSAGE: u32 = 0x01;
 const HAS_ICON: u32 = 0x02;
 const HAS_TIP: u32 = 0x04;
 const HAS_STATE: u32 = 0x08;
+const HAS_INFO: u32 = 0x10;
 const HAS_GUID: u32 = 0x20;
 const HIDDEN: u32 = 0x01;
 
@@ -40,7 +41,9 @@ pub struct Update {
     pub icon: Option<u32>,
     pub tip: Option<String>,
     pub hidden: Option<bool>,
-    pub version: u32,
+    /// The behavior asked for: always with `NIM_SETVERSION`, and with an add
+    /// or a change when the application filled it in.
+    pub version: Option<u32>,
 }
 
 fn word(data: &[u8], at: usize) -> Option<u32> {
@@ -59,6 +62,20 @@ fn text(data: &[u8], at: usize, characters: usize) -> String {
         .take_while(|&unit| unit != 0)
         .collect();
     String::from_utf16_lossy(&units)
+}
+
+/// The behavior a message asks for. `NIM_SETVERSION` is the documented way.
+/// Many applications (Qt's, OneDrive) also fill the field in when they add
+/// their icon, then skip `NIM_SETVERSION` when that add fails: and it fails
+/// when they add it again because we asked, since Explorer already has it.
+/// The field doubles as a balloon's timeout, so an add counts only without a
+/// balloon and with a version that exists.
+fn version(operation: u32, flags: u32, field: Option<u32>) -> Option<u32> {
+    match operation {
+        SET_VERSION => Some(field.unwrap_or(0)),
+        ADD | MODIFY if flags & HAS_INFO == 0 => field.filter(|v| (3..=4).contains(v)),
+        _ => None,
+    }
 }
 
 /// Reads the data of one message; `None` if it is too short to name an icon.
@@ -87,7 +104,7 @@ pub fn parse(data: &[u8]) -> Option<Update> {
         icon: has(HAS_ICON).then(|| word(data, 28)).flatten(),
         tip: has(HAS_TIP).then(|| text(data, 32, 128)),
         hidden,
-        version: word(data, 808).unwrap_or(0),
+        version: version(operation, flags, word(data, 808)),
     })
 }
 
@@ -144,9 +161,9 @@ impl Area {
                 }
                 None => false,
             },
-            SET_VERSION => match found {
-                Some(index) if self.icons[index].version != update.version => {
-                    self.icons[index].version = update.version;
+            SET_VERSION => match (found, update.version) {
+                (Some(index), Some(version)) if self.icons[index].version != version => {
+                    self.icons[index].version = version;
                     true
                 }
                 _ => false,
@@ -182,6 +199,9 @@ impl Area {
                 }
                 if let Some(hidden) = update.hidden {
                     icon.hidden = hidden;
+                }
+                if let Some(version) = update.version {
+                    icon.version = version;
                 }
                 if image.is_some() {
                     icon.image = image;
@@ -263,6 +283,28 @@ mod tests {
         assert!(area.apply(&delete, None));
         assert!(area.icons.is_empty());
         assert!(!area.apply(&delete, None));
+    }
+
+    #[test]
+    fn learns_the_version_from_an_add() {
+        let with = |operation, flags, version: u32| {
+            let mut data = message(operation, flags, "", 0);
+            data[808..812].copy_from_slice(&version.to_le_bytes());
+            parse(&data).unwrap()
+        };
+        let mut area = Area::default();
+        // As Qt adds its icon again, without NIM_SETVERSION after.
+        assert!(area.apply(&with(ADD, HAS_MESSAGE, 4), None));
+        assert_eq!(area.icons[0].version, 4);
+        // A change that leaves the field empty keeps it.
+        area.apply(&with(MODIFY, HAS_TIP, 0), None);
+        assert_eq!(area.icons[0].version, 4);
+        // There it is a balloon's timeout.
+        assert_eq!(with(ADD, HAS_INFO, 4).version, None);
+        assert_eq!(with(ADD, 0, 10_000).version, None);
+        assert_eq!(with(SET_VERSION, 0, 0).version, Some(0));
+        assert!(area.apply(&with(SET_VERSION, 0, 0), None));
+        assert_eq!(area.icons[0].version, 0);
     }
 
     #[test]
