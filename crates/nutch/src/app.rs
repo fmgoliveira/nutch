@@ -1330,9 +1330,14 @@ impl App {
         true
     }
 
+    /// With `wm: auto` both providers run; the one whose window manager is
+    /// not running drops the command.
     fn workspace(&self, command: workspaces::Command) {
         if let Some(glazewm) = &self.commands.glazewm {
             glazewm.run(workspaces::glazewm(&command));
+        }
+        if let Some(komorebi) = &self.commands.komorebi {
+            komorebi.run(command);
         }
     }
 
@@ -2079,6 +2084,10 @@ impl App {
         log::info!("config applied");
         self.cross_fade = config.appearance.theme != self.config.appearance.theme;
         let kept = self.config.widgets.shelf.persist;
+        // Another window manager's dots are not this one's.
+        if config.widgets.workspaces.wm != self.config.widgets.workspaces.wm {
+            self.store.workspaces = None;
+        }
         self.config = config;
         if self.config.widgets.shelf.persist && !kept {
             shelf_files::save(&self.store.shelf);

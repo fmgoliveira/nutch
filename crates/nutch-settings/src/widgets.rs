@@ -561,10 +561,18 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
         );
     });
     section(ui, "Workspaces", |ui| {
+        choice(
+            ui,
+            '\u{E8A9}',
+            "Window manager",
+            "Auto follows whichever runs",
+            &mut w.workspaces.wm,
+        );
+        divider(ui);
         toggle(
             ui,
             '\u{E8A9}',
-            "Hide when GlazeWM is not running",
+            "Hide when it is not running",
             "",
             &mut w.workspaces.hide_if_offline,
         );

@@ -489,15 +489,29 @@ impl Default for Clock {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Workspaces {
+    /// Which window manager's workspaces to show.
+    pub wm: WindowManager,
     pub hide_if_offline: bool,
 }
 
 impl Default for Workspaces {
     fn default() -> Self {
         Workspaces {
+            wm: WindowManager::default(),
             hide_if_offline: true,
         }
     }
+}
+
+/// The tiling window manager the workspace dots follow.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowManager {
+    /// Whichever of the two is running.
+    #[default]
+    Auto,
+    Glazewm,
+    Komorebi,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -2,14 +2,14 @@
 
 use std::sync::mpsc::Sender;
 
-use nutch_core::config::{Config, View};
+use nutch_core::config::{Config, View, WindowManager};
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Host, Provider, ProviderConfig};
 use nutch_core::tokens;
 
 use crate::ui::pages::{inbox, tray as tray_view};
 use nutch_providers::{
-    audio, bluetooth, brightness, claude, disk, dnd, glazewm, gpu, hooks, media, network,
+    audio, bluetooth, brightness, claude, disk, dnd, glazewm, gpu, hooks, komorebi, media, network,
     notifications, power, scripts, stats, traffic, tray, updates, weather,
 };
 
@@ -37,6 +37,7 @@ fn has_view(config: &Config, view: View) -> bool {
 #[derive(Default)]
 pub struct Commands {
     pub glazewm: Option<glazewm::Commands>,
+    pub komorebi: Option<komorebi::Commands>,
     pub media: Option<media::Commands>,
     pub bluetooth: Option<bluetooth::Commands>,
     pub claude: Option<claude::Commands>,
@@ -79,9 +80,17 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
     let mut commands = Commands::default();
     let wheel = config.behavior.scroll.compact == nutch_core::config::CompactScroll::Workspaces;
     if used(config, "workspaces") || wheel {
-        let (provider, handle) = glazewm::GlazeWm::new();
-        start(host, Box::new(provider), tx, config);
-        commands.glazewm = Some(handle);
+        let wm = config.widgets.workspaces.wm;
+        if wm != WindowManager::Komorebi {
+            let (provider, handle) = glazewm::GlazeWm::new();
+            start(host, Box::new(provider), tx, config);
+            commands.glazewm = Some(handle);
+        }
+        if wm != WindowManager::Glazewm {
+            let (provider, handle) = komorebi::Komorebi::new();
+            start(host, Box::new(provider), tx, config);
+            commands.komorebi = Some(handle);
+        }
     }
     // The Home view shows what plays even when no slot has the chip.
     let home = has_view(config, View::Home);

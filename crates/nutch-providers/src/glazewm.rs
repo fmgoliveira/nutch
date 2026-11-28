@@ -106,16 +106,16 @@ fn listen(link: &Mutex<Link>, tx: &Sender<Msg>) {
             Ok(()) => return,
             Err(err) => log::debug!("glazewm: {err}"),
         }
-        if online != Some(false) {
-            // It was reachable until now, so try again soon.
-            if online == Some(true) {
-                backoff = Duration::from_secs(1);
-            }
-            online = Some(false);
+        if online == Some(true) {
+            // It was reachable until now, so try again soon. The store starts
+            // without workspaces, so only losing GlazeWM is worth saying: with
+            // `wm: auto` komorebi may be the one that answers.
+            backoff = Duration::from_secs(1);
             if tx.send(Msg::Workspaces(None)).is_err() {
                 return;
             }
         }
+        online = Some(false);
         thread::sleep(backoff);
         backoff = (backoff * 2).min(MAX_BACKOFF);
     }

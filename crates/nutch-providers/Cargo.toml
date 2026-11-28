@@ -69,6 +69,7 @@ windows = { workspace = true, features = [
     "Win32_Devices_Bluetooth",
     "Win32_System_IO",
     "Wdk_Graphics_Direct3D",
+    "Win32_System_Pipes",
     "Win32_System_Rpc",
     "Win32_System_Variant",
     "Win32_System_Ole",

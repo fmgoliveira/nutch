@@ -154,6 +154,7 @@
           "alt_format": "%A, %d %B %Y %H:%M:%S"
         },
         "workspaces": {
+          "wm": "auto",
           "hide_if_offline": true
         },
         "claude": {
@@ -789,6 +790,7 @@
         "workspaces": {
           "$ref": "#/$defs/Workspaces",
           "default": {
+            "wm": "auto",
             "hide_if_offline": true
           }
         },
@@ -993,12 +995,34 @@
     "Workspaces": {
       "type": "object",
       "properties": {
+        "wm": {
+          "description": "Which window manager's workspaces to show.",
+          "$ref": "#/$defs/WindowManager",
+          "default": "auto"
+        },
         "hide_if_offline": {
           "type": "boolean",
           "default": true
         }
       },
       "additionalProperties": false
+    },
+    "WindowManager": {
+      "description": "The tiling window manager the workspace dots follow.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "glazewm",
+            "komorebi"
+          ]
+        },
+        {
+          "description": "Whichever of the two is running.",
+          "type": "string",
+          "const": "auto"
+        }
+      ]
     },
     "Claude": {
       "type": "object",

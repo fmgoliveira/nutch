@@ -195,7 +195,7 @@ activities:            # per activity kind: enabled, duration, priority
 widgets:               # per-widget options; each widget issue defines its block
   media: { pause_others: true }   # pause the other players when one starts
   clock: { format: "%H:%M", alt_format: "%A, %d %B %Y %H:%M:%S" }
-  workspaces: { hide_if_offline: true }
+  workspaces: { wm: auto, hide_if_offline: true }   # auto | glazewm | komorebi
   claude: { interval: 60s, cache_ttl: 120s, ring: five_hour, thresholds: [80, 95] }
   weather: { units: metric, interval: 10m, location: auto }  # auto | { lat, lon, name }
   stats: { cpu_interval: 2s, ram_interval: 5s, gpu_interval: 2s, history: 60, disk_volumes: [C, D, E, F], gpus: [] }
