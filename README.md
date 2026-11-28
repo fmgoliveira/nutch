@@ -11,6 +11,10 @@ Native Rust on the Windows compositor. Idle, it uses about 20 MB of memory and a
 
 <img src="docs/images/home.png" width="720" alt="The Nutch island open on its Home view: the playing song, the weather and the date">
 
+<a href="docs/media/nutch-film.mp4"><img src="docs/media/nutch-film-poster.jpg" width="720" alt="Watch the 2-minute Nutch film"></a>
+
+<sub>▶ <a href="docs/media/nutch-film.mp4">Watch the 2-minute film</a>. All content in it is sample data.</sub>
+
 </div>
 
 ## What it does
