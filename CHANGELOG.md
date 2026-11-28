@@ -1,0 +1,47 @@
+# Changelog
+
+All notable changes to Nutch are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - not yet released
+
+The first public version.
+
+### Island
+
+- One glass island per monitor, a floating pill or an attached notch, 0 to 32 px below the top edge, with springs that run in the Windows compositor.
+- Opens on hover, click or `Win+Alt+Space`; the wheel or a sideways touchpad swipe changes views, and on the closed island switches GlazeWM workspaces.
+- Getting out of the way: clicks beside it pass through, Alt over it makes it see-through, drags pass across it, `Win+Alt+N` stashes it, pushing the top edge pulls it out, and it hides in fullscreen apps.
+- Per-app rules: hide, or shrink to a 120 × 4 px strip that shows media progress.
+- Themes: glass, milky and graphite; the album colour tints the glass and the accent while music plays; reduced motion and a motion scale.
+- Monitor profiles choose the widgets and views per monitor.
+
+### Closed island and popups
+
+- Workspaces, media with equalizer bars, clock, active window, Claude usage ring, Wi-Fi, Bluetooth, keyboard layout, battery ring, CPU and RAM rings, notification and update badges.
+- Popups for volume, brightness, mic mute, Caps Lock and Num Lock, track changes, Bluetooth devices, charging, low battery, layout switches, Claude thresholds, notifications and new updates.
+
+### Views
+
+- **Home:** media with art, seek, shuffle, repeat and "pause the other players"; weather from Open-Meteo with automatic location and an hourly forecast; a calendar that grows from a date card.
+- **System:** CPU, memory, GPUs (NVIDIA temperature through a helper process), network and disks with live history; each tile grows into full details.
+- **Controls:** Wi-Fi (join, password, disconnect, forget), Bluetooth (pair with PIN, connect, remove), Ethernet details, Do not disturb, mic mute, volume, brightness and mic sliders with default device switching, the system tray, keyboard layouts, power mode and power actions.
+- **Inbox:** Windows' notification centre grouped by app with pictures, Do not disturb and "Clear all"; winget, Scoop and Windows Update checks with "Update all".
+- **Call:** detected calls in Teams, Discord, WhatsApp and browsers show a timer and a mute tile, with input and output pickers.
+- **Shelf:** drop files on the island to park them and drag them out later.
+- **Claude:** Claude Code sessions fed by its hooks, with "needs you" and "done" popups.
+
+### Extending
+
+- Script widgets: any executable that prints JSON.
+- A loopback hook endpoint for other tools to push values and popups.
+
+### Settings and install
+
+- A settings app styled like the island, covering every option; the YAML config and the app reload each other live, and a JSON schema is written next to the config.
+- `install.ps1` installs per user, registers the sparse package for notifications, adds Nutch to Installed apps and the Start menu, and starts it with Windows; `uninstall.ps1` removes it.
+- Tray icon and right-click menu in Nutch's own glass.
+
+[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/fmgoliveira/nutch/releases/tag/v0.1.0

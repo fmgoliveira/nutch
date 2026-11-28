@@ -323,7 +323,7 @@ widgets:
       callbacks:
         on_right: "toggle_label"
         on_middle: "exec cmd.exe /c start ms-settings:bluetooth"
-        on_left: "exec powershell.exe C:\\Users\\fmgol\\.config\\yasb\\bttoggle.ps1"
+        on_left: "exec powershell.exe %USERPROFILE%\\.config\\yasb\\bttoggle.ps1"
   grouped_widgets:
     type: "yasb.grouper.GrouperWidget"
     options:
