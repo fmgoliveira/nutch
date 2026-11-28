@@ -56,6 +56,9 @@ struct Shared {
     stopped: bool,
     /// The last state seen, to turn a click into komorebi's monitor index.
     monitors: Vec<WorkspaceMonitor>,
+    /// Komorebi's `mouse_follows_focus`, kept from moving the pointer on a
+    /// click or scroll here.
+    mouse_follows_focus: bool,
 }
 
 pub struct Komorebi {
@@ -164,6 +167,10 @@ fn session(shared: &Mutex<Shared>, tx: &Sender<Msg>, online: &mut bool) -> Resul
             }
         };
         *online = true;
+        if let Ok(mut shared) = shared.lock() {
+            shared.mouse_follows_focus =
+                workspaces::komorebi_mouse_follows_focus(&notification.state);
+        }
         if last.as_ref() == Some(&monitors) {
             continue;
         }
@@ -219,11 +226,11 @@ fn accept(pipe: File) -> io::Result<File> {
 
 fn send_commands(shared: &Mutex<Shared>, commands: &Receiver<Command>) {
     while let Ok(command) = commands.recv() {
-        let monitors = shared
+        let (monitors, follows) = shared
             .lock()
-            .map(|shared| shared.monitors.clone())
+            .map(|shared| (shared.monitors.clone(), shared.mouse_follows_focus))
             .unwrap_or_default();
-        let Some(message) = workspaces::komorebi(&command, &monitors) else {
+        let Some(message) = workspaces::komorebi(&command, &monitors, follows) else {
             continue;
         };
         if let Err(err) = request(&message) {
