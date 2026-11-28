@@ -9,7 +9,7 @@ One glass island at the top of the screen that takes the place of a status bar: 
 
 Native Rust on the Windows compositor. Idle, it uses about 20 MB of memory and almost no CPU.
 
-<img src="docs/images/home.png" width="720" alt="The Nutch island open on its Home view, with the playing song, the weather and the date">
+<img src="docs/images/home.png" width="720" alt="The Nutch island open on its Home view: the playing song, the weather and the date">
 
 </div>
 
@@ -17,9 +17,7 @@ Native Rust on the Windows compositor. Idle, it uses about 20 MB of memory and a
 
 The island stays small while you work and grows when you rest the pointer on it. Scroll over it to move between views. Everything animates with springs that run in the Windows compositor, so the app itself does no work per frame.
 
-| Closed | Open |
-|---|---|
-| ![The closed island](docs/images/compact.png) | ![The System view](docs/images/system.png) |
+<p align="center"><img src="docs/images/compact.png" width="420" alt="The closed island: workspaces, music playing, the clock, Claude usage, Wi-Fi, Bluetooth and battery"></p>
 
 - **Closed island.** GlazeWM workspaces, the playing media with equalizer bars, the clock, Claude usage, Wi-Fi, Bluetooth, keyboard layout, battery, and badges for new notifications and updates. You choose what goes left, centre and right.
 - **Popups.** Volume, brightness, mic mute, Caps/Num Lock, track changes, Bluetooth devices, charging, low battery, layout switches and notifications grow out of the island for a moment and go back.
@@ -35,9 +33,15 @@ The island stays small while you work and grows when you rest the pointer on it.
 - **Themes.** Glass (default), milky light glass and solid graphite, a floating pill or an attached notch, the Windows accent or your own.
 - **Settings app.** Every option has a place in a settings app styled like the island. The YAML file stays the source of truth and both sides reload live.
 
-| Controls | Settings |
+| System | Controls |
 |---|---|
-| ![The Controls view](docs/images/controls.png) | ![The settings app](docs/images/settings.png) |
+| ![The System view: CPU, memory, GPU, network, disk and Claude usage tiles](docs/images/system.png) | ![The Controls view: Wi-Fi and Bluetooth cards, toggles, sliders and power actions](docs/images/controls.png) |
+
+| Inbox | Settings app |
+|---|---|
+| ![The Inbox view with notifications grouped by app and pending updates](docs/images/inbox.png) | ![The settings app on its Appearance page](docs/images/settings.png) |
+
+<sub>The island pictures are mock-ups with sample data, drawn to the design tokens (<code>docs/images/mock</code>); the settings app is a real capture.</sub>
 
 ## Requirements
 
