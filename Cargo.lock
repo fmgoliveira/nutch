@@ -1596,6 +1596,7 @@ name = "nutch-providers"
 version = "0.1.3"
 dependencies = [
  "log",
+ "notify",
  "nutch-core",
  "nvml-wrapper",
  "serde",

@@ -38,6 +38,8 @@ const PIPE_PATH: &str = r"\\.\pipe\nutch-komorebi";
 /// Room for one notification; komorebi's state is tens of kilobytes.
 const PIPE_BUFFER: u32 = 256 * 1024;
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
+/// The wait between komorebi creating its socket and Nutch subscribing.
+const SOCKET_SETTLE: Duration = Duration::from_millis(300);
 
 /// Runs workspace commands in komorebi.
 #[derive(Clone)]
@@ -136,9 +138,50 @@ fn listen(shared: &Mutex<Shared>, tx: &Sender<Msg>) {
                 return;
             }
         }
-        thread::sleep(backoff);
-        backoff = (backoff * 2).min(MAX_BACKOFF);
+        if wait_for_socket(backoff) {
+            // Komorebi made its socket: try again soon, from 1 s if that fails.
+            backoff = Duration::from_secs(1);
+        } else {
+            backoff = (backoff * 2).min(MAX_BACKOFF);
+        }
     }
+}
+
+/// Waits up to `timeout` for komorebi to create its socket, which it does as
+/// it starts, so the dots come back at once instead of at the next try. True
+/// if it did. Without komorebi's folder to watch, it only waits.
+fn wait_for_socket(timeout: Duration) -> bool {
+    let Ok(base) = std::env::var("LOCALAPPDATA") else {
+        thread::sleep(timeout);
+        return false;
+    };
+    let folder = std::path::Path::new(&base).join("komorebi");
+    let (tx, rx) = mpsc::channel();
+    let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        let Ok(event) = event else { return };
+        if matches!(event.kind, notify::EventKind::Create(_))
+            && event
+                .paths
+                .iter()
+                .any(|path| path.file_name().is_some_and(|name| name == "komorebi.sock"))
+        {
+            let _ = tx.send(());
+        }
+    });
+    let watching = watcher.and_then(|mut watcher| {
+        notify::Watcher::watch(&mut watcher, &folder, notify::RecursiveMode::NonRecursive)?;
+        Ok(watcher)
+    });
+    let Ok(_watcher) = watching else {
+        thread::sleep(timeout);
+        return false;
+    };
+    if rx.recv_timeout(timeout).is_ok() {
+        // Give komorebi a moment to listen on the socket it just made.
+        thread::sleep(SOCKET_SETTLE);
+        return true;
+    }
+    false
 }
 
 #[derive(Deserialize)]
