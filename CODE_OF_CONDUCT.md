@@ -36,7 +36,7 @@ This Code of Conduct applies within all project spaces (issues, pull requests, d
 
 ## Enforcement
 
-Instances of abusive, harassing or otherwise unacceptable behaviour may be reported to the maintainer at **CONTACT_PLACEHOLDER**. All complaints will be reviewed and investigated promptly and fairly, and the maintainer will respect the privacy and security of the reporter.
+Instances of abusive, harassing or otherwise unacceptable behaviour may be reported privately to the maintainer through GitHub's [private reporting](https://github.com/fmgoliveira/nutch/security/advisories/new) ("Report a vulnerability" on the Security tab; say in the title that it is a conduct report). All complaints will be reviewed and investigated promptly and fairly, and the maintainer will respect the privacy and security of the reporter.
 
 ## Enforcement guidelines
 
