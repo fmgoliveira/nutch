@@ -9,9 +9,7 @@ One glass island at the top of the screen that takes the place of a status bar: 
 
 Native Rust on the Windows compositor. Idle, it uses about 20 MB of memory and almost no CPU.
 
-<img src="docs/images/home.png" width="720" alt="The Nutch island open on its Home view: the playing song, the weather and the date">
-
-<sub>▶ <a href="https://raw.githubusercontent.com/fmgoliveira/nutch/main/docs/media/nutch-film.mp4">Watch the 2-minute film</a>. All content in it is sample data.</sub>
+https://github.com/user-attachments/assets/2ade7a8f-b075-4dd1-97f2-4129d739cc64
 
 </div>
 
@@ -20,6 +18,10 @@ Native Rust on the Windows compositor. Idle, it uses about 20 MB of memory and a
 The island stays small while you work and grows when you rest the pointer on it. Scroll over it to move between views. Everything animates with springs that run in the Windows compositor, so the app itself does no work per frame.
 
 <p align="center"><img src="docs/images/compact.png" width="420" alt="The closed island: workspaces, music playing, the clock, Claude usage, Wi-Fi, Bluetooth and battery"></p>
+
+<div align="center">
+<img src="docs/images/home.png" width="720" alt="The Nutch island open on its Home view: the playing song, the weather and the date">
+</div>
 
 - **Closed island.** GlazeWM workspaces, the playing media with equalizer bars, the clock, Claude usage, Wi-Fi, Bluetooth, keyboard layout, battery, and badges for new notifications and updates. You choose what goes left, centre and right.
 - **Popups.** Volume, brightness, mic mute, Caps/Num Lock, track changes, Bluetooth devices, charging, low battery, layout switches and notifications grow out of the island for a moment and go back.
