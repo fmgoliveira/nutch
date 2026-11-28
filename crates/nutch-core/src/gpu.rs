@@ -88,6 +88,24 @@ pub fn rank(vendor: u32) -> u8 {
     }
 }
 
+/// Degrees Celsius from the kernel's adapter reading
+/// (`D3DKMT_ADAPTER_PERFDATA::Temperature`, tenths of a degree). Zero means the
+/// driver does not report it.
+pub fn celsius(deci: u32) -> Option<u32> {
+    (deci > 0).then(|| (deci + 5) / 10)
+}
+
+/// Fan speed as a percent of its top speed, when both are known.
+pub fn fan_percent(rpm: u32, max_rpm: u32) -> Option<u32> {
+    (rpm > 0 && max_rpm > 0).then(|| (rpm.min(max_rpm) * 100 + max_rpm / 2) / max_rpm)
+}
+
+/// Power draw as a percent of the adapter's limit, from tenths of a percent.
+/// Zero means the driver does not report it.
+pub fn power_percent(tenths: u32) -> Option<f32> {
+    (tenths > 0).then(|| tenths as f32 / 10.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,5 +132,19 @@ mod tests {
         assert_eq!(busy.values().copied().collect::<Vec<_>>(), [25.0]);
         let busy = utilization([(A, 80.0), (B, 40.0)]);
         assert_eq!(busy.values().copied().collect::<Vec<_>>(), [100.0]);
+    }
+
+    #[test]
+    fn kernel_readings() {
+        assert_eq!(celsius(0), None);
+        assert_eq!(celsius(550), Some(55));
+        assert_eq!(celsius(554), Some(55));
+        assert_eq!(celsius(555), Some(56));
+        assert_eq!(fan_percent(0, 3000), None);
+        assert_eq!(fan_percent(1200, 0), None);
+        assert_eq!(fan_percent(1500, 3000), Some(50));
+        assert_eq!(fan_percent(4000, 3000), Some(100));
+        assert_eq!(power_percent(0), None);
+        assert_eq!(power_percent(634), Some(63.4));
     }
 }
