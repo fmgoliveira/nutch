@@ -14,13 +14,15 @@ use windows::Win32::System::SystemServices::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, IDC_ARROW,
-    LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW,
-    RegisterShellHookWindow, RegisterWindowMessageW, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes,
-    SetTimer, SetWindowLongPtrW, ShowWindow, WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_CLOSE,
-    WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_MOUSEACTIVATE, WM_POWERBROADCAST,
-    WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMECHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWLP_USERDATA,
+    GetForegroundWindow, GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, LoadCursorW,
+    MA_NOACTIVATE, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW, RegisterShellHookWindow,
+    RegisterWindowMessageW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_MOUSEACTIVATE, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    WM_TIMECHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, Result, w};
 
@@ -240,6 +242,34 @@ impl Window {
         }
     }
 
+    /// Puts the window back at the top of the always-on-top band, with the
+    /// windows it owns. Windows only orders topmost windows by who came last,
+    /// so one shown or raised after ours covers it until we do this; and the
+    /// flag itself can be taken away by another process.
+    pub fn raise(&self) {
+        // SAFETY: our own window; no size, position or activation change.
+        if let Err(err) = unsafe {
+            SetWindowPos(
+                self.0,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+        } {
+            log::warn!("SetWindowPos failed: {err}");
+        }
+    }
+
+    /// Whether the window still has the always-on-top flag.
+    pub fn is_topmost(&self) -> bool {
+        // SAFETY: reads the style of our own window.
+        let style = unsafe { GetWindowLongPtrW(self.0, GWL_EXSTYLE) };
+        style as u32 & WS_EX_TOPMOST.0 != 0
+    }
+
     pub fn show(&self) {
         // SAFETY: the handle is a live window owned by this value. The result
         // is the previous visibility, not an error.
@@ -348,6 +378,15 @@ unsafe extern "system" fn controller_proc(
     }
     // SAFETY: forwards the message exactly as received.
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+}
+
+/// Whether the window in front is always-on-top itself, such as a launcher, a
+/// quake-style terminal or a game. Nutch then stays below it rather than
+/// covering the window being used.
+pub fn foreground_is_topmost() -> bool {
+    // SAFETY: no preconditions; a null handle reads as style 0.
+    let style = unsafe { GetWindowLongPtrW(GetForegroundWindow(), GWL_EXSTYLE) };
+    style as u32 & WS_EX_TOPMOST.0 != 0
 }
 
 /// The message the shell hook sends.

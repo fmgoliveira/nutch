@@ -30,7 +30,7 @@ use crate::ui::compact::Compact;
 use crate::ui::pager::Pager;
 use crate::ui::strip::Strip;
 use crate::ui::{Ctx, LayerKind, Shared, layer_for};
-use crate::window::Window;
+use crate::window::{self, Window};
 
 /// Controller timer ids; the island's index is added.
 pub const HOVER_TIMER: usize = 100;
@@ -337,6 +337,25 @@ impl IslandWindow {
         }
     }
 
+    /// Brings the island and its edge watcher back in front; see
+    /// [`Window::raise`]. An island that shows nothing is left until it comes
+    /// back, so it never sits over a fullscreen app for no reason.
+    pub fn raise(&self) {
+        let defer = window::foreground_is_topmost();
+        let lift = |window: &Window| {
+            if !defer || !window.is_topmost() {
+                window.raise();
+            }
+        };
+        if !matches!(self.state.visible(), Visible::Hidden | Visible::Stashed) {
+            // The hit window owns the island window, which comes along.
+            lift(self.hit.window());
+        }
+        if let Some(edge) = &self.edge {
+            lift(edge);
+        }
+    }
+
     /// The window handle of the top edge watcher, if it is up.
     pub fn edge_window(&self) -> Option<HWND> {
         self.edge.as_ref().map(Window::hwnd)
@@ -505,6 +524,10 @@ impl IslandWindow {
         }
         if to == Visible::Stashed || from == Visible::Stashed {
             self.island.set_stashed(to == Visible::Stashed)?;
+        }
+        if shown && matches!(from, Visible::Hidden | Visible::Stashed) {
+            // Something may have covered it while it was away.
+            self.raise();
         }
         if shown {
             self.morph(self.target_for(to, config), spring_for(from, to))?;

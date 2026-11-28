@@ -1286,6 +1286,7 @@ impl App {
                 events.follow_foreground();
             }
             self.update_fullscreen();
+            self.raise_islands();
             self.update_window();
             self.update_language(false);
         } else if kind == winevents::MOVED {
@@ -1294,6 +1295,16 @@ impl App {
             self.update_window();
         } else {
             self.update_language(false);
+        }
+    }
+
+    /// Takes the front back from always-on-top windows that came after ours.
+    /// Done when the foreground changes, which is when another app is most
+    /// likely to have raised itself, and when the shell or the screen comes
+    /// back.
+    fn raise_islands(&self) {
+        for island in &self.islands {
+            island.raise();
         }
     }
 
@@ -2109,6 +2120,9 @@ impl App {
             session_event::DISPLAY_ON => self.display_off = false,
             _ => return,
         }
+        if matches!(event, session_event::UNLOCKED | session_event::DISPLAY_ON) {
+            self.raise_islands();
+        }
         let paused = self.locked || self.display_off;
         if paused != self.providers.paused() {
             log::info!("providers {}", if paused { "paused" } else { "resumed" });
@@ -2377,6 +2391,8 @@ impl App {
                     if let Some(tray) = &self.tray {
                         tray.add();
                     }
+                    // A restarted Explorer puts its taskbar over everything.
+                    self.raise_islands();
                     return true;
                 }
                 window::WM_APP_LANGUAGE => {
