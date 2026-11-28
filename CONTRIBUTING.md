@@ -53,6 +53,10 @@ cargo test --workspace
 
 Keep a pull request to one change, describe what you saw before and after, and add a screenshot or short clip for anything visible. Fill in the template's checklist.
 
+## License
+
+Nutch is released under the [MIT license](LICENSE). By submitting a contribution you agree that it is released under the same license.
+
 ## Code of conduct
 
 Everyone taking part agrees to the [Code of Conduct](CODE_OF_CONDUCT.md).

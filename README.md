@@ -129,4 +129,4 @@ Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBU
 
 ## License
 
-<!-- LICENSE: filled in once chosen -->
+Nutch is released under the [MIT license](LICENSE).
