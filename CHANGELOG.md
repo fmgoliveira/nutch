@@ -4,6 +4,13 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-28
+
+### Fixed
+
+- The island no longer drops behind other windows until relaunched: it takes the front back when you switch apps, after the taskbar restarts, after unlocking and when the screen wakes.
+- Clicks on tray icons of Qt apps (and others that re-add their icon) reach them again, so their menus open.
+
 ## [0.1.0] - 2026-11-28
 
 The first public version.
@@ -43,5 +50,6 @@ The first public version.
 - `install.ps1` installs per user, registers the sparse package for notifications, adds Nutch to Installed apps and the Start menu, and starts it with Windows; `uninstall.ps1` removes it.
 - Tray icon and right-click menu in Nutch's own glass.
 
-[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/fmgoliveira/nutch/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/fmgoliveira/nutch/releases/tag/v0.1.0
