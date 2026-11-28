@@ -835,10 +835,21 @@ pub enum BatteryStyle {
     Percent,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Battery {
     pub style: BatteryStyle,
+    /// Green above the low thresholds. Off, it is the primary ink there.
+    pub green: bool,
+}
+
+impl Default for Battery {
+    fn default() -> Self {
+        Battery {
+            style: BatteryStyle::default(),
+            green: true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]

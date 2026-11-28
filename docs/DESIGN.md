@@ -69,7 +69,7 @@ While an app with a `strip` rule is in front, the island is a `size.strip` pill 
  workspace dots          22:20                    wifi bt ◔ 87%
 ```
 
-- To keep the right side quiet, Bluetooth shows only while something is connected, the battery is a meter ring (state colors at the thresholds, a bolt inside it while charging) and the keyboard code shows only off the first layout; each is a setting, and `widgets.hidden` leaves any widget off.
+- To keep the right side quiet, Bluetooth shows only while something is connected, the battery is a meter ring (state colors at the thresholds, `state.good` above them, a bolt inside it while plugged in) and the keyboard code shows only off the first layout; each is a setting, and `widgets.hidden` leaves any widget off.
 - Slots are configured per monitor profile (`docs/CONFIG.md`). Empty slots take 0 width; island width = padding + slots + gaps (`appearance.spacing` between items), clamped to min/max, animated with `spring.morph`.
 - Center slot is centered on the island, not between neighbors.
 - While media is playing, equalizer bars join the left slot after the workspace dots, which always stay.

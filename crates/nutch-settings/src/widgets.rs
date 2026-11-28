@@ -621,6 +621,14 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
         divider(ui);
         toggle(
             ui,
+            '\u{E83F}',
+            "Green battery",
+            "Off, it is white until the low thresholds",
+            &mut w.battery.green,
+        );
+        divider(ui);
+        toggle(
+            ui,
             '\u{E765}',
             "Always show the keyboard code",
             "Off, it shows only away from your first layout",
