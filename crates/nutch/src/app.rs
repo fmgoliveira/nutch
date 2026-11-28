@@ -32,6 +32,7 @@ use nutch_core::store::{Audio, Pixels, Store};
 use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens::{self, Rgb};
 use nutch_core::updates::{self, Package, Source};
+use nutch_core::workspaces;
 use nutch_providers::audio;
 use nutch_providers::shell_icon;
 use nutch_providers::tray as tray_icons;
@@ -1329,9 +1330,9 @@ impl App {
         true
     }
 
-    fn workspace(&self, command: impl Into<String>) {
+    fn workspace(&self, command: workspaces::Command) {
         if let Some(glazewm) = &self.commands.glazewm {
-            glazewm.run(command);
+            glazewm.run(workspaces::glazewm(&command));
         }
     }
 
@@ -1342,17 +1343,25 @@ impl App {
         let Some(window) = self.islands.get(island) else {
             return;
         };
-        let target = self
+        let Some(monitor) = self
             .store
             .workspaces
             .as_deref()
             .unwrap_or_default()
             .iter()
             .find(|m| m.device.eq_ignore_ascii_case(&window.device))
-            .and_then(|m| m.step(direction == Direction::Next));
-        if let Some(name) = target {
-            self.workspace(format!("focus --workspace {name}"));
-        }
+        else {
+            return;
+        };
+        let Some(name) = monitor.step(direction == Direction::Next) else {
+            return;
+        };
+        let index = monitor.workspaces.iter().position(|w| w.name == name).unwrap_or(0);
+        self.workspace(workspaces::Command::Focus {
+            device: monitor.device.clone(),
+            index,
+            name: name.to_owned(),
+        });
     }
 
     /// Starts or stops the gesture check.

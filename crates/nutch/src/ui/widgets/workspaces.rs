@@ -4,6 +4,7 @@
 use nutch_core::action::Action;
 use nutch_core::hit::Button;
 use nutch_core::store::Workspace;
+use nutch_core::workspaces::Command;
 use nutch_render::anim;
 use nutch_render::draw::{Panel, v2};
 use windows::UI::Composition::ContainerVisual;
@@ -123,6 +124,10 @@ impl Item for Workspaces {
             .iter()
             .position(|&(left, width)| x >= left - reach && x < left + width + reach)?;
         let name = self.shown.get(index)?.name.clone();
-        Some(Action::Workspace(format!("focus --workspace {name}")))
+        Some(Action::Workspace(Command::Focus {
+            device: ctx.device.to_owned(),
+            index,
+            name,
+        }))
     }
 }

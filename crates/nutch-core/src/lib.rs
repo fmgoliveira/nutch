@@ -40,3 +40,4 @@ pub mod tray;
 pub mod updates;
 pub mod weather;
 pub mod wifi;
+pub mod workspaces;

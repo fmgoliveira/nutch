@@ -8,8 +8,8 @@ use crate::media::Command;
 pub enum Action {
     /// The widget changed what it shows and the layout may need updating.
     Redraw,
-    /// A GlazeWM command.
-    Workspace(String),
+    /// Something for the window manager's workspaces.
+    Workspace(crate::workspaces::Command),
     Media(Command),
     ToggleBluetooth,
     ToggleWifi,
