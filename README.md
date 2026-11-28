@@ -50,7 +50,7 @@ The island stays small while you work and grows when you rest the pointer on it.
 ## Requirements
 
 - Windows 11 23H2 or later (x64). Windows 10 is not supported.
-- Optional: [GlazeWM](https://github.com/glzr-io/glazewm) for the workspace dots, [Claude Code](https://claude.com/claude-code) for the Claude widgets, winget or Scoop for update checks, an NVIDIA GPU for GPU temperature.
+- Optional: [GlazeWM](https://github.com/glzr-io/glazewm) for the workspace dots, [Claude Code](https://claude.com/claude-code) for the Claude widgets, winget or Scoop for update checks, a GPU whose driver reports its temperature (NVIDIA, or AMD and others through Windows, as Task Manager shows it).
 
 ## Install
 

@@ -4,6 +4,10 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- GPU temperature and fan speed for AMD and other non-NVIDIA cards, from the same kernel readings Task Manager uses.
+
 ## [0.1.3] - 2026-11-29
 
 ### Fixed
