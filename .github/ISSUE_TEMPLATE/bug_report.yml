@@ -1,0 +1,50 @@
+name: Bug report
+description: Something in Nutch does not work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw instead. A screenshot or short clip helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the island
+        2. Scroll to Controls
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: Nutch version
+      description: From Settings > Apps, or the release you installed. Write "source" plus the commit for a local build.
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Run `winver`, for example "Windows 11 24H2, build 26100.2314".
+    validations:
+      required: true
+  - type: input
+    id: displays
+    attributes:
+      label: Monitors
+      description: How many, their resolution and scale, for example "2: 3840x2160 at 150%, 1920x1080 at 100%".
+  - type: textarea
+    id: config
+    attributes:
+      label: Config
+      description: The parts of `%USERPROFILE%\.config\nutch\config.yaml` that matter, if you changed the defaults.
+      render: yaml
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The end of `%LOCALAPPDATA%\nutch\logs\nutch.log`. Check it for anything private before you paste it.
+      render: text

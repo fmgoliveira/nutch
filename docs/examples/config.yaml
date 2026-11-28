@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=./config.schema.json
-# Default Nutch config. Mirrors Francisco's YASB setup.
+# Default Nutch config.
 appearance:
   theme: glass           # glass | milky | graphite
   shape: pill            # pill | notch                      (D17)
