@@ -109,7 +109,7 @@ View order, visibility and contents are config (`views:`).
 | Sparkline | 60 samples, 1.5 px stroke `ink.primary`, optional 12% area fill, last point dot 3 px. Redrawn only on new sample. |
 | Slider | Track 6 px `track`, fill `ink.primary`, thumb 14 px appears on hover. Wheel over slider adjusts by 2. |
 | Toggle tile | 18 px icon centered. On: background accent at `accent_tile_opacity`, icon `ink.primary`. Off: `tile`, icon `ink.secondary`. |
-| Media bars (compact) | 4 equalizer bars 3 px wide animating only while playing (Composition keyframes, not timers). No art or title. |
+| Media bars (compact) | 4 equalizer bars 3 px wide, 2 px apart, centred on a 14 px line, standing at 6, 12, 8 and 14 px. Only while playing, each swings between its own height and another (Composition keyframes, not timers); still under reduced motion. No art or title. |
 | Activity layouts | Lock key: a closed or open lock with CAPS, NUM or INS followed by on or off, bright when on and dim when off. Media also shows on play and pause. HUD: icon + bar + value. Media: art + title + muted artist + eq. Notification: app icon 34 px r10 + title + one-line body. Script: a centered title, with a muted body on a second line when there is one (72 px). BT: device icon + name + battery ring. |
 | Carousel indicator | Dots `indicator.dot`, gap `indicator.gap`, active `dot_active_width`; width animates with `spring.page`; old dot shrinks while new one grows. Only in Expanded. |
 

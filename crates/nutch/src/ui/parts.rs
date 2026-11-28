@@ -12,12 +12,16 @@ use windows::core::Result;
 
 use super::{Ctx, container, place};
 
-/// `docs/blueprint.html`: four bars 3 px wide, 2 px apart, up to 14 px.
+/// `docs/DESIGN.md#components`, Media bars: four bars 3 px wide, 2 px apart,
+/// centred on a 14 px line.
 const BARS: usize = 4;
 const BAR_WIDTH: f32 = 3.0;
 const BAR_GAP: f32 = 2.0;
 const BAR_HEIGHT: f32 = 14.0;
-const BAR_REST: f32 = 4.0;
+/// The heights they stand at, which read as a waveform, and the ones each
+/// swings to while something plays.
+const BAR_REST: [f32; BARS] = [6.0, 12.0, 8.0, 14.0];
+const BAR_SWING: [f32; BARS] = [14.0, 5.0, 13.0, 7.0];
 const BAR_PERIOD_MS: u64 = 900;
 const BAR_DELAYS_MS: [u64; BARS] = [0, 600, 300, 450];
 
@@ -34,14 +38,15 @@ impl Equalizer {
         let total = BARS as f32 * width + (BARS - 1) as f32 * gap;
         let root = container(ctx.compositor, total, height)?;
         let mut bars = Vec::with_capacity(BARS);
-        for index in 0..BARS {
+        for (index, rest) in BAR_REST.into_iter().enumerate() {
             let bar = Panel::new(ctx.compositor, width, height, width / 2.0, color, 1.0)?;
             place(&bar.visual, index as f32 * (width + gap), 0.0)?;
-            // Bars grow from the bottom.
-            bar.visual.SetCenterPoint(anim::center_point(0.0, height))?;
+            // Bars grow both ways from the middle of the line.
+            bar.visual
+                .SetCenterPoint(anim::center_point(0.0, height / 2.0))?;
             bar.visual.SetScale(windows_numerics::Vector3 {
                 X: 1.0,
-                Y: BAR_REST / BAR_HEIGHT,
+                Y: rest / BAR_HEIGHT,
                 Z: 1.0,
             })?;
             root.Children()?.InsertAtTop(&bar.visual)?;
@@ -68,14 +73,17 @@ impl Equalizer {
             return Ok(());
         }
         self.playing = playing;
-        let rest = BAR_REST / BAR_HEIGHT;
-        for (bar, delay) in self.bars.iter().zip(BAR_DELAYS_MS) {
+        for (index, bar) in self.bars.iter().enumerate() {
+            let rest = BAR_REST[index] / BAR_HEIGHT;
             // Under reduced motion the bars stand still.
             if playing && !nutch_core::tokens::get().motion.reduced {
-                let frames = [rest, 1.0, rest];
+                let frames = [rest, BAR_SWING[index] / BAR_HEIGHT, rest];
+                let delay = BAR_DELAYS_MS[index];
                 anim::cycle(&bar.visual, "Scale.Y", &frames, BAR_PERIOD_MS, delay)?;
             } else {
+                // A stopped loop leaves the bar wherever it was.
                 anim::stop(&bar.visual, "Scale.Y")?;
+                anim::snap(&bar.visual, "Scale.Y", rest, 0)?;
             }
         }
         Ok(())
