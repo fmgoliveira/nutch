@@ -1,6 +1,6 @@
-//! The Claude view (`docs/DESIGN.md#claude-view`): a row for each Claude Code
-//! session and the 5 h and 7 d usage under them. A click on a row brings its
-//! terminal up.
+//! The Claude view (`docs/DESIGN.md#claude-view`): a card for each Claude Code
+//! session and, at the bottom, a tile each for the 5 h and 7 d usage. A click
+//! on a card brings its terminal up.
 
 use std::time::Instant;
 
@@ -15,21 +15,39 @@ use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::{Interface, Result};
 
 use super::Page;
-use crate::ui::parts::Bar;
+use crate::ui::parts::{Bar, glyph};
 use crate::ui::{Ctx, container, place};
 
-const ROW: f32 = 40.0;
-const BETWEEN: f32 = 4.0;
-/// The column of the status glyph, and the ring in it.
-const STATUS: f32 = 24.0;
-const RING: f32 = 14.0;
-const DOT: f32 = 6.0;
-/// One usage bar with its name and figure.
-const USAGE: f32 = 18.0;
+/// The least and the most height of a session's card, and the space between.
+const ROW: f32 = 52.0;
+const TALLEST: f32 = 68.0;
+const BETWEEN: f32 = 8.0;
+/// The status circle and the ring around it, as the Controls cards' switch.
+const ROUND: f32 = 36.0;
+const INSET: f32 = 12.0;
+/// The pill the time stands in.
+const PILL: f32 = 22.0;
+/// A usage tile and the bar at its bottom.
+const USAGE: f32 = 60.0;
 const THIN: f32 = 4.0;
-/// Room for the name before a bar and the figure after it.
-const NAME: f32 = 32.0;
-const FIGURE: f32 = 40.0;
+
+const NEEDS: char = '\u{E7BA}';
+const IDLE: char = '\u{E73E}';
+
+/// The icon of what a session is doing.
+fn icon_of(tool: Option<&str>) -> char {
+    match tool {
+        Some("Bash" | "PowerShell") => '\u{E756}',
+        Some("Edit" | "MultiEdit" | "Write" | "NotebookEdit") => '\u{E70F}',
+        Some("Read") => '\u{E8A5}',
+        Some("Grep" | "Glob") => '\u{E721}',
+        Some("WebFetch" | "WebSearch") => '\u{E774}',
+        Some("Agent" | "Task") => '\u{E99A}',
+        Some(_) => '\u{E90F}',
+        // Thinking, before any tool.
+        None => '\u{E712}',
+    }
+}
 
 /// What one row shows.
 #[derive(Clone, PartialEq)]
@@ -37,6 +55,7 @@ struct Row {
     id: String,
     project: String,
     state: State,
+    icon: char,
     line: String,
     since: String,
 }
@@ -51,8 +70,10 @@ struct Shown {
 pub struct Claude {
     root: ContainerVisual,
     shown: Option<Shown>,
-    /// Each row's session, top and highlight.
+    /// Each card's session, top and surface.
     rows: Vec<(String, f32, Panel)>,
+    /// The height of a card, in pixels.
+    row: f32,
     height: f32,
     open: bool,
 }
@@ -70,7 +91,20 @@ fn wanted(ctx: &Ctx) -> Shown {
             id: session.id.clone(),
             project: session.project.clone(),
             state: session.state,
-            line: session.line(),
+            icon: match session.state {
+                State::NeedsYou => NEEDS,
+                State::Idle => IDLE,
+                State::Working => icon_of(session.tool.as_deref()),
+            },
+            // The icon says which tool, so a working card says on what.
+            line: match session.state {
+                State::Working => session
+                    .detail
+                    .clone()
+                    .or_else(|| session.tool.clone())
+                    .unwrap_or_else(|| "Working".to_owned()),
+                _ => session.line(),
+            },
             since: session
                 .prompted
                 .map(|at| elapsed(now.saturating_duration_since(at)))
@@ -100,6 +134,7 @@ impl Claude {
             root,
             shown: None,
             rows: Vec::new(),
+            row: 0.0,
             height: size.min_height,
             open: false,
         };
@@ -113,108 +148,181 @@ impl Claude {
         self.root.Children()?.RemoveAll()
     }
 
+    /// One session: its status circle, name, what it is doing and how long
+    /// since the prompt.
+    fn card(&mut self, ctx: &Ctx, row: &Row, y: f32) -> Result<()> {
+        let t = &ctx.tokens;
+        let padding = ctx.px(t.island.padding);
+        let width = ctx.px(t.size.expanded.width) - 2.0 * padding;
+        let tall = self.row;
+        let inset = ctx.px(INSET);
+        let children = self.root.Children()?;
+        let tile = &t.color.tile;
+        let back = Panel::new(
+            ctx.compositor,
+            width,
+            tall,
+            ctx.px(t.radius.island_max - t.island.padding),
+            tile.color,
+            tile.opacity,
+        )?;
+        place(&back.visual, padding, y)?;
+        children.InsertAtTop(&back.visual)?;
+        let middle = |size: f32| y + ((tall - size) / 2.0).round();
+
+        let side = ctx.px(ROUND);
+        let left = padding + inset;
+        let (fill, opacity, ink) = match row.state {
+            // On the warning color the glass reads better than the ink.
+            State::NeedsYou => (t.color.state.warn, 1.0, (t.color.glass.tint, 1.0)),
+            State::Working => (tile.color, tile.opacity, ctx.primary()),
+            State::Idle => (tile.color, tile.opacity, ctx.secondary()),
+        };
+        let circle = Panel::new(ctx.compositor, side, side, side / 2.0, fill, opacity)?;
+        place(&circle.visual, left, middle(side))?;
+        children.InsertAtTop(&circle.visual)?;
+        if row.state == State::Working {
+            let track = (t.color.track.color, t.color.track.opacity);
+            let stroke = ctx.px(t.stroke.meter);
+            let ring = Ring::new(ctx.compositor, side, stroke, track, ctx.accent)?;
+            ring.sweep(true)?;
+            place(&ring.visual, left, middle(side))?;
+            children.InsertAtTop(&ring.visual)?;
+        }
+        let picture = glyph(ctx, row.icon, TypeToken::IconMediaControls, ink)?;
+        place(
+            picture.visual(),
+            left + (side - picture.size().0) / 2.0,
+            middle(picture.size().1),
+        )?;
+        children.InsertAtTop(picture.visual())?;
+
+        // The time, in a pill at the end.
+        let mut end = padding + width - inset;
+        if !row.since.is_empty() {
+            let since = ctx.label(&row.since, TypeToken::Caption, ctx.secondary(), None)?;
+            let high = ctx.px(PILL);
+            let wide = (since.size().0 + 2.0 * ctx.px(t.space[1])).max(high);
+            end -= wide;
+            let pill = Panel::new(
+                ctx.compositor,
+                wide,
+                high,
+                high / 2.0,
+                tile.color,
+                tile.opacity,
+            )?;
+            place(&pill.visual, end, middle(high))?;
+            children.InsertAtTop(&pill.visual)?;
+            place(
+                since.visual(),
+                end + ((wide - since.size().0) / 2.0).round(),
+                middle(since.size().1),
+            )?;
+            children.InsertAtTop(since.visual())?;
+        }
+
+        let x = left + side + ctx.px(t.island.gap);
+        let room = Some((end - x - ctx.px(t.island.gap)) / ctx.scale);
+        let quiet = match row.state {
+            State::NeedsYou => (t.color.state.warn, 1.0),
+            _ => ctx.secondary(),
+        };
+        let project = ctx.label(&row.project, TypeToken::Body, ctx.primary(), room)?;
+        let line = ctx.label(&row.line, TypeToken::Caption, quiet, room)?;
+        let top = middle(project.size().1 + line.size().1);
+        place(project.visual(), x, top)?;
+        place(line.visual(), x, top + project.size().1)?;
+        children.InsertAtTop(project.visual())?;
+        children.InsertAtTop(line.visual())?;
+        self.rows.push((row.id.clone(), y, back));
+        Ok(())
+    }
+
+    /// One limit: its name, the figure large and a bar of it.
+    fn usage(&self, ctx: &Ctx, name: &str, limit: &Limit, rect: (f32, f32, f32)) -> Result<()> {
+        let t = &ctx.tokens;
+        let (left, top, width) = rect;
+        let (tall, inset) = (ctx.px(USAGE), ctx.px(INSET));
+        let children = self.root.Children()?;
+        let tile = &t.color.tile;
+        let back = Panel::new(
+            ctx.compositor,
+            width,
+            tall,
+            ctx.px(t.radius.island_max - t.island.padding),
+            tile.color,
+            tile.opacity,
+        )?;
+        place(&back.visual, left, top)?;
+        children.InsertAtTop(&back.visual)?;
+        let color = match level(limit.percent, &t.color.thresholds) {
+            Level::Normal => t.color.ink.primary,
+            Level::Warn => t.color.state.warn,
+            Level::Critical => t.color.state.crit,
+        };
+        let figure = ctx.label(
+            &format!("{:.0}%", limit.percent),
+            TypeToken::DisplayMd,
+            (color, 1.0),
+            None,
+        )?;
+        let label = ctx.label(name, TypeToken::Caption, ctx.secondary(), None)?;
+        let bar_top = top + tall - inset - ctx.px(THIN);
+        // The two stand on one line above the bar.
+        let base = bar_top - ctx.px(t.space[0]);
+        place(
+            figure.visual(),
+            left + width - inset - figure.size().0,
+            base - figure.size().1,
+        )?;
+        let lower = ((figure.size().1 - label.size().1) / 4.0).round();
+        place(label.visual(), left + inset, base - label.size().1 - lower)?;
+        children.InsertAtTop(figure.visual())?;
+        children.InsertAtTop(label.visual())?;
+        let bar = Bar::new(ctx, width - 2.0 * inset, ctx.px(THIN))?;
+        bar.fill.set_color(color, 1.0)?;
+        bar.set(limit.percent / 100.0)?;
+        place(&bar.root, left + inset, bar_top)?;
+        children.InsertAtTop(&bar.root)?;
+        Ok(())
+    }
+
     fn build(&mut self, ctx: &Ctx, shown: &Shown) -> Result<()> {
         self.root.Children()?.RemoveAll()?;
         self.rows.clear();
         let t = &ctx.tokens;
         let padding = ctx.px(t.island.padding);
         let width = ctx.px(t.size.expanded.width) - 2.0 * padding;
-        let (tall, gap) = (ctx.px(ROW), ctx.px(t.island.gap));
-        let inset = ctx.px(t.space[1]);
-        let status = ctx.px(STATUS);
-        let children = self.root.Children()?;
+        let gap = ctx.px(t.island.gap);
+        let below = 2.0 * gap + ctx.px(t.indicator.dot);
+        let bottom = ctx.px(self.height) - below;
+        // The usage stands at the bottom; the cards share what is above it.
+        let usage = if shown.usage.is_empty() {
+            0.0
+        } else {
+            ctx.px(USAGE) + gap
+        };
+        let count = shown.rows.len().max(1) as f32;
+        let between = ctx.px(BETWEEN);
+        let room = bottom - padding - usage - (count - 1.0) * between;
+        self.row = (room / count).floor().clamp(ctx.px(ROW), ctx.px(TALLEST));
         let mut y = padding;
         for row in &shown.rows {
-            let back = Panel::new(
-                ctx.compositor,
-                width,
-                tall,
-                ctx.px(t.radius.control),
-                t.color.tile.color,
-                0.0,
-            )?;
-            place(&back.visual, padding, y)?;
-            children.InsertAtTop(&back.visual)?;
-            let middle = |size: f32| y + (tall - size) / 2.0;
-            let left = padding + inset;
-            match row.state {
-                State::Working => {
-                    let side = ctx.px(RING);
-                    let track = (t.color.track.color, t.color.track.opacity);
-                    let ink = t.color.ink.primary;
-                    let ring = Ring::new(ctx.compositor, side, ctx.px(t.stroke.meter), track, ink)?;
-                    ring.sweep(true)?;
-                    place(&ring.visual, left + (status - side) / 2.0, middle(side))?;
-                    children.InsertAtTop(&ring.visual)?;
-                }
-                State::NeedsYou | State::Idle => {
-                    let side = ctx.px(DOT);
-                    let (color, opacity) = match row.state {
-                        State::NeedsYou => (t.color.state.warn, 1.0),
-                        _ => ctx.secondary(),
-                    };
-                    let dot = Panel::new(ctx.compositor, side, side, side / 2.0, color, opacity)?;
-                    place(&dot.visual, left + (status - side) / 2.0, middle(side))?;
-                    children.InsertAtTop(&dot.visual)?;
-                }
-            }
-            let since = ctx.label(&row.since, TypeToken::Caption, ctx.secondary(), None)?;
-            let end = padding + width - inset - since.size().0;
-            place(since.visual(), end, middle(since.size().1))?;
-            children.InsertAtTop(since.visual())?;
-            let x = left + status + inset;
-            let room = Some((end - x - gap) / ctx.scale);
-            let project = ctx.label(&row.project, TypeToken::Body, ctx.primary(), room)?;
-            let line = ctx.label(&row.line, TypeToken::Caption, ctx.secondary(), room)?;
-            let top = middle(project.size().1 + line.size().1);
-            place(project.visual(), x, top)?;
-            place(line.visual(), x, top + project.size().1)?;
-            children.InsertAtTop(project.visual())?;
-            children.InsertAtTop(line.visual())?;
-            self.rows.push((row.id.clone(), y, back));
-            y += tall + ctx.px(BETWEEN);
+            self.card(ctx, row, y)?;
+            y += self.row + between;
         }
-        y += gap - ctx.px(BETWEEN);
-        for (name, limit) in &shown.usage {
-            let tall = ctx.px(USAGE);
-            let label = ctx.label(name, TypeToken::Caption, ctx.secondary(), None)?;
-            place(
-                label.visual(),
-                padding + inset,
-                y + (tall - label.size().1) / 2.0,
-            )?;
-            children.InsertAtTop(label.visual())?;
-            let start = padding + inset + ctx.px(NAME);
-            let length = width - 2.0 * inset - ctx.px(NAME) - ctx.px(FIGURE);
-            let bar = Bar::new(ctx, length, ctx.px(THIN))?;
-            let color = match level(limit.percent, &t.color.thresholds) {
-                Level::Normal => t.color.ink.primary,
-                Level::Warn => t.color.state.warn,
-                Level::Critical => t.color.state.crit,
-            };
-            bar.fill.set_color(color, 1.0)?;
-            bar.set(limit.percent / 100.0)?;
-            place(&bar.root, start, y + (tall - ctx.px(THIN)) / 2.0)?;
-            children.InsertAtTop(&bar.root)?;
-            let figure = ctx.label(
-                &format!("{:.0}%", limit.percent),
-                TypeToken::Caption,
-                ctx.primary(),
-                None,
-            )?;
-            place(
-                figure.visual(),
-                padding + width - inset - figure.size().0,
-                y + (tall - figure.size().1) / 2.0,
-            )?;
-            children.InsertAtTop(figure.visual())?;
-            y += tall;
+        let tiles = shown.usage.len().max(1) as f32;
+        let each = ((width - (tiles - 1.0) * gap) / tiles).floor();
+        for (index, (name, limit)) in shown.usage.iter().enumerate() {
+            let left = padding + index as f32 * (each + gap);
+            self.usage(ctx, name, limit, (left, bottom - ctx.px(USAGE), each))?;
         }
         Ok(())
     }
 
-    fn at(&self, ctx: &Ctx, y: f32) -> Option<&str> {
-        let tall = ctx.px(ROW);
+    fn at(&self, y: f32) -> Option<&str> {
+        let tall = self.row;
         self.rows
             .iter()
             .find(|(_, top, _)| y >= *top && y < top + tall)
@@ -240,13 +348,14 @@ impl Page for Claude {
         let t = &ctx.tokens;
         let count = shown.rows.len() as f32;
         let below = 2.0 * t.island.gap + t.indicator.dot;
-        self.height = (t.island.padding
-            + count * ROW
-            + (count - 1.0).max(0.0) * BETWEEN
-            + t.island.gap
-            + shown.usage.len() as f32 * USAGE
-            + below)
-            .clamp(t.size.expanded.min_height, t.size.expanded.max_height);
+        let usage = if shown.usage.is_empty() {
+            0.0
+        } else {
+            t.island.gap + USAGE
+        };
+        self.height =
+            (t.island.padding + count * ROW + (count - 1.0).max(0.0) * BETWEEN + usage + below)
+                .clamp(t.size.expanded.min_height, t.size.expanded.max_height);
         // Drawn only while looked at, so no ring turns unseen.
         if !self.open {
             if self.shown.is_some() {
@@ -261,25 +370,30 @@ impl Page for Claude {
         Ok(())
     }
 
+    /// The sweeping rings are in the accent.
+    fn restyle(&mut self) {
+        self.shown = None;
+    }
+
     fn tiles(&self) -> Vec<Visual> {
         self.root.cast().into_iter().collect()
     }
 
-    fn click(&mut self, ctx: &Ctx, button: Button, _x: f32, y: f32) -> Option<Action> {
-        let id = self.at(ctx, y)?.to_owned();
+    fn click(&mut self, _ctx: &Ctx, button: Button, _x: f32, y: f32) -> Option<Action> {
+        let id = self.at(y)?.to_owned();
         (button == Button::Left).then_some(Action::FocusSession(id))
     }
 
     fn hover(&mut self, at: Option<(f32, f32)>) {
         let tile = &nutch_core::tokens::get().color.tile;
-        let side = self
-            .rows
-            .first()
-            .and_then(|(.., back)| back.visual.Size().ok())
-            .map_or(0.0, |size| size.Y);
+        let side = self.row;
         for (_, top, back) in &self.rows {
             let over = at.is_some_and(|(_, y)| y >= *top && y < top + side);
-            let opacity = if over { tile.hover_opacity } else { 0.0 };
+            let opacity = if over {
+                tile.hover_opacity
+            } else {
+                tile.opacity
+            };
             if let Err(err) = back.set_color(tile.color, opacity) {
                 log::warn!("claude view: {err}");
             }

@@ -38,7 +38,7 @@ Laid out like Windows 11 Settings: a page list with icons on the left, then a ti
 ## Claude view
 
 - **Compact:** the `claude` ring sweeps (a short arc rotating, Composition keyframes) while any session works; a 6 px `state.warn` dot sits on it while one needs you.
-- **Rows:** up to 4, each a status glyph (working: ring sweep; needs you: `state.warn`; idle: `ink.secondary`), the project name in `body`, the current action or reason in `caption` `ink.secondary`, elapsed time right-aligned. Below them, the 5 h and 7 d usage as two thin bars (track `track`, fill by threshold).
+- **Cards:** up to 4, each a `tile` card (52 to 68 px) with a 36 px status circle (working: the tool's icon inside a sweeping accent ring; needs you: solid `state.warn`; idle: a muted check), the project name in `body` over the action or reason in `caption` (`state.warn` while it needs you), and the time since the prompt in a pill. At the bottom, two tiles side by side for the 5 h and 7 d usage: the name, the figure in `display_md` and a 4 px bar (color by threshold).
 - **Popups:** `claude.needs_you` and `claude.done`: the Claude glyph, the project as title, the reason as the muted second line (72 px).
 
 ## Call mode
