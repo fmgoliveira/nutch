@@ -16,6 +16,8 @@ param(
     [string]$Thumbprint
 )
 $ErrorActionPreference = 'Stop'
+# A plain full path: actions/upload-artifact rejects paths with `..` in them.
+$Out = [IO.Path]::GetFullPath($Out)
 
 $stage = Join-Path $Out "nutch-$Version"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force -Confirm:$false }
