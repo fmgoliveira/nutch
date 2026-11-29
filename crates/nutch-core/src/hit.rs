@@ -96,21 +96,21 @@ pub struct Morph {
 }
 
 /// The bottom edge to hold after a morph. An open island that gets shorter
-/// under the pointer keeps the lowest edge it has had since it began
-/// shrinking, so a pointer that has not moved is not left outside it. Any
-/// morph that does not make the island shorter than it just was, a partial
-/// regrow included, lets go, as does the pointer not being over it, the
-/// island not being open, or the setting being off.
+/// under the pointer keeps the edge it shrank from, so a pointer that has
+/// not moved is not left outside it. The edge stays through later morphs
+/// for as long as the island is still shorter than it: going on to another
+/// small view, of the same height or a little taller, would otherwise leave
+/// the still pointer outside again. It lets go once the island grows back to
+/// the edge or past it, or when the pointer isn't over it, the island isn't
+/// open or the setting is off.
 pub fn held_bottom(morph: Morph) -> Option<i32> {
-    let shrank = morph.new < morph.previous;
-    if !(morph.enabled && morph.open && morph.pointer_over && shrank) {
+    if !(morph.enabled && morph.open && morph.pointer_over) {
         return None;
     }
-    Some(
-        morph
-            .held
-            .map_or(morph.previous, |held| held.max(morph.previous)),
-    )
+    match morph.held {
+        Some(held) => (morph.new < held).then_some(held),
+        None => (morph.new < morph.previous).then_some(morph.previous),
+    }
 }
 
 #[cfg(test)]
@@ -186,17 +186,24 @@ mod tests {
     }
 
     #[test]
-    fn growing_lets_go() {
+    fn growing_back_to_the_edge_lets_go() {
         assert_eq!(held_bottom(morph(240, 440, Some(440))), None);
-        assert_eq!(held_bottom(morph(240, 240, Some(440))), None);
+        assert_eq!(held_bottom(morph(240, 460, Some(440))), None);
     }
 
     #[test]
-    fn a_partial_regrow_lets_go_and_does_not_hold_again() {
-        // 440 -> 240 holds 440; 240 -> 300 is not a shrink, so it lets go.
-        assert_eq!(held_bottom(morph(240, 300, Some(440))), None);
-        // A later shrink holds the edge it shrank from, not the old one.
-        assert_eq!(held_bottom(morph(300, 240, None)), Some(300));
+    fn another_small_view_keeps_the_edge() {
+        // 440 -> 240 holds 440. Going on to a view of the same height, or a
+        // little taller, would leave the still pointer outside again.
+        assert_eq!(held_bottom(morph(240, 240, Some(440))), Some(440));
+        assert_eq!(held_bottom(morph(240, 320, Some(440))), Some(440));
+    }
+
+    #[test]
+    fn without_a_held_edge_only_a_shrink_holds() {
+        assert_eq!(held_bottom(morph(240, 320, None)), None);
+        assert_eq!(held_bottom(morph(240, 240, None)), None);
+        assert_eq!(held_bottom(morph(320, 240, None)), Some(320));
     }
 
     #[test]

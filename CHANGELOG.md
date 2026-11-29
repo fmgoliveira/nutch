@@ -4,6 +4,10 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Fixed
+
+- `behavior.keep_open_on_shrink`: scrolling on from a small view to another one (of the same height or a little taller) no longer closes the island. The held bottom edge now stays until the island grows back to it, not only until the next view.
+
 ## [0.3.0] - 2026-11-29
 
 ### Added
