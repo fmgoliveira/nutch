@@ -2,6 +2,7 @@
 //! komorebi's state means in the store's terms. Pure.
 
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 use crate::store::{Workspace, WorkspaceMonitor};
 
@@ -14,16 +15,12 @@ pub enum Command {
         index: usize,
         name: String,
     },
-    Next,
-    Previous,
 }
 
-/// The GlazeWM command for it, exactly as Nutch sent them before.
+/// The GlazeWM command for it, as Nutch sent it before.
 pub fn glazewm(command: &Command) -> String {
     match command {
         Command::Focus { name, .. } => format!("focus --workspace {name}"),
-        Command::Next => "focus --next-workspace".to_owned(),
-        Command::Previous => "focus --prev-workspace".to_owned(),
     }
 }
 
@@ -46,16 +43,53 @@ pub fn komorebi(
                 .position(|m| m.device.eq_ignore_ascii_case(device))?;
             serde_json::json!({ "type": "FocusMonitorWorkspaceNumber", "content": [monitor, index] })
         }
-        Command::Next => serde_json::json!({ "type": "CycleFocusWorkspace", "content": "Next" }),
-        Command::Previous => {
-            serde_json::json!({ "type": "CycleFocusWorkspace", "content": "Previous" })
-        }
     };
     if !mouse_follows_focus {
         return Some(message.to_string());
     }
     let follow = |on: bool| serde_json::json!({ "type": "MouseFollowsFocus", "content": on });
     Some(format!("{}\n{message}\n{}", follow(false), follow(true)))
+}
+
+/// The workspaces of a monitor that are on show, with their place on the
+/// monitor: all of them, or with `hide_empty` only those with windows and the
+/// displayed and focused ones.
+pub fn visible(
+    monitor: &WorkspaceMonitor,
+    hide_empty: bool,
+) -> impl Iterator<Item = (usize, &Workspace)> {
+    monitor
+        .workspaces
+        .iter()
+        .enumerate()
+        .filter(move |(_, w)| !hide_empty || !w.empty || w.displayed || w.focused)
+}
+
+/// The workspace a wheel tick moves to: the one on show after (or before) the
+/// displayed one, on this monitor only. At the ends it goes round with
+/// `wrap`, and stops without it. With none displayed it starts at an end.
+/// Gives the workspace's place on the monitor and its name; `None` when there
+/// is nowhere else to go.
+pub fn wheel(
+    monitor: &WorkspaceMonitor,
+    next: bool,
+    wrap: bool,
+    hide_empty: bool,
+) -> Option<(usize, &str)> {
+    let shown: Vec<(usize, &Workspace)> = visible(monitor, hide_empty).collect();
+    let count = shown.len();
+    if count < 2 {
+        return None;
+    }
+    let target = match shown.iter().position(|(_, w)| w.displayed) {
+        Some(at) if next && at + 1 < count => at + 1,
+        Some(at) if !next && at > 0 => at - 1,
+        Some(_) if !wrap => return None,
+        Some(_) | None if next => 0,
+        Some(_) | None => count - 1,
+    };
+    let (index, workspace) = shown[target];
+    Some((index, &workspace.name))
 }
 
 /// Whether komorebi moves the pointer to what it focuses.
@@ -90,6 +124,37 @@ struct Monitor {
 struct KWorkspace {
     #[serde(default)]
     name: Option<String>,
+    #[serde(default)]
+    containers: Option<Ring<IgnoredAny>>,
+    #[serde(default)]
+    monocle_container: Option<IgnoredAny>,
+    #[serde(default)]
+    maximized_window: Option<IgnoredAny>,
+    #[serde(default)]
+    floating_windows: Option<Windows>,
+}
+
+/// Floating windows: a plain list in some komorebi versions, a ring in others.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Windows {
+    List(Vec<IgnoredAny>),
+    Ring { elements: Vec<IgnoredAny> },
+}
+
+impl KWorkspace {
+    fn empty(&self) -> bool {
+        let floating = match &self.floating_windows {
+            Some(Windows::List(windows) | Windows::Ring { elements: windows }) => windows.len(),
+            None => 0,
+        };
+        self.containers
+            .as_ref()
+            .is_none_or(|c| c.elements.is_empty())
+            && self.monocle_container.is_none()
+            && self.maximized_window.is_none()
+            && floating == 0
+    }
 }
 
 /// The monitors and their workspaces in komorebi's state, which is the
@@ -115,6 +180,7 @@ pub fn komorebi_monitors(
                     .into_iter()
                     .enumerate()
                     .map(|(w, workspace)| Workspace {
+                        empty: workspace.empty(),
                         // Unnamed workspaces go by their number, from 1.
                         name: workspace.name.unwrap_or_else(|| (w + 1).to_string()),
                         displayed: w == shown,
@@ -180,6 +246,106 @@ mod tests {
     }
 
     #[test]
+    fn komorebi_empty_workspaces() {
+        let empty = |monitor: &WorkspaceMonitor| -> Vec<bool> {
+            monitor.workspaces.iter().map(|w| w.empty).collect()
+        };
+        let monitors = monitors();
+        assert_eq!(empty(&monitors[0]), [false, true, true]);
+        assert_eq!(empty(&monitors[1]), [false, false]);
+        // A workspace with only a monocle, a maximized or a floating window
+        // is not empty, whichever shape the floating windows come in.
+        let state = serde_json::json!({ "monitors": { "elements": [
+            { "name": "DISPLAY1", "workspaces": { "elements": [
+                { "containers": { "elements": [] }, "monocle_container": {} },
+                { "containers": { "elements": [] }, "maximized_window": {} },
+                { "containers": { "elements": [] }, "floating_windows": [{}] },
+                { "containers": { "elements": [] }, "floating_windows": { "elements": [{}] } },
+                { "containers": { "elements": [] }, "floating_windows": [],
+                  "monocle_container": null, "maximized_window": null }
+            ], "focused": 0 } }
+        ], "focused": 0 } });
+        let monitors = komorebi_monitors(&state).unwrap();
+        assert_eq!(empty(&monitors[0]), [false, false, false, false, true]);
+    }
+
+    /// A monitor with these workspaces, `displayed` shown and the `empty`
+    /// ones holding no windows.
+    fn monitor(names: &[&str], displayed: usize, empty: &[usize]) -> WorkspaceMonitor {
+        WorkspaceMonitor {
+            device: r"\\.\DISPLAY1".into(),
+            workspaces: names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| Workspace {
+                    name: (*name).into(),
+                    displayed: i == displayed,
+                    focused: false,
+                    empty: empty.contains(&i),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn the_wheel_steps_within_the_monitor_and_wraps() {
+        // 1 and 3 here, 2 on another monitor.
+        let m = monitor(&["1", "3"], 0, &[]);
+        assert_eq!(wheel(&m, true, true, false), Some((1, "3")));
+        assert_eq!(wheel(&m, false, true, false), Some((1, "3")));
+        let m = monitor(&["1", "3", "5"], 2, &[]);
+        assert_eq!(wheel(&m, true, true, false), Some((0, "1")));
+        assert_eq!(wheel(&m, false, true, false), Some((1, "3")));
+    }
+
+    #[test]
+    fn without_wrap_the_wheel_stops_at_the_ends() {
+        let m = monitor(&["1", "2", "3"], 2, &[]);
+        assert_eq!(wheel(&m, true, false, false), None);
+        assert_eq!(wheel(&m, false, false, false), Some((1, "2")));
+        let m = monitor(&["1", "2", "3"], 0, &[]);
+        assert_eq!(wheel(&m, false, false, false), None);
+        assert_eq!(wheel(&m, true, false, false), Some((1, "2")));
+    }
+
+    #[test]
+    fn nowhere_to_go_with_one_workspace() {
+        assert_eq!(wheel(&monitor(&["1"], 0, &[]), true, true, false), None);
+        assert_eq!(wheel(&monitor(&[], 0, &[]), false, true, false), None);
+    }
+
+    #[test]
+    fn starts_at_an_end_when_none_is_displayed() {
+        let m = monitor(&["1", "3"], 9, &[]);
+        assert_eq!(wheel(&m, true, true, false), Some((0, "1")));
+        assert_eq!(wheel(&m, false, true, false), Some((1, "3")));
+        assert_eq!(wheel(&m, true, false, false), Some((0, "1")));
+    }
+
+    #[test]
+    fn hidden_empty_workspaces_are_skipped_but_the_displayed_one_stays() {
+        // 2 and 4 are empty; 3 is empty but displayed.
+        let m = monitor(&["1", "2", "3", "4", "5"], 2, &[1, 2, 3]);
+        let shown: Vec<_> = visible(&m, true)
+            .map(|(i, w)| (i, w.name.as_str()))
+            .collect();
+        assert_eq!(shown, [(0, "1"), (2, "3"), (4, "5")]);
+        assert_eq!(visible(&m, false).count(), 5);
+        assert_eq!(wheel(&m, true, true, true), Some((4, "5")));
+        assert_eq!(wheel(&m, false, true, true), Some((0, "1")));
+        // Shown, they are stepped through as usual.
+        assert_eq!(wheel(&m, true, true, false), Some((3, "4")));
+    }
+
+    #[test]
+    fn the_focused_workspace_stays_too() {
+        let mut m = monitor(&["1", "2", "3"], 0, &[1, 2]);
+        m.workspaces[2].focused = true;
+        let shown: Vec<_> = visible(&m, true).map(|(i, _)| i).collect();
+        assert_eq!(shown, [0, 2]);
+    }
+
+    #[test]
     fn glazewm_commands_are_unchanged() {
         let focus = Command::Focus {
             device: r"\\.\DISPLAY1".into(),
@@ -187,8 +353,6 @@ mod tests {
             name: "3".into(),
         };
         assert_eq!(glazewm(&focus), "focus --workspace 3");
-        assert_eq!(glazewm(&Command::Next), "focus --next-workspace");
-        assert_eq!(glazewm(&Command::Previous), "focus --prev-workspace");
     }
 
     #[test]
@@ -204,12 +368,6 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!({ "type": "FocusMonitorWorkspaceNumber", "content": [1, 1] })
-        );
-        let next: serde_json::Value =
-            serde_json::from_str(&komorebi(&Command::Next, &monitors, false).unwrap()).unwrap();
-        assert_eq!(
-            next,
-            serde_json::json!({ "type": "CycleFocusWorkspace", "content": "Next" })
         );
         let unknown = Command::Focus {
             device: r"\\.\DISPLAY9".into(),
@@ -227,7 +385,12 @@ mod tests {
         assert!(komorebi_mouse_follows_focus(
             &serde_json::json!({ "mouse_follows_focus": true })
         ));
-        let lines: Vec<serde_json::Value> = komorebi(&Command::Previous, &monitors, true)
+        let focus = Command::Focus {
+            device: r"\\.\DISPLAY1".into(),
+            index: 1,
+            name: "II".into(),
+        };
+        let lines: Vec<serde_json::Value> = komorebi(&focus, &monitors, true)
             .unwrap()
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
@@ -236,7 +399,7 @@ mod tests {
             lines,
             [
                 serde_json::json!({ "type": "MouseFollowsFocus", "content": false }),
-                serde_json::json!({ "type": "CycleFocusWorkspace", "content": "Previous" }),
+                serde_json::json!({ "type": "FocusMonitorWorkspaceNumber", "content": [0, 1] }),
                 serde_json::json!({ "type": "MouseFollowsFocus", "content": true }),
             ]
         );

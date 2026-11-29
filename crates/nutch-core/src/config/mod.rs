@@ -492,6 +492,18 @@ pub struct Workspaces {
     /// Which window manager's workspaces to show.
     pub wm: WindowManager,
     pub hide_if_offline: bool,
+    /// With Komorebi, which monitor the wheel switches. GlazeWM's wheel always
+    /// switches the island's own monitor.
+    pub wheel_monitor: WheelMonitor,
+    /// Whether the wheel goes on from the last workspace to the first, and
+    /// back.
+    pub wrap: bool,
+    /// Dots only, or each workspace's name (unnamed ones go by their number,
+    /// from 1).
+    pub show: WorkspaceLabels,
+    /// Leaves out workspaces without windows. The displayed and the focused
+    /// ones stay, empty or not.
+    pub hide_empty_workspaces: bool,
 }
 
 impl Default for Workspaces {
@@ -499,8 +511,34 @@ impl Default for Workspaces {
         Workspaces {
             wm: WindowManager::default(),
             hide_if_offline: true,
+            wheel_monitor: WheelMonitor::default(),
+            wrap: true,
+            show: WorkspaceLabels::default(),
+            hide_empty_workspaces: false,
         }
     }
+}
+
+/// The monitor a wheel tick on the workspaces switches, with Komorebi.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum WheelMonitor {
+    /// The focused one, as Komorebi's own cycling does.
+    #[default]
+    Focused,
+    /// The one the island is on.
+    Island,
+}
+
+/// How the workspaces widget shows each workspace.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum WorkspaceLabels {
+    /// A dot, the displayed one wide.
+    #[default]
+    Dots,
+    /// Its name, the displayed one bright.
+    Names,
 }
 
 /// The tiling window manager the workspace dots follow.

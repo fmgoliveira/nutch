@@ -576,6 +576,38 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             "",
             &mut w.workspaces.hide_if_offline,
         );
+        divider(ui);
+        choice(
+            ui,
+            '\u{E8A9}',
+            "Show",
+            "Dots, or the workspaces' names",
+            &mut w.workspaces.show,
+        );
+        divider(ui);
+        toggle(
+            ui,
+            '\u{E8A9}',
+            "Hide empty workspaces",
+            "The displayed and focused ones stay",
+            &mut w.workspaces.hide_empty_workspaces,
+        );
+        divider(ui);
+        choice(
+            ui,
+            '\u{E8A9}',
+            "Wheel switches",
+            "With Komorebi: the focused monitor, or the island's",
+            &mut w.workspaces.wheel_monitor,
+        );
+        divider(ui);
+        toggle(
+            ui,
+            '\u{E8A9}',
+            "Wheel wraps around",
+            "From the last workspace to the first",
+            &mut w.workspaces.wrap,
+        );
     });
     section(ui, "Claude usage", |ui| {
         duration(ui, '\u{E916}', "Ask every", "", &mut w.claude.interval);

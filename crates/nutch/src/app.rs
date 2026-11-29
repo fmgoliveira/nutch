@@ -14,7 +14,7 @@ use nutch_core::activity::{Kind, Payload, Scheduler};
 use nutch_core::bluetooth::{self, Bluetooth};
 use nutch_core::call::Call;
 use nutch_core::clock::{self, Tick};
-use nutch_core::config::{Config, HotkeyScope, Shape, View, file};
+use nutch_core::config::{Config, HotkeyScope, Shape, View, WheelMonitor, WindowManager, file};
 use nutch_core::fullscreen;
 use nutch_core::geometry::scale_for_dpi;
 use nutch_core::hit::{Button, PointerEvent};
@@ -1341,27 +1341,37 @@ impl App {
         }
     }
 
-    /// A wheel tick on the dots: the next or previous workspace of this
-    /// island's monitor. GlazeWM's own `--next-workspace` would cycle through
-    /// every monitor's.
+    /// A wheel tick on the dots: the next or previous workspace of one
+    /// monitor. That is the island's own with GlazeWM, whose `--next-workspace`
+    /// would cycle through every monitor's; with Komorebi it is
+    /// `widgets.workspaces.wheel_monitor`, the focused one by default as in
+    /// Komorebi's own cycling.
     fn step_workspace(&self, island: usize, direction: Direction) {
         let Some(window) = self.islands.get(island) else {
             return;
         };
-        let Some(monitor) = self
-            .store
-            .workspaces
-            .as_deref()
-            .unwrap_or_default()
-            .iter()
-            .find(|m| m.device.eq_ignore_ascii_case(&window.device))
+        let options = &self.config.widgets.workspaces;
+        let monitors = self.store.workspaces.as_deref().unwrap_or_default();
+        let focused = self.store.workspaces_wm == Some(WindowManager::Komorebi)
+            && options.wheel_monitor == WheelMonitor::Focused;
+        let monitor = if focused {
+            monitors
+                .iter()
+                .find(|m| m.workspaces.iter().any(|w| w.focused))
+        } else {
+            monitors
+                .iter()
+                .find(|m| m.device.eq_ignore_ascii_case(&window.device))
+        };
+        let Some(monitor) = monitor else {
+            return;
+        };
+        let next = direction == Direction::Next;
+        let Some((index, name)) =
+            workspaces::wheel(monitor, next, options.wrap, options.hide_empty_workspaces)
         else {
             return;
         };
-        let Some(name) = monitor.step(direction == Direction::Next) else {
-            return;
-        };
-        let index = monitor.workspaces.iter().position(|w| w.name == name).unwrap_or(0);
         self.workspace(workspaces::Command::Focus {
             device: monitor.device.clone(),
             index,
@@ -1793,7 +1803,8 @@ impl App {
             }
             Msg::CallEnded(call, length) => self.on_call_ended(call, length),
             Msg::AudioSwitchFailed => system::open("ms-settings:sound"),
-            Msg::Workspaces(workspaces) => {
+            Msg::Workspaces(wm, workspaces) => {
+                self.store.workspaces_wm = workspaces.is_some().then_some(wm);
                 self.store.workspaces = workspaces;
                 self.refresh();
             }
@@ -2087,6 +2098,7 @@ impl App {
         // Another window manager's dots are not this one's.
         if config.widgets.workspaces.wm != self.config.widgets.workspaces.wm {
             self.store.workspaces = None;
+            self.store.workspaces_wm = None;
         }
         self.config = config;
         if self.config.widgets.shelf.persist && !kept {

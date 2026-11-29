@@ -1,12 +1,16 @@
-//! `workspaces`: one dot per GlazeWM workspace of this monitor, the displayed
-//! one wide. Click focuses.
+//! `workspaces`: this monitor's workspaces, from GlazeWM or Komorebi, as dots
+//! (the displayed one wide) or by name (the displayed one bright), as
+//! `widgets.workspaces.show` says. Click focuses.
 
 use nutch_core::action::Action;
+use nutch_core::config::WorkspaceLabels;
 use nutch_core::hit::Button;
 use nutch_core::store::Workspace;
-use nutch_core::workspaces::Command;
+use nutch_core::text::TypeToken;
+use nutch_core::workspaces::{Command, visible};
 use nutch_render::anim;
 use nutch_render::draw::{Panel, v2};
+use nutch_render::text::TextVisual;
 use windows::UI::Composition::ContainerVisual;
 use windows::core::Result;
 
@@ -21,8 +25,12 @@ const ACTIVE: f32 = 16.0;
 pub struct Workspaces {
     root: ContainerVisual,
     dots: Vec<Panel>,
-    shown: Vec<Workspace>,
-    /// Left edge and width of each dot, in pixels.
+    names: Vec<TextVisual>,
+    /// How they were drawn last.
+    labels: WorkspaceLabels,
+    /// The workspaces drawn, with their place on the monitor.
+    shown: Vec<(usize, Workspace)>,
+    /// Left edge and width of each one drawn, in pixels.
     spans: Vec<(f32, f32)>,
     width: f32,
 }
@@ -32,45 +40,44 @@ impl Workspaces {
         Ok(Self {
             root: container(ctx.compositor, 0.0, 0.0)?,
             dots: Vec::new(),
+            names: Vec::new(),
+            labels: WorkspaceLabels::default(),
             shown: Vec::new(),
             spans: Vec::new(),
             width: 0.0,
         })
     }
 
-    /// The workspaces to show: this monitor's. While GlazeWM is offline there
-    /// are none, or the last known ones if they are to stay.
-    fn wanted(&self, ctx: &Ctx) -> Vec<Workspace> {
+    /// The workspaces to show: this monitor's, without the empty ones if
+    /// they are hidden. While the window manager is offline there are none,
+    /// or the last known ones if they are to stay.
+    fn wanted(&self, ctx: &Ctx) -> Vec<(usize, Workspace)> {
+        let options = &ctx.config.widgets.workspaces;
         match &ctx.store.workspaces {
             Some(monitors) => monitors
                 .iter()
                 .find(|m| m.device.eq_ignore_ascii_case(ctx.device))
-                .map(|m| m.workspaces.clone())
+                .map(|m| {
+                    visible(m, options.hide_empty_workspaces)
+                        .map(|(index, w)| (index, w.clone()))
+                        .collect()
+                })
                 .unwrap_or_default(),
-            None if ctx.config.widgets.workspaces.hide_if_offline => Vec::new(),
+            None if options.hide_if_offline => Vec::new(),
             None => self.shown.clone(),
         }
     }
-}
 
-impl Item for Workspaces {
-    fn visual(&self) -> &ContainerVisual {
-        &self.root
-    }
-
-    fn update(&mut self, ctx: &Ctx) -> Result<f32> {
-        let wanted = self.wanted(ctx);
-        if wanted == self.shown {
-            return Ok(self.width);
-        }
+    fn draw_dots(&mut self, ctx: &Ctx, wanted: &[(usize, Workspace)]) -> Result<()> {
         let (dot, gap, active) = (ctx.px(DOT), ctx.px(GAP), ctx.px(ACTIVE));
         let track = ctx.tokens.color.track;
         // Dots are reused, so that a change of the displayed one animates.
-        let animate = wanted.len() == self.shown.len();
+        let animate = self.labels == WorkspaceLabels::Dots && wanted.len() == self.dots.len();
         if !animate {
             self.root.Children()?.RemoveAll()?;
             self.dots.clear();
-            for _ in &wanted {
+            self.names.clear();
+            for _ in wanted {
                 let panel = Panel::new(
                     ctx.compositor,
                     dot,
@@ -87,7 +94,7 @@ impl Item for Workspaces {
         let spring = ctx.tokens.motion.spring.morph;
         let mut x = 0.0;
         self.spans.clear();
-        for (workspace, panel) in wanted.iter().zip(&self.dots) {
+        for ((_, workspace), panel) in wanted.iter().zip(&self.dots) {
             let width = if workspace.displayed { active } else { dot };
             if workspace.displayed {
                 panel.set_color(ctx.tokens.color.ink.primary, 1.0)?;
@@ -105,7 +112,58 @@ impl Item for Workspaces {
             x += width + gap;
         }
         self.width = (x - gap).max(0.0);
-        self.root.SetSize(v2(self.width, dot))?;
+        self.root.SetSize(v2(self.width, dot))
+    }
+
+    fn draw_names(&mut self, ctx: &Ctx, wanted: &[(usize, Workspace)]) -> Result<()> {
+        let gap = ctx.px(ctx.tokens.space[1]);
+        if self.labels != WorkspaceLabels::Names || wanted.len() != self.names.len() {
+            self.root.Children()?.RemoveAll()?;
+            self.dots.clear();
+            self.names.clear();
+            for _ in wanted {
+                let label = TextVisual::new(ctx.compositor)?;
+                self.root.Children()?.InsertAtTop(label.visual())?;
+                self.names.push(label);
+            }
+        }
+        let mut x = 0.0;
+        let mut height: f32 = 0.0;
+        self.spans.clear();
+        for ((_, workspace), label) in wanted.iter().zip(&mut self.names) {
+            let color = if workspace.displayed {
+                ctx.primary()
+            } else {
+                ctx.secondary()
+            };
+            ctx.set_label(label, &workspace.name, TypeToken::Compact, color)?;
+            let (width, tall) = label.size();
+            place(label.visual(), x, 0.0)?;
+            self.spans.push((x, width));
+            height = height.max(tall);
+            x += width + gap;
+        }
+        self.width = (x - gap).max(0.0);
+        self.root.SetSize(v2(self.width, height))
+    }
+}
+
+impl Item for Workspaces {
+    fn visual(&self) -> &ContainerVisual {
+        &self.root
+    }
+
+    fn update(&mut self, ctx: &Ctx) -> Result<f32> {
+        let wanted = self.wanted(ctx);
+        let labels = ctx.config.widgets.workspaces.show;
+        if wanted == self.shown && labels == self.labels {
+            return Ok(self.width);
+        }
+        match labels {
+            WorkspaceLabels::Dots => self.draw_dots(ctx, &wanted)?,
+            WorkspaceLabels::Names => self.draw_names(ctx, &wanted)?,
+        }
+        self.labels = labels;
         self.shown = wanted;
         Ok(self.width)
     }
@@ -119,15 +177,15 @@ impl Item for Workspaces {
             return None;
         }
         let reach = ctx.px(GAP) / 2.0;
-        let index = self
+        let at = self
             .spans
             .iter()
             .position(|&(left, width)| x >= left - reach && x < left + width + reach)?;
-        let name = self.shown.get(index)?.name.clone();
+        let (index, workspace) = self.shown.get(at)?;
         Some(Action::Workspace(Command::Focus {
             device: ctx.device.to_owned(),
-            index,
-            name,
+            index: *index,
+            name: workspace.name.clone(),
         }))
     }
 }

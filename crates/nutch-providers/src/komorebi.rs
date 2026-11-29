@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use nutch_core::config::WindowManager;
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use nutch_core::store::WorkspaceMonitor;
@@ -116,14 +117,21 @@ fn subscription(kind: &str) -> String {
     serde_json::json!({ "type": kind, "content": PIPE }).to_string()
 }
 
-/// Keeps a subscription, trying again with a backoff of 1 to 30 s.
+/// Keeps a subscription. While komorebi is away it waits for its socket (or
+/// its folder) to appear, with a backoff of 1 to 30 s as the fallback.
 fn listen(shared: &Mutex<Shared>, tx: &Sender<Msg>) {
     let stopped = || shared.lock().map_or(true, |shared| shared.stopped);
     let mut backoff = Duration::from_secs(1);
     let mut online = false;
+    // One line per outage in the log, not one per try.
+    let mut said = false;
     while !stopped() {
         match session(shared, tx, &mut online) {
             Ok(()) => return,
+            Err(err) if online || !said => {
+                log::info!("komorebi: not reachable ({err}); waiting for it");
+                said = true;
+            }
             Err(err) => log::debug!("komorebi: {err}"),
         }
         if stopped() {
@@ -134,7 +142,10 @@ fn listen(shared: &Mutex<Shared>, tx: &Sender<Msg>) {
             // said: with `wm: auto` GlazeWM may be the one that answers.
             online = false;
             backoff = Duration::from_secs(1);
-            if tx.send(Msg::Workspaces(None)).is_err() {
+            if tx
+                .send(Msg::Workspaces(WindowManager::Komorebi, None))
+                .is_err()
+            {
                 return;
             }
         }
@@ -149,13 +160,21 @@ fn listen(shared: &Mutex<Shared>, tx: &Sender<Msg>) {
 
 /// Waits up to `timeout` for komorebi to create its socket, which it does as
 /// it starts, so the dots come back at once instead of at the next try. True
-/// if it did. Without komorebi's folder to watch, it only waits.
+/// if it did. Where komorebi has never run, its folder does not exist yet, so
+/// the folder above is watched for it to appear instead. Without either to
+/// watch, it only waits.
 fn wait_for_socket(timeout: Duration) -> bool {
     let Ok(base) = std::env::var("LOCALAPPDATA") else {
         thread::sleep(timeout);
         return false;
     };
-    let folder = std::path::Path::new(&base).join("komorebi");
+    let base = std::path::Path::new(&base);
+    let folder = base.join("komorebi");
+    let (watch, wanted) = if folder.is_dir() {
+        (folder, "komorebi.sock")
+    } else {
+        (base.to_path_buf(), "komorebi")
+    };
     let (tx, rx) = mpsc::channel();
     let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         let Ok(event) = event else { return };
@@ -163,19 +182,23 @@ fn wait_for_socket(timeout: Duration) -> bool {
             && event
                 .paths
                 .iter()
-                .any(|path| path.file_name().is_some_and(|name| name == "komorebi.sock"))
+                .any(|path| path.file_name().is_some_and(|name| name == wanted))
         {
             let _ = tx.send(());
         }
     });
     let watching = watcher.and_then(|mut watcher| {
-        notify::Watcher::watch(&mut watcher, &folder, notify::RecursiveMode::NonRecursive)?;
+        notify::Watcher::watch(&mut watcher, &watch, notify::RecursiveMode::NonRecursive)?;
         Ok(watcher)
     });
     let Ok(_watcher) = watching else {
         thread::sleep(timeout);
         return false;
     };
+    // The folder may have been made before the watch began.
+    if wanted == "komorebi" && base.join("komorebi").is_dir() {
+        return true;
+    }
     if rx.recv_timeout(timeout).is_ok() {
         // Give komorebi a moment to listen on the socket it just made.
         thread::sleep(SOCKET_SETTLE);
@@ -209,6 +232,9 @@ fn session(shared: &Mutex<Shared>, tx: &Sender<Msg>, online: &mut bool) -> Resul
                 continue;
             }
         };
+        if !*online {
+            log::info!("komorebi: connected");
+        }
         *online = true;
         if let Ok(mut shared) = shared.lock() {
             shared.mouse_follows_focus =
@@ -224,7 +250,13 @@ fn session(shared: &Mutex<Shared>, tx: &Sender<Msg>, online: &mut bool) -> Resul
             }
             shared.monitors.clone_from(&monitors);
         }
-        if tx.send(Msg::Workspaces(Some(monitors.clone()))).is_err() {
+        if tx
+            .send(Msg::Workspaces(
+                WindowManager::Komorebi,
+                Some(monitors.clone()),
+            ))
+            .is_err()
+        {
             return Ok(());
         }
         last = Some(monitors);
@@ -277,7 +309,7 @@ fn send_commands(shared: &Mutex<Shared>, commands: &Receiver<Command>) {
             continue;
         };
         if let Err(err) = request(&message) {
-            log::debug!("komorebi {message}: {err}");
+            log::warn!("komorebi: a workspace command failed: {err}");
         }
     }
 }
