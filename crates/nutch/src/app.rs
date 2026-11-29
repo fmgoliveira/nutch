@@ -137,6 +137,9 @@ struct Pinned {
     /// For a right click, the program whose own windows may be clicked, such
     /// as a menu and its submenus, without closing the island.
     menu_of: Option<u32>,
+    /// Held for Nutch's own menu (the Apps view's window menu); let go when
+    /// the menu closes.
+    own_menu: bool,
 }
 
 /// A press that becomes a drag out once the pointer moves.
@@ -556,6 +559,7 @@ impl App {
                     self.pinned = Some(Pinned {
                         island: self.island_under_pointer(),
                         menu_of: (button == Button::Right).then(|| tray_icons::process_of(&icon)),
+                        own_menu: false,
                     });
                     tray_icons::press(&icon, press);
                 }
@@ -594,7 +598,18 @@ impl App {
                 open_app::bring_window(handle);
             }
             Action::CloseWindow(handle) => open_app::close_window(handle),
-            Action::WindowMenu(handle) => self.open_menu(Menu::Window { handle }),
+            Action::WindowMenu(handle) => {
+                self.open_menu(Menu::Window { handle });
+                // The island stays open beside the menu while the pointer goes
+                // over to it.
+                if self.menu.is_some() {
+                    self.pinned = Some(Pinned {
+                        island: self.island_under_pointer(),
+                        menu_of: None,
+                        own_menu: true,
+                    });
+                }
+            }
         }
         // A click may have opened or closed a line to type in.
         self.watch_typing();
@@ -1642,6 +1657,18 @@ impl App {
     fn close_menu(&mut self) {
         if let Some((popup, _paint)) = self.menu.take() {
             popup.close();
+        }
+        // An island held open for the menu closes as usual again, at once if
+        // the pointer is no longer over it.
+        if let Some(pin) = self.pinned.take_if(|pin| pin.own_menu) {
+            let over = gestures::cursor().is_some_and(|(x, y)| {
+                self.islands
+                    .get(pin.island)
+                    .is_some_and(|w| w.contains(x, y))
+            });
+            if !over {
+                self.event(pin.island, Event::PointerLeave);
+            }
         }
     }
 
