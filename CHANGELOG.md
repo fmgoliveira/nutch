@@ -4,6 +4,10 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Fixed
+
+- The keyboard layout widget and popup tell apart layouts of one language: English (United Kingdom) with a UK and with a US-International keyboard showed "GB" for both and now show "UK" and "INTL" (`widgets.language.auto_labels`, on by default). `widgets.language.labels` sets the label of any keyboard by hand, and the log line names each layout's keyboard.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

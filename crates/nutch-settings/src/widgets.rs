@@ -40,6 +40,8 @@ pub struct State {
     found: Vec<Found>,
     message: String,
     alias: String,
+    /// A keyboard name typed for a new layout label.
+    keyboard: String,
     /// Whether Claude Code has Nutch's hooks; read once, then after a button.
     connected: Option<bool>,
     /// Why the last try failed.
@@ -308,6 +310,46 @@ fn weather(ui: &mut Ui, w: &mut Widgets, state: &mut State) {
         });
         state.found.clear();
     }
+}
+
+/// The labels set for keyboard layouts, by the keyboard's name.
+fn layout_labels(ui: &mut Ui, w: &mut Widgets, state: &mut State) {
+    let labels = &mut w.language.labels;
+    let mut removed = None;
+    for (keyboard, label) in labels.iter_mut() {
+        divider(ui);
+        ui.push_id(keyboard, |ui| {
+            row(ui, '\u{E765}', keyboard, "Its label", |ui| {
+                let trash = RichText::new('\u{E74D}').font(theme::icon(14.0));
+                if ui.button(trash).on_hover_text("Remove").clicked() {
+                    removed = Some(keyboard.clone());
+                }
+                ui.add(egui::TextEdit::singleline(label).desired_width(110.0));
+            });
+        });
+    }
+    if let Some(keyboard) = removed {
+        labels.remove(&keyboard);
+    }
+    divider(ui);
+    row(
+        ui,
+        '\u{E710}',
+        "Keyboard label",
+        "The keyboard's name as Windows has it, such as United Kingdom",
+        |ui| {
+            let name = state.keyboard.trim().to_owned();
+            if ui
+                .add_enabled(!name.is_empty(), egui::Button::new("Add"))
+                .clicked()
+            {
+                let label = nutch_core::layout_label::short(&name);
+                labels.insert(name, label);
+                state.keyboard.clear();
+            }
+            ui.add(egui::TextEdit::singleline(&mut state.keyboard).desired_width(180.0));
+        },
+    );
 }
 
 fn bluetooth(ui: &mut Ui, w: &mut Widgets, state: &mut State) {
@@ -684,6 +726,15 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             "Off, it shows only away from your first layout",
             &mut w.language.always_show,
         );
+        divider(ui);
+        toggle(
+            ui,
+            '\u{E765}',
+            "Tell apart layouts of one language",
+            "Short keyboard names, such as UK and INTL, where two layouts share a country code",
+            &mut w.language.auto_labels,
+        );
+        layout_labels(ui, w, state);
     });
     section(ui, "Update checks", |ui| {
         duration(

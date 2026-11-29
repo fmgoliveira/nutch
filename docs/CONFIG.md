@@ -210,7 +210,14 @@ widgets:               # per-widget options; each widget issue defines its block
   bluetooth: { aliases: { "DOQAUS LIFE 4": headphones, "Buds": headphones }, only_connected: true }
   hidden: []                     # widgets left off the closed island, e.g. [wifi]
   battery: { style: ring, green: true }   # ring | percent; green above the low thresholds
-  language: { always_show: false }   # show the code on the first layout too
+  language:
+    always_show: false   # show the code on the first layout too
+    auto_labels: true    # short keyboard names where two layouts share a country code
+    # Keyboard name, as Windows has it, to its label. Without one, a layout
+    # shows its country code, or with auto_labels a short form of its keyboard's
+    # name where two layouts share a code (English (UK) with UK and US-International keyboards
+    # show UK and INTL). The log line "keyboard layout: ..." gives the name.
+    labels: {}           # e.g. { "United States-International": "INTL" }
   controls:
     toggles: [wifi, bluetooth, dnd, mic_mute]
     sliders: [volume, brightness, mic]
