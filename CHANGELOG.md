@@ -7,6 +7,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 ### Fixed
 
 - The keyboard layout widget and popup tell apart layouts of one language: English (United Kingdom) with a UK and with a US-International keyboard showed "GB" for both and now show "UK" and "INTL" (`widgets.language.auto_labels`, on by default). `widgets.language.labels` sets the label of any keyboard by hand, and the log line names each layout's keyboard.
+- The open island no longer closes when it gets shorter under a still pointer, as when scrolling from a tall view to a smaller one or when a notification goes: it keeps catching the pointer where its old bottom edge was until the pointer moves off (`behavior.keep_open_on_shrink`, on by default).
 
 ## [0.2.0] - 2026-11-29
 

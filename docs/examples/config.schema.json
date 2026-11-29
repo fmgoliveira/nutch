@@ -41,7 +41,8 @@
           "compact": "workspaces",
           "expanded": "pages",
           "invert": true
-        }
+        },
+        "keep_open_on_shrink": true
       }
     },
     "monitors": {
@@ -448,6 +449,11 @@
             "expanded": "pages",
             "invert": true
           }
+        },
+        "keep_open_on_shrink": {
+          "description": "When the open island gets shorter under a still pointer (the wheel\nmoves to a smaller view, a notification goes), it keeps catching the\npointer where its old bottom edge was until the pointer moves off, so\nit does not close.",
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false

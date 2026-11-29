@@ -240,6 +240,11 @@ pub struct Behavior {
     pub reveal_delay: Dur,
     pub app_rules: Vec<AppRule>,
     pub scroll: Scroll,
+    /// When the open island gets shorter under a still pointer (the wheel
+    /// moves to a smaller view, a notification goes), it keeps catching the
+    /// pointer where its old bottom edge was until the pointer moves off, so
+    /// it does not close.
+    pub keep_open_on_shrink: bool,
 }
 
 impl Default for Behavior {
@@ -257,6 +262,7 @@ impl Default for Behavior {
             reveal_delay: Dur::millis(450),
             app_rules: Vec::new(),
             scroll: Scroll::default(),
+            keep_open_on_shrink: true,
         }
     }
 }
