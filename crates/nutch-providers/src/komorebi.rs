@@ -39,6 +39,9 @@ const PIPE_PATH: &str = r"\\.\pipe\nutch-komorebi";
 /// Room for one notification; komorebi's state is tens of kilobytes.
 const PIPE_BUFFER: u32 = 256 * 1024;
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
+/// The longest wait between tries while komorebi has never been seen and its
+/// folder does not exist: nothing is lost by finding it a little later.
+const NEVER_SEEN_BACKOFF: Duration = Duration::from_secs(120);
 /// The wait between komorebi creating its socket and Nutch subscribing.
 const SOCKET_SETTLE: Duration = Duration::from_millis(300);
 
@@ -117,12 +120,16 @@ fn subscription(kind: &str) -> String {
     serde_json::json!({ "type": kind, "content": PIPE }).to_string()
 }
 
-/// Keeps a subscription. While komorebi is away it waits for its socket (or
-/// its folder) to appear, with a backoff of 1 to 30 s as the fallback.
+/// Keeps a subscription. While komorebi is away it watches komorebi's folder
+/// for its socket, with a backoff of 1 to 30 s as the fallback. Where that
+/// folder does not exist and komorebi has never been seen, only the backoff
+/// runs, growing to 120 s.
 fn listen(shared: &Mutex<Shared>, tx: &Sender<Msg>) {
     let stopped = || shared.lock().map_or(true, |shared| shared.stopped);
     let mut backoff = Duration::from_secs(1);
     let mut online = false;
+    // Komorebi answered at some point since Nutch started.
+    let mut seen = false;
     // One line per outage in the log, not one per try.
     let mut said = false;
     while !stopped() {
@@ -137,6 +144,7 @@ fn listen(shared: &Mutex<Shared>, tx: &Sender<Msg>) {
         if stopped() {
             return;
         }
+        seen |= online;
         if online {
             // It was there until now, so try again soon. Only losing it is
             // said: with `wm: auto` GlazeWM may be the one that answers.
@@ -149,31 +157,36 @@ fn listen(shared: &Mutex<Shared>, tx: &Sender<Msg>) {
                 return;
             }
         }
-        if wait_for_socket(backoff) {
+        let folder = komorebi_folder();
+        if wait_for_socket(folder.as_deref(), backoff) {
             // Komorebi made its socket: try again soon, from 1 s if that fails.
             backoff = Duration::from_secs(1);
         } else {
-            backoff = (backoff * 2).min(MAX_BACKOFF);
+            let never = !seen && !folder.as_deref().is_some_and(std::path::Path::is_dir);
+            let cap = if never {
+                NEVER_SEEN_BACKOFF
+            } else {
+                MAX_BACKOFF
+            };
+            backoff = (backoff * 2).min(cap);
         }
     }
 }
 
+/// `%LOCALAPPDATA%\komorebi`, where komorebi keeps its socket.
+fn komorebi_folder() -> Option<std::path::PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|base| std::path::Path::new(&base).join("komorebi"))
+}
+
 /// Waits up to `timeout` for komorebi to create its socket, which it does as
 /// it starts, so the dots come back at once instead of at the next try. True
-/// if it did. Where komorebi has never run, its folder does not exist yet, so
-/// the folder above is watched for it to appear instead. Without either to
-/// watch, it only waits.
-fn wait_for_socket(timeout: Duration) -> bool {
-    let Ok(base) = std::env::var("LOCALAPPDATA") else {
+/// if it did. Without komorebi's folder to watch (komorebi has never run
+/// here), it only waits: a busier folder is not watched, so that the island
+/// does not wake for files that have nothing to do with it.
+fn wait_for_socket(folder: Option<&std::path::Path>, timeout: Duration) -> bool {
+    let Some(folder) = folder.filter(|folder| folder.is_dir()) else {
         thread::sleep(timeout);
         return false;
-    };
-    let base = std::path::Path::new(&base);
-    let folder = base.join("komorebi");
-    let (watch, wanted) = if folder.is_dir() {
-        (folder, "komorebi.sock")
-    } else {
-        (base.to_path_buf(), "komorebi")
     };
     let (tx, rx) = mpsc::channel();
     let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
@@ -182,23 +195,19 @@ fn wait_for_socket(timeout: Duration) -> bool {
             && event
                 .paths
                 .iter()
-                .any(|path| path.file_name().is_some_and(|name| name == wanted))
+                .any(|path| path.file_name().is_some_and(|name| name == "komorebi.sock"))
         {
             let _ = tx.send(());
         }
     });
     let watching = watcher.and_then(|mut watcher| {
-        notify::Watcher::watch(&mut watcher, &watch, notify::RecursiveMode::NonRecursive)?;
+        notify::Watcher::watch(&mut watcher, folder, notify::RecursiveMode::NonRecursive)?;
         Ok(watcher)
     });
     let Ok(_watcher) = watching else {
         thread::sleep(timeout);
         return false;
     };
-    // The folder may have been made before the watch began.
-    if wanted == "komorebi" && base.join("komorebi").is_dir() {
-        return true;
-    }
     if rx.recv_timeout(timeout).is_ok() {
         // Give komorebi a moment to listen on the socket it just made.
         thread::sleep(SOCKET_SETTLE);
