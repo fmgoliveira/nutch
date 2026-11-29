@@ -41,7 +41,7 @@ const PIPE_BUFFER: u32 = 256 * 1024;
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// The longest wait between tries while komorebi has never been seen and its
 /// folder does not exist: nothing is lost by finding it a little later.
-const NEVER_SEEN_BACKOFF: Duration = Duration::from_secs(120);
+const NEVER_SEEN_BACKOFF: Duration = Duration::from_secs(60);
 /// The wait between komorebi creating its socket and Nutch subscribing.
 const SOCKET_SETTLE: Duration = Duration::from_millis(300);
 
@@ -123,7 +123,7 @@ fn subscription(kind: &str) -> String {
 /// Keeps a subscription. While komorebi is away it watches komorebi's folder
 /// for its socket, with a backoff of 1 to 30 s as the fallback. Where that
 /// folder does not exist and komorebi has never been seen, only the backoff
-/// runs, growing to 120 s.
+/// runs, growing to 60 s.
 fn listen(shared: &Mutex<Shared>, tx: &Sender<Msg>) {
     let stopped = || shared.lock().map_or(true, |shared| shared.stopped);
     let mut backoff = Duration::from_secs(1);
