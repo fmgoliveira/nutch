@@ -32,6 +32,33 @@ pub fn get(url: &str, headers: &[(&str, &str)]) -> Result<String> {
         .read_to_string()?)
 }
 
+/// The body of a successful POST of the JSON `body`. Errors name the status
+/// or the failure, never the body.
+pub fn post_json(url: &str, body: &str) -> Result<String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(TIMEOUT))
+        .user_agent(AGENT)
+        .build()
+        .into();
+    let mut response = agent
+        .post(url)
+        .header("content-type", "application/json")
+        .send(body)?;
+    Ok(response
+        .body_mut()
+        .with_config()
+        .limit(LIMIT)
+        .read_to_string()?)
+}
+
+/// The HTTP status of the failure, if it is one.
+pub fn status(err: &(dyn std::error::Error + Send + Sync + 'static)) -> Option<u16> {
+    match err.downcast_ref::<ureq::Error>() {
+        Some(ureq::Error::StatusCode(code)) => Some(*code),
+        _ => None,
+    }
+}
+
 /// Whether the failure is HTTP 429.
 pub fn too_many(err: &(dyn std::error::Error + Send + Sync + 'static)) -> bool {
     matches!(
