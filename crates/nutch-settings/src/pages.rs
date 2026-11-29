@@ -307,6 +307,14 @@ pub fn behavior(
             2000,
         );
         divider(ui);
+        toggle(
+            ui,
+            '\u{E740}',
+            "Stay open when the island shrinks",
+            "When it gets shorter under a still pointer; moving or clicking below it lets go",
+            &mut b.keep_open_on_shrink,
+        );
+        divider(ui);
         hotkey(ui, '\u{E765}', "Open hotkey", &mut b.open_hotkey, capturing);
     });
     section(ui, "Getting out of the way", |ui| {

@@ -18,6 +18,7 @@ behavior:
   open_on: hover         # hover | click   (click still works when hover)
   hover_delay: 250ms
   collapse_delay: 400ms
+  keep_open_on_shrink: true   # stay open when the island gets shorter under a still pointer; a move or click below it lets go
   open_hotkey: "Win+Alt+Space"
   ghost:
     enabled: true
