@@ -4,8 +4,22 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
+### Added
+
+- `widgets.call.slot` (`left | center | right`, also in Settings): the compact slot the call chip joins.
+- `widgets.language.auto_labels` and `widgets.language.labels` (see Fixed).
+- `behavior.keep_open_on_shrink` (see Fixed).
+
+### Changed
+
+- During a call the clock stays on the closed island: the call chip sits after it instead of taking the centre slot.
+- Claude usage: when Claude Code's token is 30 s past expiry and Claude Code has not renewed it, Nutch renews it the way Claude Code does and writes the new tokens back into its credentials file (only if the file did not change meanwhile), so the widget no longer goes stale while Claude Code isn't running. The stale dot now means the renewal was refused; sign in to Claude Code again.
+
 ### Fixed
 
+- Claude usage: a limit whose reset time has passed reads 0 % until the next answer, instead of its old figure.
 - The keyboard layout widget and popup tell apart layouts of one language: English (United Kingdom) with a UK and with a US-International keyboard showed "GB" for both and now show "UK" and "INTL" (`widgets.language.auto_labels`, on by default). `widgets.language.labels` sets the label of any keyboard by hand, and the log line names each layout's keyboard.
 - The open island no longer closes when it gets shorter under a still pointer, as when scrolling from a tall view to a smaller one or when a notification goes: it keeps catching the pointer where its old bottom edge was until the pointer moves off (`behavior.keep_open_on_shrink`, on by default).
 
@@ -83,7 +97,8 @@ The first public version.
 - `install.ps1` installs per user, registers the sparse package for notifications, adds Nutch to Installed apps and the Start menu, and starts it with Windows; `uninstall.ps1` removes it.
 - Tray icon and right-click menu in Nutch's own glass.
 
-[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/fmgoliveira/nutch/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/fmgoliveira/nutch/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/fmgoliveira/nutch/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/fmgoliveira/nutch/compare/v0.1.1...v0.1.2
