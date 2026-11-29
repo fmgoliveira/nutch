@@ -1335,6 +1335,26 @@ impl App {
         }
     }
 
+    /// A wheel tick on the dots: the next or previous workspace of this
+    /// island's monitor. GlazeWM's own `--next-workspace` would cycle through
+    /// every monitor's.
+    fn step_workspace(&self, island: usize, direction: Direction) {
+        let Some(window) = self.islands.get(island) else {
+            return;
+        };
+        let target = self
+            .store
+            .workspaces
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .find(|m| m.device.eq_ignore_ascii_case(&window.device))
+            .and_then(|m| m.step(direction == Direction::Next));
+        if let Some(name) = target {
+            self.workspace(format!("focus --workspace {name}"));
+        }
+    }
+
     /// Starts or stops the gesture check.
     fn watch_gestures(&mut self) {
         let ghost = self.config.behavior.ghost.enabled;
@@ -1431,8 +1451,7 @@ impl App {
 
     fn effect(&mut self, island: usize, effect: Effect) {
         match effect {
-            Effect::Workspace(Direction::Next) => self.workspace("focus --next-workspace"),
-            Effect::Workspace(Direction::Previous) => self.workspace("focus --prev-workspace"),
+            Effect::Workspace(direction) => self.step_workspace(island, direction),
             Effect::Page(direction) => {
                 let Some(paint) = &self.paint else { return };
                 let shared = Shared {
