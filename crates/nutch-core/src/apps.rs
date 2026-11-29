@@ -82,6 +82,26 @@ pub fn is_app(facts: &Facts) -> bool {
         && !ghost
 }
 
+/// Makes an icon premultiplied if it is not. The shell hands some icons over
+/// with plain alpha, and drawn as premultiplied their transparent pixels,
+/// often white, show as a pale square. Premultiplied pixels never have a
+/// color above their alpha, so those are left as they are.
+pub fn premultiplied(mut pixels: Pixels) -> Pixels {
+    let (quads, _) = pixels.data.as_chunks_mut::<4>();
+    let plain = quads
+        .iter()
+        .any(|p| p[0] > p[3] || p[1] > p[3] || p[2] > p[3]);
+    if plain {
+        for pixel in quads {
+            let alpha = u16::from(pixel[3]);
+            for channel in &mut pixel[..3] {
+                *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+            }
+        }
+    }
+    pixels
+}
+
 /// What a row is called.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Label {
@@ -349,6 +369,27 @@ mod tests {
             on_no_desktop: true,
             ..frame
         }));
+    }
+
+    fn pixels(data: &[[u8; 4]]) -> Pixels {
+        Pixels {
+            width: data.len() as u32,
+            height: 1,
+            data: data.concat(),
+        }
+    }
+
+    #[test]
+    fn plain_alpha_icons_are_premultiplied() {
+        // A transparent white pixel and a half-transparent one.
+        let icon = premultiplied(pixels(&[[255, 255, 255, 0], [200, 100, 50, 128]]));
+        assert_eq!(icon.data, [0, 0, 0, 0, 100, 50, 25, 128]);
+    }
+
+    #[test]
+    fn premultiplied_icons_are_left_alone() {
+        let data = [[0, 0, 0, 0], [100, 50, 25, 128], [255, 10, 20, 255]];
+        assert_eq!(premultiplied(pixels(&data)), pixels(&data));
     }
 
     #[test]

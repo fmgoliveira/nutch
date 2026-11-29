@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 
-use nutch_core::apps::{Apps, Facts, OpenWindow, is_app};
+use nutch_core::apps::{Apps, Facts, OpenWindow, is_app, premultiplied};
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use nutch_core::store::Pixels;
@@ -236,7 +236,7 @@ impl Host {
                 if let Err(err) = &made {
                     log::debug!("apps: no icon for process {}: {err}", found.process);
                 }
-                made.ok().map(Arc::new)
+                made.ok().map(|pixels| Arc::new(premultiplied(pixels)))
             })
             .clone()
     }

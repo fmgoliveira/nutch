@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use nutch_core::action::Action;
-use nutch_core::apps::{Apps as Open, Row, rows};
+use nutch_core::apps::{Apps as Open, Label, Row, rows};
 use nutch_core::config::WindowManager;
 use nutch_core::hit::Button;
 use nutch_core::text::TypeToken;
@@ -29,7 +29,6 @@ const CELL: f32 = 36.0;
 const HEADER: f32 = 36.0;
 /// The labels to the left of the icons.
 const LABEL: f32 = 96.0;
-const ROW_GAP: f32 = 4.0;
 const EMPTY: char = '\u{E7C4}';
 /// One notch of the wheel scrolls this far.
 const STEP: f32 = 64.0;
@@ -75,6 +74,19 @@ fn below(ctx: &Ctx) -> f32 {
     2.0 * ctx.px(t.island.gap) + ctx.px(t.indicator.dot)
 }
 
+/// The space above row `index`: a little between rows, and a break between
+/// this monitor's rows and the rest (other monitors, then untiled windows),
+/// made of space only (`docs/DESIGN.md`: no borders inside).
+fn gap_before(ctx: &Ctx, rows: &[Row], index: usize) -> f32 {
+    let space = &ctx.tokens.space;
+    let here = |row: &Row| matches!(row.label, Label::Workspace(_) | Label::ThisMonitor);
+    match index {
+        0 => 0.0,
+        i if here(&rows[i - 1]) && !here(&rows[i]) => ctx.px(space[3]),
+        _ => ctx.px(space[0]),
+    }
+}
+
 /// The height of the rows, in pixels.
 fn content(ctx: &Ctx, rows: &[Row]) -> f32 {
     let per_line = per_line(ctx);
@@ -82,7 +94,7 @@ fn content(ctx: &Ctx, rows: &[Row]) -> f32 {
         .iter()
         .map(|row| row.windows.len().div_ceil(per_line))
         .sum();
-    let gaps = rows.len().saturating_sub(1) as f32 * ctx.px(ROW_GAP);
+    let gaps: f32 = (0..rows.len()).map(|i| gap_before(ctx, rows, i)).sum();
     lines as f32 * ctx.px(CELL) + gaps
 }
 
@@ -201,7 +213,8 @@ impl Apps {
         let inset = ((cell - side) / 2.0).floor();
         let dim = t.color.ink.secondary.opacity;
         let mut y = 0.0;
-        for row in rows {
+        for (index, row) in rows.iter().enumerate() {
+            y += gap_before(ctx, rows, index);
             let label = ctx.label(
                 &row.label.text(),
                 TypeToken::Caption,
@@ -249,7 +262,7 @@ impl Apps {
                     back,
                 });
             }
-            y += row.windows.len().div_ceil(per_line) as f32 * cell + ctx.px(ROW_GAP);
+            y += row.windows.len().div_ceil(per_line) as f32 * cell;
         }
         let scroll = self.scroll;
         self.scroll_to(ctx, scroll, false)
