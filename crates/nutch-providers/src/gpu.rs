@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use nutch_core::gpu::{Luid, Sample, celsius, fan_percent, luid_of, rank, utilization};
+use nutch_core::gpu::{Fan, Luid, Sample, celsius, fan, luid_of, place, rank, utilization};
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use windows::Wdk::Graphics::Direct3D::{
@@ -44,10 +44,12 @@ impl Provider for GpuProvider {
 
     fn start(&mut self, tx: Sender<Msg>, cfg: &ProviderConfig) -> Result<()> {
         let interval = Duration::from_millis(cfg.widgets.stats.gpu_interval.as_millis().max(500));
+        let order = cfg.widgets.stats.gpus.clone();
         self.0.start("gpu", move || {
             Ok(Sampler {
                 tx,
                 interval,
+                order,
                 open: None,
             })
         })
@@ -66,14 +68,18 @@ struct Adapter {
     luid: Luid,
     name: String,
     vendor: u32,
+    /// Its place among the NVIDIA adapters in DXGI's order, which NVML's
+    /// readings fall back on when the names do not match.
+    nvidia: Option<usize>,
     /// Dedicated memory, and the system memory it may share.
     dedicated: u64,
     shared: u64,
 }
 
-/// The hardware adapters, Intel first.
-fn adapters() -> windows::core::Result<Vec<Adapter>> {
+/// The hardware adapters, in tile order (see `place`).
+fn adapters(order: &[String]) -> windows::core::Result<Vec<Adapter>> {
     let mut found = Vec::new();
+    let mut nvidia = 0;
     // A virtual display driver makes DXGI list the card it renders on a second
     // time; one entry per card is enough.
     let mut seen = HashSet::new();
@@ -95,6 +101,10 @@ fn adapters() -> windows::core::Result<Vec<Adapter>> {
                 continue;
             }
             let name = String::from_utf16_lossy(&description.Description);
+            let nvidia = (rank(description.VendorId) == 1).then(|| {
+                nvidia += 1;
+                nvidia - 1
+            });
             found.push(Adapter {
                 luid: Luid {
                     high: description.AdapterLuid.HighPart as u32,
@@ -102,12 +112,13 @@ fn adapters() -> windows::core::Result<Vec<Adapter>> {
                 },
                 name: name.trim_end_matches('\0').to_owned(),
                 vendor: description.VendorId,
+                nvidia,
                 dedicated: description.DedicatedVideoMemory as u64,
                 shared: description.SharedSystemMemory as u64,
             });
         }
     }
-    found.sort_by_key(|adapter| rank(adapter.vendor));
+    found.sort_by_key(|adapter| place(&adapter.name, adapter.vendor, order));
     Ok(found)
 }
 
@@ -249,18 +260,15 @@ impl Kernel {
         })
     }
 
-    /// Degrees Celsius and percent of full fan speed, where the driver says.
-    fn read(&self) -> (Option<u32>, Option<u32>) {
+    /// Degrees Celsius and fan speed, where the driver says.
+    fn read(&self) -> (Option<u32>, Option<Fan>) {
         // The first physical adapter of the chain.
         let mut data = D3DKMT_ADAPTER_PERFDATA::default();
         // SAFETY: the type matches the kind of query.
         if !unsafe { query(self.handle, KMTQAITYPE_ADAPTERPERFDATA, &mut data) } {
             return (None, None);
         }
-        (
-            celsius(data.Temperature),
-            fan_percent(data.FanRPM, self.max_rpm),
-        )
+        (celsius(data.Temperature), fan(data.FanRPM, self.max_rpm))
     }
 }
 
@@ -285,8 +293,8 @@ struct Open {
 }
 
 impl Open {
-    fn new(interval: Duration) -> Option<Self> {
-        let adapters = adapters()
+    fn new(interval: Duration, order: &[String]) -> Option<Self> {
+        let adapters = adapters(order)
             .inspect_err(|err| log::warn!("no GPU list: {err}"))
             .ok()?;
         let query = Query::open()?;
@@ -322,17 +330,13 @@ impl Open {
                 *shared.entry(luid).or_default() += value.max(0.0) as u64;
             }
         }
-        let mut nvidia_index = 0;
         self.adapters
             .iter()
             .zip(&self.kernel)
             .map(|(adapter, kernel)| {
                 let mut vendor = Reading::default();
-                if rank(adapter.vendor) == 1 {
-                    if let Some(helper) = &self.nvidia {
-                        vendor = helper.read(nvidia_index, &adapter.name).unwrap_or_default();
-                    }
-                    nvidia_index += 1;
+                if let (Some(index), Some(helper)) = (adapter.nvidia, &self.nvidia) {
+                    vendor = helper.read(index, &adapter.name).unwrap_or_default();
                 }
                 // What NVML did not say, the kernel may.
                 let (degrees, fan) = match kernel {
@@ -353,7 +357,7 @@ impl Open {
                     shared: shared.get(&adapter.luid).copied().unwrap_or(0),
                     shared_total: adapter.shared,
                     power: vendor.power,
-                    fan: vendor.fan.or(fan),
+                    fan: vendor.fan.map(Fan::Percent).or(fan),
                 }
             })
             .collect()
@@ -363,13 +367,15 @@ impl Open {
 struct Sampler {
     tx: Sender<Msg>,
     interval: Duration,
+    /// `widgets.stats.gpus`.
+    order: Vec<String>,
     open: Option<Open>,
 }
 
 impl Source for Sampler {
     fn sample(&mut self) -> Option<Duration> {
         if self.open.is_none() {
-            self.open = Open::new(self.interval);
+            self.open = Open::new(self.interval, &self.order);
         }
         let Some(open) = &mut self.open else {
             return Some(self.interval);

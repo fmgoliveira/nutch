@@ -13,7 +13,7 @@
 
 Each monitor takes the profile named for its device (`\.\DISPLAY2`), else `primary` if it is the primary monitor, else `*`. Names that no widget or view answers to are ignored. Saving the file re-lays every island.
 
-Compact widget names: `workspaces`, `media`, `active_window`, `clock`, `wifi`, `bluetooth`, `language`, `battery`, and the optional stat rings `cpu` and `ram` (the widget's icon and a ring). CPU and memory are sampled every `widgets.stats.cpu_interval` and `ram_interval` while the System view is open or a ring is on screen. With a System view in some profile they, and the network, are otherwise sampled every 5 s so the sparklines are already full; nothing is redrawn meanwhile. Sparklines keep the last `widgets.stats.history` samples. The System view's GPU tiles (the Intel adapter first, then the NVIDIA one) are read every `widgets.stats.gpu_interval`, only while that view is open. The network tile reads every `widgets.traffic.interval` while open, and the disk tile (`widgets.stats.disk_volumes`, every 60 s; an empty list leaves the tile out).
+Compact widget names: `workspaces`, `media`, `active_window`, `clock`, `wifi`, `bluetooth`, `language`, `battery`, and the optional stat rings `cpu` and `ram` (the widget's icon and a ring). CPU and memory are sampled every `widgets.stats.cpu_interval` and `ram_interval` while the System view is open or a ring is on screen. With a System view in some profile they, and the network, are otherwise sampled every 5 s so the sparklines are already full; nothing is redrawn meanwhile. Sparklines keep the last `widgets.stats.history` samples. The System view's GPU tiles are read every `widgets.stats.gpu_interval`, only while that view is open. Their order is `widgets.stats.gpus`, a list of parts of adapter names (such as `[RTX, 6700]`, case ignored): an adapter whose name holds an earlier entry comes first, and adapters that match none come after them in vendor order. With the list empty (the default), that vendor order is all: the Intel adapter first, then the NVIDIA one, then any other. The network tile reads every `widgets.traffic.interval` while open, and the disk tile (`widgets.stats.disk_volumes`, every 60 s; an empty list leaves the tile out).
 
 The `call`, `shelf` and `claude` views come on their own while there is a call, a parked file or a session, whether or not a profile lists them; listing one places it, and `hidden_views: [call, shelf, claude]` in a profile leaves it out there. The settings app's Layout page does both. On the closed island, `widgets.hidden` takes `shelf` (the glyph), `call` (the timer) and `claude` (the ring).
 
@@ -198,7 +198,7 @@ widgets:               # per-widget options; each widget issue defines its block
   workspaces: { hide_if_offline: true }
   claude: { interval: 60s, cache_ttl: 120s, ring: five_hour, thresholds: [80, 95] }
   weather: { units: metric, interval: 10m, location: auto }  # auto | { lat, lon, name }
-  stats: { cpu_interval: 2s, ram_interval: 5s, gpu_interval: 2s, history: 60, disk_volumes: [C, D, E, F] }
+  stats: { cpu_interval: 2s, ram_interval: 5s, gpu_interval: 2s, history: 60, disk_volumes: [C, D, E, F], gpus: [] }
   traffic: { interval: 1s }
   updates: { winget: { interval: 4h, exclude: [Microsoft.Edge] }, scoop: { interval: 4h }, windows_update: { interval: 24h } }
   bluetooth: { aliases: { "DOQAUS LIFE 4": headphones, "Buds": headphones }, only_connected: true }

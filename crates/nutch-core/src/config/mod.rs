@@ -690,6 +690,10 @@ pub struct Stats {
     pub gpu_interval: Dur,
     pub history: u32,
     pub disk_volumes: Vec<String>,
+    /// The order of the GPU tiles: parts of adapter names, such as `RTX` or
+    /// `6700`, case ignored. Adapters that match none come after them: Intel,
+    /// then NVIDIA, then the rest. Empty keeps that vendor order.
+    pub gpus: Vec<String>,
 }
 
 impl Default for Stats {
@@ -700,6 +704,7 @@ impl Default for Stats {
             gpu_interval: Dur::secs(2),
             history: 60,
             disk_volumes: names(&["C", "D", "E", "F"]),
+            gpus: Vec::new(),
         }
     }
 }
