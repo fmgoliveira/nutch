@@ -16,6 +16,7 @@ pub mod hooks;
 mod http;
 pub mod image;
 mod job;
+pub mod komorebi;
 pub mod media;
 pub mod network;
 pub mod notifications;

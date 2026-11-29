@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use nutch_core::config::WindowManager;
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use nutch_core::store::{Workspace, WorkspaceMonitor};
@@ -106,16 +107,19 @@ fn listen(link: &Mutex<Link>, tx: &Sender<Msg>) {
             Ok(()) => return,
             Err(err) => log::debug!("glazewm: {err}"),
         }
-        if online != Some(false) {
-            // It was reachable until now, so try again soon.
-            if online == Some(true) {
-                backoff = Duration::from_secs(1);
-            }
-            online = Some(false);
-            if tx.send(Msg::Workspaces(None)).is_err() {
+        if online == Some(true) {
+            // It was reachable until now, so try again soon. The store starts
+            // without workspaces, so only losing GlazeWM is worth saying: with
+            // `wm: auto` komorebi may be the one that answers.
+            backoff = Duration::from_secs(1);
+            if tx
+                .send(Msg::Workspaces(WindowManager::Glazewm, None))
+                .is_err()
+            {
                 return;
             }
         }
+        online = Some(false);
         thread::sleep(backoff);
         backoff = (backoff * 2).min(MAX_BACKOFF);
     }
@@ -140,7 +144,10 @@ fn session(link: &Mutex<Link>, tx: &Sender<Msg>, online: &mut Option<bool>) -> R
         match parse(text.as_str())? {
             Incoming::Monitors(monitors) => {
                 *online = Some(true);
-                if tx.send(Msg::Workspaces(Some(monitors))).is_err() {
+                if tx
+                    .send(Msg::Workspaces(WindowManager::Glazewm, Some(monitors)))
+                    .is_err()
+                {
                     return Ok(());
                 }
             }
@@ -220,6 +227,9 @@ struct Child {
     is_displayed: bool,
     #[serde(default)]
     has_focus: bool,
+    /// A workspace's windows and containers, only counted.
+    #[serde(default)]
+    children: Vec<serde::de::IgnoredAny>,
 }
 
 fn parse(text: &str) -> Result<Incoming> {
@@ -247,6 +257,7 @@ fn parse(text: &str) -> Result<Incoming> {
                     name: child.name,
                     displayed: child.is_displayed,
                     focused: child.has_focus,
+                    empty: child.children.is_empty(),
                 })
                 .collect(),
         })
@@ -263,7 +274,7 @@ mod tests {
         let reply = r#"{"messageType":"client_response","clientMessage":"query monitors",
             "data":{"monitors":[{"type":"monitor","deviceName":"\\\\.\\DISPLAY1","x":0,
               "children":[{"type":"workspace","name":"1","isDisplayed":false,"hasFocus":false,"children":[]},
-                          {"type":"workspace","name":"3","isDisplayed":true,"hasFocus":true,"children":[]}]}]},
+                          {"type":"workspace","name":"3","isDisplayed":true,"hasFocus":true,"children":[{"type":"window"}]}]}]},
             "error":null,"success":true}"#;
         let Incoming::Monitors(monitors) = parse(reply).unwrap() else {
             panic!("not monitors");
@@ -272,9 +283,9 @@ mod tests {
         let names: Vec<_> = monitors[0]
             .workspaces
             .iter()
-            .map(|w| (w.name.as_str(), w.displayed))
+            .map(|w| (w.name.as_str(), w.displayed, w.empty))
             .collect();
-        assert_eq!(names, [("1", false), ("3", true)]);
+        assert_eq!(names, [("1", false, true), ("3", true, false)]);
     }
 
     #[test]

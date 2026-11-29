@@ -14,7 +14,7 @@ use nutch_core::activity::{Kind, Payload, Scheduler};
 use nutch_core::bluetooth::{self, Bluetooth};
 use nutch_core::call::Call;
 use nutch_core::clock::{self, Tick};
-use nutch_core::config::{Config, HotkeyScope, Shape, View, file};
+use nutch_core::config::{Config, HotkeyScope, Shape, View, WheelMonitor, WindowManager, file};
 use nutch_core::fullscreen;
 use nutch_core::geometry::scale_for_dpi;
 use nutch_core::hit::{Button, PointerEvent};
@@ -32,6 +32,7 @@ use nutch_core::store::{Audio, Pixels, Store};
 use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens::{self, Rgb};
 use nutch_core::updates::{self, Package, Source};
+use nutch_core::workspaces;
 use nutch_providers::audio;
 use nutch_providers::shell_icon;
 use nutch_providers::tray as tray_icons;
@@ -1329,30 +1330,53 @@ impl App {
         true
     }
 
-    fn workspace(&self, command: impl Into<String>) {
+    /// With `wm: auto` both providers run; the one whose window manager is
+    /// not running drops the command.
+    fn workspace(&self, command: workspaces::Command) {
         if let Some(glazewm) = &self.commands.glazewm {
-            glazewm.run(command);
+            glazewm.run(workspaces::glazewm(&command));
+        }
+        if let Some(komorebi) = &self.commands.komorebi {
+            komorebi.run(command);
         }
     }
 
-    /// A wheel tick on the dots: the next or previous workspace of this
-    /// island's monitor. GlazeWM's own `--next-workspace` would cycle through
-    /// every monitor's.
+    /// A wheel tick on the dots: the next or previous workspace of one
+    /// monitor. That is the island's own with GlazeWM, whose `--next-workspace`
+    /// would cycle through every monitor's; with Komorebi it is
+    /// `widgets.workspaces.wheel_monitor`, the focused one by default as in
+    /// Komorebi's own cycling.
     fn step_workspace(&self, island: usize, direction: Direction) {
         let Some(window) = self.islands.get(island) else {
             return;
         };
-        let target = self
-            .store
-            .workspaces
-            .as_deref()
-            .unwrap_or_default()
-            .iter()
-            .find(|m| m.device.eq_ignore_ascii_case(&window.device))
-            .and_then(|m| m.step(direction == Direction::Next));
-        if let Some(name) = target {
-            self.workspace(format!("focus --workspace {name}"));
-        }
+        let options = &self.config.widgets.workspaces;
+        let monitors = self.store.workspaces.as_deref().unwrap_or_default();
+        let focused = self.store.workspaces_wm == Some(WindowManager::Komorebi)
+            && options.wheel_monitor == WheelMonitor::Focused;
+        let monitor = if focused {
+            monitors
+                .iter()
+                .find(|m| m.workspaces.iter().any(|w| w.focused))
+        } else {
+            monitors
+                .iter()
+                .find(|m| m.device.eq_ignore_ascii_case(&window.device))
+        };
+        let Some(monitor) = monitor else {
+            return;
+        };
+        let next = direction == Direction::Next;
+        let Some((index, name)) =
+            workspaces::wheel(monitor, next, options.wrap, options.hide_empty_workspaces)
+        else {
+            return;
+        };
+        self.workspace(workspaces::Command::Focus {
+            device: monitor.device.clone(),
+            index,
+            name: name.to_owned(),
+        });
     }
 
     /// Starts or stops the gesture check.
@@ -1779,7 +1803,8 @@ impl App {
             }
             Msg::CallEnded(call, length) => self.on_call_ended(call, length),
             Msg::AudioSwitchFailed => system::open("ms-settings:sound"),
-            Msg::Workspaces(workspaces) => {
+            Msg::Workspaces(wm, workspaces) => {
+                self.store.workspaces_wm = workspaces.is_some().then_some(wm);
                 self.store.workspaces = workspaces;
                 self.refresh();
             }
@@ -2070,6 +2095,11 @@ impl App {
         log::info!("config applied");
         self.cross_fade = config.appearance.theme != self.config.appearance.theme;
         let kept = self.config.widgets.shelf.persist;
+        // Another window manager's dots are not this one's.
+        if config.widgets.workspaces.wm != self.config.widgets.workspaces.wm {
+            self.store.workspaces = None;
+            self.store.workspaces_wm = None;
+        }
         self.config = config;
         if self.config.widgets.shelf.persist && !kept {
             shelf_files::save(&self.store.shelf);

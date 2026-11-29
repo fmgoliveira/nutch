@@ -154,7 +154,12 @@
           "alt_format": "%A, %d %B %Y %H:%M:%S"
         },
         "workspaces": {
-          "hide_if_offline": true
+          "wm": "auto",
+          "hide_if_offline": true,
+          "wheel_monitor": "focused",
+          "wrap": true,
+          "show": "dots",
+          "hide_empty_workspaces": false
         },
         "claude": {
           "interval": "1m",
@@ -789,7 +794,12 @@
         "workspaces": {
           "$ref": "#/$defs/Workspaces",
           "default": {
-            "hide_if_offline": true
+            "wm": "auto",
+            "hide_if_offline": true,
+            "wheel_monitor": "focused",
+            "wrap": true,
+            "show": "dots",
+            "hide_empty_workspaces": false
           }
         },
         "claude": {
@@ -993,12 +1003,84 @@
     "Workspaces": {
       "type": "object",
       "properties": {
+        "wm": {
+          "description": "Which window manager's workspaces to show.",
+          "$ref": "#/$defs/WindowManager",
+          "default": "auto"
+        },
         "hide_if_offline": {
           "type": "boolean",
           "default": true
+        },
+        "wheel_monitor": {
+          "description": "With Komorebi, which monitor the wheel switches. GlazeWM's wheel always\nswitches the island's own monitor.",
+          "$ref": "#/$defs/WheelMonitor",
+          "default": "focused"
+        },
+        "wrap": {
+          "description": "Whether the wheel goes on from the last workspace to the first, and\nback.",
+          "type": "boolean",
+          "default": true
+        },
+        "show": {
+          "description": "Dots only, or each workspace's name (unnamed ones go by their number,\nfrom 1).",
+          "$ref": "#/$defs/WorkspaceLabels",
+          "default": "dots"
+        },
+        "hide_empty_workspaces": {
+          "description": "Leaves out workspaces without windows. The displayed and the focused\nones stay, empty or not.",
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false
+    },
+    "WindowManager": {
+      "description": "The tiling window manager the workspace dots follow.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "glazewm",
+            "komorebi"
+          ]
+        },
+        {
+          "description": "Whichever of the two is running.",
+          "type": "string",
+          "const": "auto"
+        }
+      ]
+    },
+    "WheelMonitor": {
+      "description": "The monitor a wheel tick on the workspaces switches, with Komorebi.",
+      "oneOf": [
+        {
+          "description": "The focused one, as Komorebi's own cycling does.",
+          "type": "string",
+          "const": "focused"
+        },
+        {
+          "description": "The one the island is on.",
+          "type": "string",
+          "const": "island"
+        }
+      ]
+    },
+    "WorkspaceLabels": {
+      "description": "How the workspaces widget shows each workspace.",
+      "oneOf": [
+        {
+          "description": "A dot, the displayed one wide.",
+          "type": "string",
+          "const": "dots"
+        },
+        {
+          "description": "Its name, the displayed one bright.",
+          "type": "string",
+          "const": "names"
+        }
+      ]
     },
     "Claude": {
       "type": "object",

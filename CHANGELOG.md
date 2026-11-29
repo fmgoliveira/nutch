@@ -8,6 +8,11 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 - GPU temperature and fan speed for AMD and other non-NVIDIA cards, from the same kernel readings Task Manager uses. The fan shows as a percent of its top speed where the driver gives one, plain RPM otherwise.
 - `widgets.stats.gpus` orders the System view's GPU tiles by parts of adapter names; unset, the order stays Intel, then NVIDIA, then the rest.
+- Komorebi workspaces: the dots, click and scroll switching follow Komorebi as well as GlazeWM (`widgets.workspaces.wm: auto | glazewm | komorebi`).
+- `widgets.workspaces.wheel_monitor`: with Komorebi, the wheel switches the focused monitor (the default, as Komorebi's own cycling) or the island's.
+- `widgets.workspaces.wrap`: whether the wheel goes on from the last workspace to the first (on by default, as before).
+- `widgets.workspaces.show: dots | names`: the workspaces as dots (the default) or by name; unnamed Komorebi workspaces go by their number.
+- `widgets.workspaces.hide_empty_workspaces`: leaves out workspaces without windows, keeping the displayed and focused ones (off by default).
 
 ## [0.1.3] - 2026-11-29
 
