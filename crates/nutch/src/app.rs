@@ -19,6 +19,7 @@ use nutch_core::fullscreen;
 use nutch_core::geometry::scale_for_dpi;
 use nutch_core::hit::{Button, PointerEvent};
 use nutch_core::island::{Direction, Effect, Event, Visible};
+use nutch_core::layout_label;
 use nutch_core::media::Media;
 use nutch_core::msg::Msg;
 use nutch_core::notifications;
@@ -1234,16 +1235,23 @@ impl App {
         let window = language::foreground();
         let same_window = window == self.language_window;
         self.language_window = window;
-        let Some(now) = language::read() else {
+        let Some(mut now) = language::read() else {
             return;
         };
+        let language = &self.config.widgets.language;
+        layout_label::label(&mut now.layouts, &language.labels, language.auto_labels);
         let now = Some(now);
         if now == self.store.language {
             return;
         }
         let before = std::mem::replace(&mut self.store.language, now);
         if let Some(layout) = self.store.language.as_ref().and_then(|l| l.layout()) {
-            log::info!("keyboard layout: {} ({})", layout.code, layout.name);
+            log::info!(
+                "keyboard layout: {} ({}, keyboard \"{}\")",
+                layout.code,
+                layout.name,
+                layout.keyboard
+            );
         }
         self.refresh();
         let (Some(before), Some(now)) = (before, &self.store.language) else {

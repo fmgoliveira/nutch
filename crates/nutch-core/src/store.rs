@@ -52,9 +52,13 @@ pub struct Devices {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub handle: isize,
-    /// Country code, such as `US`.
+    /// What the widget shows: the country code, such as `US`, or a label
+    /// from `layout_label`.
     pub code: String,
+    /// The language's name, such as "English (United Kingdom)".
     pub name: String,
+    /// The keyboard's name as Windows has it, such as "United Kingdom".
+    pub keyboard: String,
 }
 
 /// The layout in front and the installed ones, the default first.
