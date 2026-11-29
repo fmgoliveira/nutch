@@ -15,6 +15,19 @@ pub struct Limit {
     pub resets_at: Option<String>,
 }
 
+impl Limit {
+    fn expire(&mut self, now: DateTime<Utc>) {
+        let passed = self
+            .resets_at
+            .as_deref()
+            .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+            .is_some_and(|at| at.with_timezone(&Utc) <= now);
+        if passed {
+            *self = Limit::default();
+        }
+    }
+}
+
 /// A per-model weekly limit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Model {
@@ -44,6 +57,23 @@ impl Record {
             ClaudeRing::FiveHour => &self.five_hour,
             ClaudeRing::SevenDay => &self.seven_day,
         }
+    }
+
+    /// The record as it stands at `now`, in seconds since 1970: a limit whose reset time has passed
+    /// has started over, so it reads 0 % with no reset time until the next
+    /// answer says otherwise.
+    pub fn as_of(mut self, now: u64) -> Self {
+        let Some(now) = DateTime::from_timestamp(i64::try_from(now).unwrap_or(i64::MAX), 0) else {
+            return self;
+        };
+        let models = self.models.iter_mut().map(|m| &mut m.limit);
+        for limit in [&mut self.five_hour, &mut self.seven_day]
+            .into_iter()
+            .chain(models)
+        {
+            limit.expire(now);
+        }
+        self
     }
 
     /// Every limit with its short name.
@@ -211,5 +241,35 @@ mod tests {
         assert_eq!(at("2026-11-26T19:51:00Z").as_deref(), Some("1 m"));
         assert_eq!(at("2026-11-26T19:00:00Z").as_deref(), Some("0 m"));
         assert_eq!(until(None, now), None);
+    }
+
+    #[test]
+    fn a_passed_reset_starts_the_limit_over() {
+        let now = DateTime::parse_from_rfc3339("2026-11-26T19:50:30Z")
+            .unwrap()
+            .timestamp() as u64;
+        let limit = |percent, at: Option<&str>| Limit {
+            percent,
+            resets_at: at.map(str::to_owned),
+        };
+        let record = Record {
+            five_hour: limit(31.0, Some("2026-11-26T19:50:00Z")),
+            seven_day: limit(26.0, Some("2026-12-01T18:00:00Z")),
+            models: vec![Model {
+                name: "Opus".to_owned(),
+                limit: limit(12.0, Some("2026-11-26T19:00:00+00:00")),
+            }],
+        }
+        .as_of(now);
+        assert_eq!(record.five_hour, Limit::default());
+        assert_eq!(record.seven_day.percent, 26.0);
+        assert_eq!(record.models[0].limit, Limit::default());
+        // No reset time, or one that cannot be read, leaves it be.
+        let kept = Record {
+            five_hour: limit(5.0, None),
+            seven_day: limit(6.0, Some("soon")),
+            models: Vec::new(),
+        };
+        assert_eq!(kept.clone().as_of(now), kept);
     }
 }

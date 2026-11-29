@@ -164,6 +164,9 @@ impl Poll {
                 Err(err) => log::info!("claude: {err}"),
             }
         }
+        // A window whose reset has passed reads 0 % until the next answer,
+        // rather than its old figure with "0 m" left.
+        let record = record.map(|r| r.as_of(now));
         Some(Usage { record, stale })
     }
 }
