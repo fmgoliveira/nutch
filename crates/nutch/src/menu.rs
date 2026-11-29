@@ -50,6 +50,9 @@ pub enum Command {
     OpenLogs,
     ClearShelf,
     Quit,
+    /// For a window of the Apps view, by its handle.
+    CloseWindow(isize),
+    MinimizeWindow(isize),
 }
 
 /// Which menu to show.
@@ -60,6 +63,8 @@ pub enum Menu {
     Tray { paused: bool, shelf: bool },
     /// From a right-click on the island.
     Island { shelf: bool },
+    /// From a right-click on a window of the Apps view.
+    Window { handle: isize },
 }
 
 struct Item {
@@ -87,6 +92,12 @@ fn items(menu: Menu) -> Vec<Item> {
     let settings = item(Command::Settings, '\u{E713}', "Settings", 's');
     let clear = item(Command::ClearShelf, '\u{E74D}', "Clear shelf", 'h');
     let (shelf, mut list) = match menu {
+        Menu::Window { handle } => {
+            return vec![
+                item(Command::MinimizeWindow(handle), '\u{E921}', "Minimize", 'm'),
+                item(Command::CloseWindow(handle), '\u{E8BB}', "Close", 'c'),
+            ];
+        }
         Menu::Island { shelf } => (shelf, vec![settings]),
         Menu::Tray { paused, shelf } => (
             shelf,

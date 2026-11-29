@@ -258,6 +258,7 @@ fn parse(text: &str) -> Result<Incoming> {
                     displayed: child.is_displayed,
                     focused: child.has_focus,
                     empty: child.children.is_empty(),
+                    windows: Vec::new(),
                 })
                 .collect(),
         })

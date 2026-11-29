@@ -2,7 +2,6 @@
 //! komorebi's state means in the store's terms. Pure.
 
 use serde::Deserialize;
-use serde::de::IgnoredAny;
 
 use crate::store::{Workspace, WorkspaceMonitor};
 
@@ -125,35 +124,69 @@ struct KWorkspace {
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]
-    containers: Option<Ring<IgnoredAny>>,
+    containers: Option<Ring<Container>>,
     #[serde(default)]
-    monocle_container: Option<IgnoredAny>,
+    monocle_container: Option<Container>,
     #[serde(default)]
-    maximized_window: Option<IgnoredAny>,
+    maximized_window: Option<KWindow>,
     #[serde(default)]
     floating_windows: Option<Windows>,
+}
+
+/// One of komorebi's containers: a stack of windows.
+#[derive(Deserialize)]
+struct Container {
+    #[serde(default)]
+    windows: Option<Ring<KWindow>>,
+}
+
+/// One window komorebi manages; only its handle is read.
+#[derive(Deserialize)]
+struct KWindow {
+    #[serde(default)]
+    hwnd: isize,
 }
 
 /// Floating windows: a plain list in some komorebi versions, a ring in others.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Windows {
-    List(Vec<IgnoredAny>),
-    Ring { elements: Vec<IgnoredAny> },
+    List(Vec<KWindow>),
+    Ring { elements: Vec<KWindow> },
 }
 
 impl KWorkspace {
+    fn floating(&self) -> &[KWindow] {
+        match &self.floating_windows {
+            Some(Windows::List(windows) | Windows::Ring { elements: windows }) => windows,
+            None => &[],
+        }
+    }
+
     fn empty(&self) -> bool {
-        let floating = match &self.floating_windows {
-            Some(Windows::List(windows) | Windows::Ring { elements: windows }) => windows.len(),
-            None => 0,
-        };
         self.containers
             .as_ref()
             .is_none_or(|c| c.elements.is_empty())
             && self.monocle_container.is_none()
             && self.maximized_window.is_none()
-            && floating == 0
+            && self.floating().is_empty()
+    }
+
+    /// The handles of every window on the workspace: tiled, in the monocle,
+    /// maximized and floating.
+    fn windows(&self) -> Vec<isize> {
+        let stacks = self
+            .containers
+            .iter()
+            .flat_map(|ring| &ring.elements)
+            .chain(&self.monocle_container);
+        stacks
+            .flat_map(|container| container.windows.iter().flat_map(|ring| &ring.elements))
+            .chain(&self.maximized_window)
+            .chain(self.floating())
+            .map(|window| window.hwnd)
+            .filter(|&hwnd| hwnd != 0)
+            .collect()
     }
 }
 
@@ -181,6 +214,7 @@ pub fn komorebi_monitors(
                     .enumerate()
                     .map(|(w, workspace)| Workspace {
                         empty: workspace.empty(),
+                        windows: workspace.windows(),
                         // Unnamed workspaces go by their number, from 1.
                         name: workspace.name.unwrap_or_else(|| (w + 1).to_string()),
                         displayed: w == shown,
@@ -269,6 +303,32 @@ mod tests {
         assert_eq!(empty(&monitors[0]), [false, false, false, false, true]);
     }
 
+    #[test]
+    fn komorebi_windows_of_each_workspace() {
+        // Stacked, monocle, maximized and floating windows all count, in
+        // either shape of the floating list; a missing handle is skipped.
+        let state = serde_json::json!({ "monitors": { "elements": [
+            { "name": "DISPLAY1", "workspaces": { "elements": [
+                { "containers": { "elements": [
+                    { "windows": { "elements": [{ "hwnd": 11 }, { "hwnd": 12 }], "focused": 0 } },
+                    { "windows": { "elements": [{ "hwnd": 13 }] } }
+                ] }, "floating_windows": [{ "hwnd": 14 }, {}] },
+                { "containers": { "elements": [] },
+                  "monocle_container": { "windows": { "elements": [{ "hwnd": 21 }] } },
+                  "maximized_window": { "hwnd": 22 },
+                  "floating_windows": { "elements": [{ "hwnd": 23 }] } },
+                { "containers": { "elements": [] } }
+            ], "focused": 0 } }
+        ], "focused": 0 } });
+        let monitors = komorebi_monitors(&state).unwrap();
+        let windows: Vec<&[isize]> = monitors[0]
+            .workspaces
+            .iter()
+            .map(|w| w.windows.as_slice())
+            .collect();
+        assert_eq!(windows, [&[11, 12, 13, 14][..], &[21, 22, 23], &[]]);
+    }
+
     /// A monitor with these workspaces, `displayed` shown and the `empty`
     /// ones holding no windows.
     fn monitor(names: &[&str], displayed: usize, empty: &[usize]) -> WorkspaceMonitor {
@@ -282,6 +342,7 @@ mod tests {
                     displayed: i == displayed,
                     focused: false,
                     empty: empty.contains(&i),
+                    windows: Vec::new(),
                 })
                 .collect(),
         }

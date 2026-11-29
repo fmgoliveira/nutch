@@ -796,6 +796,53 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             &mut w.tray.hook,
         );
     });
+    section(ui, "Apps view", |ui| {
+        note(
+            ui,
+            "Add the view to a profile on the Layout page; nothing is tracked otherwise.",
+        );
+        let apps = &mut w.apps;
+        for (icon, label, hint, value) in [
+            (
+                '\u{E8A1}',
+                "Group by workspace",
+                "This monitor's windows by komorebi workspace",
+                &mut apps.group_by_workspace,
+            ),
+            (
+                '\u{E7F4}',
+                "Other monitors",
+                "A row for each other monitor",
+                &mut apps.other_monitors,
+            ),
+            (
+                '\u{E8A0}',
+                "Untiled windows apart",
+                "In a row of their own; off, with their monitor",
+                &mut apps.untiled_row,
+            ),
+            (
+                '\u{E921}',
+                "Minimized windows",
+                "Listed, dimmed",
+                &mut apps.show_minimized,
+            ),
+            (
+                '\u{E8BB}',
+                "Middle click closes",
+                "Asks the window to close",
+                &mut apps.middle_click_closes,
+            ),
+            (
+                '\u{E712}',
+                "Right-click menu",
+                "Close or minimize the window",
+                &mut apps.right_click_menu,
+            ),
+        ] {
+            toggle(ui, icon, label, hint, value);
+        }
+    });
     section(ui, "Controls view", |ui| {
         note(
             ui,

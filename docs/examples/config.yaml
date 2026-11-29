@@ -102,6 +102,7 @@ widgets:               # per-widget options; each widget issue defines its block
     sliders: [volume, brightness, mic]
     power: [lock, sleep, restart, shutdown]
   tray: { hook: true }           # false: the Tray view opens Windows' own overflow
+  apps: { group_by_workspace: true, other_monitors: true, untiled_row: true, show_minimized: true, middle_click_closes: true, right_click_menu: true }   # the Apps view, when a profile lists it
 
 scripts: []            # script widgets, see docs/SCRIPTS.md
 hooks: { enabled: false, port: 18923 }   # local hook endpoint, loopback only

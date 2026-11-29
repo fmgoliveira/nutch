@@ -291,6 +291,8 @@ pub enum View {
     Call,
     /// The parked files.
     Shelf,
+    /// The open app windows, as the taskbar would list them.
+    Apps,
 }
 
 /// What there is to show right now, which decides the views offered.
@@ -958,6 +960,40 @@ impl Default for Tray {
     }
 }
 
+/// The Apps view. The view itself is the main switch: only a profile that
+/// lists it has it, and nothing is tracked otherwise.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct AppsView {
+    /// Split this monitor's windows by komorebi workspace. Off, or without
+    /// komorebi, they are one "This monitor" row.
+    pub group_by_workspace: bool,
+    /// A row for each other monitor. Off, only this monitor's windows.
+    pub other_monitors: bool,
+    /// Windows the window manager does not tile in a row of their own. Off,
+    /// they sit with their monitor. Only with komorebi.
+    pub untiled_row: bool,
+    /// List minimized windows, dimmed.
+    pub show_minimized: bool,
+    /// A middle click closes the window.
+    pub middle_click_closes: bool,
+    /// A right click opens a menu to close or minimize the window.
+    pub right_click_menu: bool,
+}
+
+impl Default for AppsView {
+    fn default() -> Self {
+        AppsView {
+            group_by_workspace: true,
+            other_monitors: true,
+            untiled_row: true,
+            show_minimized: true,
+            middle_click_closes: true,
+            right_click_menu: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Widgets {
@@ -978,6 +1014,7 @@ pub struct Widgets {
     pub bluetooth: Bluetooth,
     pub controls: Controls,
     pub tray: Tray,
+    pub apps: AppsView,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

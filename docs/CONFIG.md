@@ -71,6 +71,25 @@ With it off, the view is one button that opens Windows' own overflow (Win+B, the
 
 Security software may object to a library loaded into Explorer. If it does, turn the switch off; do not work around it.
 
+## Apps
+
+The `apps` view lists the open app windows, as the taskbar would, so that windows the window manager leaves untiled, or many windows across workspaces and monitors, are not lost track of. It is off unless a profile lists it (settings: Layout), and nothing is tracked while it is not on screen (D42).
+
+Every island lists every window. Its own monitor's windows are split by komorebi workspace, each other monitor has one row ("Monitor 2", by the number Windows gives the display), and windows komorebi does not tile have a row of their own. Without komorebi (GlazeWM or no window manager) this monitor's windows are one "This monitor" row. The window in front is highlighted and minimized windows are dimmed; what does not fit scrolls.
+
+A click brings the window up (restoring it if minimized; komorebi switches to its workspace), a middle click asks it to close and a right click opens a menu to minimize or close it.
+
+| Key (`widgets.apps.`) | Default | |
+|---|---|---|
+| `group_by_workspace` | `true` | This monitor's windows by komorebi workspace; off, one "This monitor" row |
+| `other_monitors` | `true` | A row for each other monitor; off, only this monitor's windows |
+| `untiled_row` | `true` | Untiled windows in a row of their own; off, they sit with their monitor (over the workspace shown there). Only with komorebi |
+| `show_minimized` | `true` | List minimized windows |
+| `middle_click_closes` | `true` | A middle click closes the window |
+| `right_click_menu` | `true` | A right click opens the Minimize / Close menu; off, the island's own menu |
+
+Settings: Widgets, "Apps view".
+
 ## Claude usage
 
 The `claude` widget is a ring of the 5-hour or 7-day usage (`widgets.claude.ring`); right-click switches, middle-click fetches now, and a dot marks figures that are stale because Claude Code's token has expired and could not be renewed. Nutch reads the token from `%CLAUDE_CONFIG_DIR%` or `~/.claude/.credentials.json`, never logs it, and sends it only to Anthropic. When the token is 30 s past expiry and Claude Code has not renewed it, Nutch renews it the way Claude Code does and writes the new tokens back into that file (only if the file did not change meanwhile); if Anthropic refuses the renewal, the dot stays until you sign in to Claude Code again. It asks every `interval`, unless the cached answer is younger than `cache_ttl`; when the service answers "too many requests" it waits `cache_ttl`, then twice as long each time, up to 15 minutes (a middle-click still asks). A limit whose reset time has passed reads 0 % until the next answer. Without a credentials file the widget and its System view tile are absent. The `claude.threshold` popup fires when the 5-hour, 7-day or a per-model limit goes up past a level of `activities.claude.threshold.at`, or of `widgets.claude.thresholds` when `at` is not set.
@@ -225,6 +244,7 @@ widgets:               # per-widget options; each widget issue defines its block
     sliders: [volume, brightness, mic]
     power: [lock, sleep, restart, shutdown]
   tray: { hook: true }           # false: the Tray view opens Windows' own overflow
+  apps: { group_by_workspace: true, other_monitors: true, untiled_row: true, show_minimized: true, middle_click_closes: true, right_click_menu: true }
 
 scripts: []            # script widgets, see docs/SCRIPTS.md
 hooks: { enabled: false, port: 18923 }   # local hook endpoint, loopback only

@@ -42,6 +42,8 @@ pub enum Msg {
     BluetoothManage(crate::bluetooth::Manage),
     /// The notification icons of other applications.
     Tray(std::sync::Arc<Vec<crate::tray::Icon>>),
+    /// The open app windows, while the Apps view is on screen.
+    Apps(Arc<crate::apps::Apps>),
     /// The panel brightness, and whether it is a change.
     Brightness(u8, bool),
     /// The battery, or `None` without one.

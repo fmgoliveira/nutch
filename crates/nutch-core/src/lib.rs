@@ -3,6 +3,7 @@
 pub mod accent;
 pub mod action;
 pub mod activity;
+pub mod apps;
 pub mod bluetooth;
 pub mod calendar;
 pub mod call;

@@ -589,6 +589,12 @@ impl App {
                     open_app::raise(&processes);
                 }
             }
+            Action::FocusWindow(handle) => {
+                self.broadcast(Event::Escape);
+                open_app::bring_window(handle);
+            }
+            Action::CloseWindow(handle) => open_app::close_window(handle),
+            Action::WindowMenu(handle) => self.open_menu(Menu::Window { handle }),
         }
         // A click may have opened or closed a line to type in.
         self.watch_typing();
@@ -1534,6 +1540,9 @@ impl App {
         for id in ["gpu", "disk"] {
             self.providers.set_demand(id, wanted(system));
         }
+        // The open windows are only followed while somebody looks at them.
+        let apps = self.islands.iter().any(|w| w.showing(View::Apps));
+        self.providers.set_demand("apps", wanted(apps));
         // What was only stored while unseen is drawn when it comes on screen.
         let seen = system || ring;
         if seen && !self.stats_seen {
@@ -1663,6 +1672,8 @@ impl App {
         use menu::Command;
         match command {
             Command::ClearShelf => self.act(Action::ClearShelf),
+            Command::CloseWindow(handle) => open_app::close_window(handle),
+            Command::MinimizeWindow(handle) => open_app::minimize_window(handle),
             Command::Settings => open_settings(None),
             Command::TogglePause => {
                 self.hidden = !self.hidden;
@@ -1823,6 +1834,10 @@ impl App {
             Msg::Updates(source, packages) => self.on_updates(source, packages),
             Msg::Tray(icons) => {
                 self.store.tray = icons;
+                self.refresh();
+            }
+            Msg::Apps(apps) => {
+                self.store.apps = apps;
                 self.refresh();
             }
             Msg::WifiScan(scan) => {
