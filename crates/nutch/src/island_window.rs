@@ -6,7 +6,7 @@ use nutch_core::activity::{Activity, Kind, Payload};
 use nutch_core::clock::Tick;
 use nutch_core::config::{Config, Present, Profile, View, shown_views};
 use nutch_core::geometry::{Rect, scale_for_dpi, window_rect};
-use nutch_core::hit::{Button, HitShape, hit_shape};
+use nutch_core::hit::{Button, HitShape, Morph, held_bottom, hit_shape};
 use nutch_core::island::{Direction, Effect, Event, State, Visible, spring_for, step};
 use nutch_core::shape::{Target, Variant};
 use nutch_core::tokens::{self, Rgb, Spring};
@@ -144,6 +144,8 @@ pub struct IslandWindow {
     /// outside and the island does not close. It lets go once the pointer
     /// leaves that region, or the island grows or closes.
     held_bottom: Option<i32>,
+    /// Where the pointer was, in window pixels, when the edge was first held.
+    held_at: (i32, i32),
     /// The height of the current view, in device-independent pixels.
     expanded_height: f32,
     /// The height the current activity needs.
@@ -217,6 +219,7 @@ impl IslandWindow {
             _drops: drops,
             zone: None,
             held_bottom: None,
+            held_at: (0, 0),
             island,
             frame,
             content,
@@ -591,17 +594,50 @@ impl IslandWindow {
 
     /// `keep` is `behavior.keep_open_on_shrink`.
     fn morph(&mut self, target: Target, spring: Spring, keep: bool) -> Result<()> {
-        let before = self.region();
+        // The island's own shape, not the edge it may be holding.
+        let previous = self.hit_shape();
         self.island.set_target(target, spring)?;
         // An open island that gets shorter under the pointer, as when the
         // wheel moves to a smaller view or a notification goes, keeps its old
         // bottom edge for the pointer, which would otherwise be outside it
-        // and close it.
-        let after = self.hit_shape();
-        let open = matches!(self.state.visible(), Visible::Expanded(_));
-        let shrank_under_pointer = self.state.pointer_over() && after.bottom < before.bottom;
-        self.held_bottom = (keep && open && shrank_under_pointer).then_some(before.bottom);
+        // and close it (see `held_bottom`).
+        let held = held_bottom(Morph {
+            previous: previous.bottom,
+            new: self.hit_shape().bottom,
+            held: self.held_bottom,
+            pointer_over: self.state.pointer_over(),
+            open: matches!(self.state.visible(), Visible::Expanded(_)),
+            enabled: keep,
+        });
+        if held.is_some() && self.held_bottom.is_none() {
+            self.held_at = self.hit.pointer();
+        }
+        self.held_bottom = held;
         self.update_hit_shape()
+    }
+
+    /// The pointer moved or a button went down. In the empty strip below an
+    /// island holding its old bottom edge, that lets the edge go, so later
+    /// clicks and scrolls there reach the window underneath; the island then
+    /// closes as usual unless the pointer comes back to it. The edge is only
+    /// meant for a pointer that is still (or scrolling). True when a button
+    /// press was spent this way and should go no further. A move where the
+    /// pointer already was doesn't count: Windows sends one when a window
+    /// changes under a still pointer.
+    pub fn touch_held_strip(&mut self, press: bool) -> bool {
+        if self.held_bottom.is_none() {
+            return false;
+        }
+        let (x, y) = self.hit.pointer();
+        let in_strip = y >= self.hit_shape().bottom;
+        if !in_strip || (!press && (x, y) == self.held_at) {
+            return false;
+        }
+        self.held_bottom = None;
+        if let Err(err) = self.update_hit_shape() {
+            log::warn!("hit region: {err}");
+        }
+        press
     }
 
     fn target_for(&self, visible: Visible, config: &Config) -> Target {

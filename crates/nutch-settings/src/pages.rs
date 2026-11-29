@@ -311,7 +311,7 @@ pub fn behavior(
             ui,
             '\u{E740}',
             "Stay open when the island shrinks",
-            "When it gets shorter under a still pointer, as when scrolling to a smaller view",
+            "When it gets shorter under a still pointer; moving or clicking below it lets go",
             &mut b.keep_open_on_shrink,
         );
         divider(ui);

@@ -242,8 +242,9 @@ pub struct Behavior {
     pub scroll: Scroll,
     /// When the open island gets shorter under a still pointer (the wheel
     /// moves to a smaller view, a notification goes), it keeps catching the
-    /// pointer where its old bottom edge was until the pointer moves off, so
-    /// it does not close.
+    /// pointer where its old bottom edge was, so it does not close. A move or
+    /// a click in that empty strip lets go; a click there without moving
+    /// first is spent doing so.
     pub keep_open_on_shrink: bool,
 }
 

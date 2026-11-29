@@ -2227,6 +2227,14 @@ impl App {
     }
 
     fn on_pointer(&mut self, island: usize, event: PointerEvent) {
+        // In the empty strip an island holds below itself after shrinking,
+        // a move or a press lets it go (see `touch_held_strip`).
+        if let PointerEvent::Move { .. } | PointerEvent::Down(_) = event
+            && let Some(window) = self.islands.get_mut(island)
+            && window.touch_held_strip(matches!(event, PointerEvent::Down(_)))
+        {
+            return;
+        }
         if matches!(event, PointerEvent::Enter | PointerEvent::Move { .. }) {
             let ghost = &self.config.behavior.ghost;
             let held = ghost.enabled && gestures::modifier_down(ghost.modifier);
