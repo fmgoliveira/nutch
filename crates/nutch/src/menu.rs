@@ -226,7 +226,7 @@ impl Popup {
         let (area, corner) = menu::place(
             match menu {
                 Menu::Tray { .. } => Anchor::Above,
-                Menu::Island { .. } => Anchor::At,
+                Menu::Island { .. } | Menu::Window { .. } => Anchor::At,
             },
             at,
             (width as i32, height as i32),
