@@ -593,6 +593,16 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
         divider(ui);
         duration(ui, '\u{F211}', "GPU every", "", &mut w.stats.gpu_interval);
         divider(ui);
+        row(
+            ui,
+            '\u{F211}',
+            "GPU order",
+            "Parts of adapter names, with commas",
+            |ui| {
+                list(ui, "gpus", &mut w.stats.gpus, 160.0);
+            },
+        );
+        divider(ui);
         duration(ui, '\u{E8CB}', "Network every", "", &mut w.traffic.interval);
         divider(ui);
         row(ui, '\u{E9D9}', "History", "Samples in a sparkline", |ui| {

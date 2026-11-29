@@ -6,6 +6,7 @@ use chrono::Utc;
 use nutch_core::action::Action;
 use nutch_core::claude::until;
 use nutch_core::config::{Render, View};
+use nutch_core::gpu::Fan;
 use nutch_core::hit::Button;
 use nutch_core::network::Link;
 use nutch_core::stats::{History, Level, bytes, gigabytes, level};
@@ -151,8 +152,10 @@ fn detail(ctx: &Ctx, id: &Id) -> Option<Detail> {
             if let Some(watts) = sample.power {
                 figures.push(("Power draw", format!("{watts:.1} W")));
             }
-            if let Some(fan) = sample.fan {
-                figures.push(("Fan speed", format!("{fan}%")));
+            match sample.fan {
+                Some(Fan::Percent(fan)) => figures.push(("Fan speed", format!("{fan}%"))),
+                Some(Fan::Rpm(rpm)) => figures.push(("Fan speed", format!("{rpm} RPM"))),
+                None => {}
             }
             Some(Detail {
                 icon: GPU,

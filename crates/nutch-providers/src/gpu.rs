@@ -1,15 +1,23 @@
 //! GPU use and dedicated memory from the PDH counters Task Manager reads, the
 //! adapters' names from DXGI, and the NVIDIA temperature and memory size from
-//! an NVML helper process. Everything is opened only while the System view is
-//! on screen.
+//! an NVML helper process. Any other adapter's temperature and fan come from
+//! the kernel's adapter readings, where Task Manager gets its temperature.
+//! Everything is opened only while the System view is on screen.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use nutch_core::gpu::{Luid, Sample, luid_of, rank, utilization};
+use nutch_core::gpu::{Fan, Luid, Sample, celsius, fan, luid_of, place, rank, utilization};
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
+use windows::Wdk::Graphics::Direct3D::{
+    D3DKMT_ADAPTER_PERFDATA, D3DKMT_ADAPTER_PERFDATACAPS, D3DKMT_CLOSEADAPTER,
+    D3DKMT_OPENADAPTERFROMLUID, D3DKMT_QUERYADAPTERINFO, D3DKMTCloseAdapter,
+    D3DKMTOpenAdapterFromLuid, D3DKMTQueryAdapterInfo, KMTQAITYPE_ADAPTERPERFDATA,
+    KMTQAITYPE_ADAPTERPERFDATA_CAPS, KMTQUERYADAPTERINFOTYPE,
+};
+use windows::Win32::Foundation::LUID;
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1,
 };
@@ -36,10 +44,12 @@ impl Provider for GpuProvider {
 
     fn start(&mut self, tx: Sender<Msg>, cfg: &ProviderConfig) -> Result<()> {
         let interval = Duration::from_millis(cfg.widgets.stats.gpu_interval.as_millis().max(500));
+        let order = cfg.widgets.stats.gpus.clone();
         self.0.start("gpu", move || {
             Ok(Sampler {
                 tx,
                 interval,
+                order,
                 open: None,
             })
         })
@@ -58,14 +68,18 @@ struct Adapter {
     luid: Luid,
     name: String,
     vendor: u32,
+    /// Its place among the NVIDIA adapters in DXGI's order, which NVML's
+    /// readings fall back on when the names do not match.
+    nvidia: Option<usize>,
     /// Dedicated memory, and the system memory it may share.
     dedicated: u64,
     shared: u64,
 }
 
-/// The hardware adapters, Intel first.
-fn adapters() -> windows::core::Result<Vec<Adapter>> {
+/// The hardware adapters, in tile order (see `place`).
+fn adapters(order: &[String]) -> windows::core::Result<Vec<Adapter>> {
     let mut found = Vec::new();
+    let mut nvidia = 0;
     // A virtual display driver makes DXGI list the card it renders on a second
     // time; one entry per card is enough.
     let mut seen = HashSet::new();
@@ -87,6 +101,10 @@ fn adapters() -> windows::core::Result<Vec<Adapter>> {
                 continue;
             }
             let name = String::from_utf16_lossy(&description.Description);
+            let nvidia = (rank(description.VendorId) == 1).then(|| {
+                nvidia += 1;
+                nvidia - 1
+            });
             found.push(Adapter {
                 luid: Luid {
                     high: description.AdapterLuid.HighPart as u32,
@@ -94,12 +112,13 @@ fn adapters() -> windows::core::Result<Vec<Adapter>> {
                 },
                 name: name.trim_end_matches('\0').to_owned(),
                 vendor: description.VendorId,
+                nvidia,
                 dedicated: description.DedicatedVideoMemory as u64,
                 shared: description.SharedSystemMemory as u64,
             });
         }
     }
-    found.sort_by_key(|adapter| rank(adapter.vendor));
+    found.sort_by_key(|adapter| place(&adapter.name, adapter.vendor, order));
     Ok(found)
 }
 
@@ -191,8 +210,82 @@ fn read(counter: PDH_HCOUNTER) -> Vec<(String, f64)> {
     }
 }
 
+/// An adapter opened for the kernel's readings, closed when dropped.
+struct Kernel {
+    handle: u32,
+    /// The fan's top speed, when the driver says.
+    max_rpm: u32,
+}
+
+/// Fills `data` with one kind of adapter information. False when the driver
+/// does not answer.
+///
+/// # Safety
+/// `T` must be the structure that `kind` asks for.
+unsafe fn query<T>(handle: u32, kind: KMTQUERYADAPTERINFOTYPE, data: &mut T) -> bool {
+    let mut info = D3DKMT_QUERYADAPTERINFO {
+        hAdapter: handle,
+        Type: kind,
+        pPrivateDriverData: (data as *mut T).cast(),
+        PrivateDriverDataSize: std::mem::size_of::<T>() as u32,
+    };
+    // SAFETY: the buffer is `data`, of the size given, as the caller promises.
+    unsafe { D3DKMTQueryAdapterInfo(&mut info).is_ok() }
+}
+
+impl Kernel {
+    fn open(luid: Luid) -> Option<Self> {
+        let mut open = D3DKMT_OPENADAPTERFROMLUID {
+            AdapterLuid: LUID {
+                LowPart: luid.low,
+                HighPart: luid.high as i32,
+            },
+            hAdapter: 0,
+        };
+        // SAFETY: a plain call with a valid in-out structure.
+        if unsafe { D3DKMTOpenAdapterFromLuid(&mut open) }.is_err() {
+            return None;
+        }
+        let mut caps = D3DKMT_ADAPTER_PERFDATACAPS::default();
+        // SAFETY: the type matches the kind of query.
+        let max_rpm = if unsafe { query(open.hAdapter, KMTQAITYPE_ADAPTERPERFDATA_CAPS, &mut caps) }
+        {
+            caps.MaxFanRPM
+        } else {
+            0
+        };
+        Some(Kernel {
+            handle: open.hAdapter,
+            max_rpm,
+        })
+    }
+
+    /// Degrees Celsius and fan speed, where the driver says.
+    fn read(&self) -> (Option<u32>, Option<Fan>) {
+        // The first physical adapter of the chain.
+        let mut data = D3DKMT_ADAPTER_PERFDATA::default();
+        // SAFETY: the type matches the kind of query.
+        if !unsafe { query(self.handle, KMTQAITYPE_ADAPTERPERFDATA, &mut data) } {
+            return (None, None);
+        }
+        (celsius(data.Temperature), fan(data.FanRPM, self.max_rpm))
+    }
+}
+
+impl Drop for Kernel {
+    fn drop(&mut self) {
+        let close = D3DKMT_CLOSEADAPTER {
+            hAdapter: self.handle,
+        };
+        // SAFETY: closes the adapter this value opened.
+        let _ = unsafe { D3DKMTCloseAdapter(&close) };
+    }
+}
+
 struct Open {
     adapters: Vec<Adapter>,
+    /// Per adapter, in the same order, its kernel readings if it opened.
+    kernel: Vec<Option<Kernel>>,
     query: Query,
     nvidia: Option<Helper>,
     /// The first reading of the query was taken.
@@ -200,8 +293,8 @@ struct Open {
 }
 
 impl Open {
-    fn new(interval: Duration) -> Option<Self> {
-        let adapters = adapters()
+    fn new(interval: Duration, order: &[String]) -> Option<Self> {
+        let adapters = adapters(order)
             .inspect_err(|err| log::warn!("no GPU list: {err}"))
             .ok()?;
         let query = Query::open()?;
@@ -209,8 +302,13 @@ impl Open {
         let nvidia = (cfg!(feature = "nvml") && has_nvidia)
             .then(|| Helper::start(interval))
             .flatten();
+        let kernel = adapters
+            .iter()
+            .map(|adapter| Kernel::open(adapter.luid))
+            .collect();
         Some(Open {
             adapters,
+            kernel,
             query,
             nvidia,
             primed: false,
@@ -232,17 +330,21 @@ impl Open {
                 *shared.entry(luid).or_default() += value.max(0.0) as u64;
             }
         }
-        let mut nvidia_index = 0;
         self.adapters
             .iter()
-            .map(|adapter| {
+            .zip(&self.kernel)
+            .map(|(adapter, kernel)| {
                 let mut vendor = Reading::default();
-                if rank(adapter.vendor) == 1 {
-                    if let Some(helper) = &self.nvidia {
-                        vendor = helper.read(nvidia_index, &adapter.name).unwrap_or_default();
-                    }
-                    nvidia_index += 1;
+                if let (Some(index), Some(helper)) = (adapter.nvidia, &self.nvidia) {
+                    vendor = helper.read(index, &adapter.name).unwrap_or_default();
                 }
+                // What NVML did not say, the kernel may.
+                let (degrees, fan) = match kernel {
+                    Some(kernel) if vendor.temperature.is_none() || vendor.fan.is_none() => {
+                        kernel.read()
+                    }
+                    _ => (None, None),
+                };
                 Sample {
                     luid: adapter.luid,
                     name: adapter.name.clone(),
@@ -251,11 +353,11 @@ impl Open {
                     total: vendor
                         .total
                         .or_else(|| (adapter.dedicated > 0).then_some(adapter.dedicated)),
-                    temperature: vendor.temperature,
+                    temperature: vendor.temperature.or(degrees),
                     shared: shared.get(&adapter.luid).copied().unwrap_or(0),
                     shared_total: adapter.shared,
                     power: vendor.power,
-                    fan: vendor.fan,
+                    fan: vendor.fan.map(Fan::Percent).or(fan),
                 }
             })
             .collect()
@@ -265,13 +367,15 @@ impl Open {
 struct Sampler {
     tx: Sender<Msg>,
     interval: Duration,
+    /// `widgets.stats.gpus`.
+    order: Vec<String>,
     open: Option<Open>,
 }
 
 impl Source for Sampler {
     fn sample(&mut self) -> Option<Duration> {
         if self.open.is_none() {
-            self.open = Open::new(self.interval);
+            self.open = Open::new(self.interval, &self.order);
         }
         let Some(open) = &mut self.open else {
             return Some(self.interval);

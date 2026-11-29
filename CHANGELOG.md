@@ -4,6 +4,11 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- GPU temperature and fan speed for AMD and other non-NVIDIA cards, from the same kernel readings Task Manager uses. The fan shows as a percent of its top speed where the driver gives one, plain RPM otherwise.
+- `widgets.stats.gpus` orders the System view's GPU tiles by parts of adapter names; unset, the order stays Intel, then NVIDIA, then the rest.
+
 ## [0.1.3] - 2026-11-29
 
 ### Fixed

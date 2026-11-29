@@ -30,8 +30,16 @@ pub struct Sample {
     pub shared_total: u64,
     /// Watts, where the vendor says.
     pub power: Option<f32>,
+    pub fan: Option<Fan>,
+}
+
+/// A fan's speed, as the driver gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fan {
     /// Percent of full speed.
-    pub fan: Option<u32>,
+    Percent(u32),
+    /// Revolutions per minute, when the top speed is not known.
+    Rpm(u32),
 }
 
 #[derive(Clone, Debug)]
@@ -78,13 +86,44 @@ pub fn utilization<'a>(counters: impl IntoIterator<Item = (&'a str, f64)>) -> Ha
     busiest
 }
 
-/// Where an adapter goes: the Intel one first, then NVIDIA (D21), then the
-/// rest.
+/// The vendor order when `widgets.stats.gpus` does not say: the Intel one
+/// first, then NVIDIA (D21), then the rest.
 pub fn rank(vendor: u32) -> u8 {
     match vendor {
         0x8086 => 0,
         0x10DE => 1,
         _ => 2,
+    }
+}
+
+/// Where an adapter goes among the tiles. With `order` (the config's
+/// `widgets.stats.gpus`), the adapter whose name holds an earlier entry
+/// (case does not matter) comes first; adapters that hold none come after
+/// them, in vendor order. Sorting by this key keeps DXGI's order for ties.
+pub fn place(name: &str, vendor: u32, order: &[String]) -> (usize, u8) {
+    let name = name.to_lowercase();
+    let at = order
+        .iter()
+        .map(|entry| entry.trim().to_lowercase())
+        .position(|entry| !entry.is_empty() && name.contains(&entry))
+        .unwrap_or(order.len());
+    (at, rank(vendor))
+}
+
+/// Degrees Celsius from the kernel's adapter reading
+/// (`D3DKMT_ADAPTER_PERFDATA::Temperature`, tenths of a degree). Zero means the
+/// driver does not report it.
+pub fn celsius(deci: u32) -> Option<u32> {
+    (deci > 0).then(|| (deci + 5) / 10)
+}
+
+/// Fan speed from the kernel's reading: a percent of its top speed when the
+/// driver gives one, plain RPM otherwise. Zero RPM means not reported.
+pub fn fan(rpm: u32, max_rpm: u32) -> Option<Fan> {
+    match (rpm, max_rpm) {
+        (0, _) => None,
+        (rpm, 0) => Some(Fan::Rpm(rpm)),
+        (rpm, max) => Some(Fan::Percent((rpm.min(max) * 100 + max / 2) / max)),
     }
 }
 
@@ -114,5 +153,82 @@ mod tests {
         assert_eq!(busy.values().copied().collect::<Vec<_>>(), [25.0]);
         let busy = utilization([(A, 80.0), (B, 40.0)]);
         assert_eq!(busy.values().copied().collect::<Vec<_>>(), [100.0]);
+    }
+
+    #[test]
+    fn kernel_readings() {
+        assert_eq!(celsius(0), None);
+        assert_eq!(celsius(550), Some(55));
+        assert_eq!(celsius(554), Some(55));
+        assert_eq!(celsius(555), Some(56));
+        assert_eq!(fan(0, 3000), None);
+        assert_eq!(fan(0, 0), None);
+        assert_eq!(fan(1500, 3000), Some(Fan::Percent(50)));
+        assert_eq!(fan(4000, 3000), Some(Fan::Percent(100)));
+    }
+
+    #[test]
+    fn rpm_when_the_top_speed_is_unknown() {
+        assert_eq!(fan(1200, 0), Some(Fan::Rpm(1200)));
+    }
+
+    const INTEL: u32 = 0x8086;
+    const NVIDIA: u32 = 0x10DE;
+    const AMD: u32 = 0x1002;
+
+    /// Sorts (name, vendor) pairs as the provider does.
+    fn sorted<'a>(adapters: &[(&'a str, u32)], order: &[&str]) -> Vec<&'a str> {
+        let order: Vec<String> = order.iter().map(|s| (*s).to_owned()).collect();
+        let mut adapters = adapters.to_vec();
+        adapters.sort_by_key(|(name, vendor)| place(name, *vendor, &order));
+        adapters.into_iter().map(|(name, _)| name).collect()
+    }
+
+    #[test]
+    fn vendor_order_without_the_key() {
+        let found = [
+            ("AMD Radeon RX 6700 XT", AMD),
+            ("NVIDIA GeForce RTX 4060 Laptop GPU", NVIDIA),
+            ("Intel(R) Arc(TM) Graphics", INTEL),
+        ];
+        assert_eq!(
+            sorted(&found, &[]),
+            [
+                "Intel(R) Arc(TM) Graphics",
+                "NVIDIA GeForce RTX 4060 Laptop GPU",
+                "AMD Radeon RX 6700 XT"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_key_decides_and_the_rest_follow_in_vendor_order() {
+        let found = [
+            ("Intel(R) Arc(TM) Graphics", INTEL),
+            ("NVIDIA GeForce RTX 4060 Laptop GPU", NVIDIA),
+            ("AMD Radeon RX 6700 XT", AMD),
+        ];
+        assert_eq!(
+            sorted(&found, &["rtx", "6700"]),
+            [
+                "NVIDIA GeForce RTX 4060 Laptop GPU",
+                "AMD Radeon RX 6700 XT",
+                "Intel(R) Arc(TM) Graphics"
+            ]
+        );
+        // Entries that match nothing, and empty ones, change nothing.
+        assert_eq!(sorted(&found, &["", "Matrox"]), sorted(&found, &[]));
+    }
+
+    #[test]
+    fn ties_keep_the_order_windows_gave() {
+        let found = [
+            ("AMD Radeon RX 7900 XTX", AMD),
+            ("AMD Radeon RX 6700 XT", AMD),
+        ];
+        assert_eq!(
+            sorted(&found, &["radeon"]),
+            ["AMD Radeon RX 7900 XTX", "AMD Radeon RX 6700 XT"]
+        );
     }
 }

@@ -211,7 +211,8 @@
             "D",
             "E",
             "F"
-          ]
+          ],
+          "gpus": []
         },
         "traffic": {
           "interval": "1s"
@@ -860,7 +861,8 @@
               "D",
               "E",
               "F"
-            ]
+            ],
+            "gpus": []
           }
         },
         "traffic": {
@@ -1277,6 +1279,14 @@
             "E",
             "F"
           ]
+        },
+        "gpus": {
+          "description": "The order of the GPU tiles: parts of adapter names, such as `RTX` or\n`6700`, case ignored. Adapters that match none come after them: Intel,\nthen NVIDIA, then the rest. Empty keeps that vendor order.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
         }
       },
       "additionalProperties": false
