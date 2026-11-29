@@ -43,7 +43,7 @@ Laid out like Windows 11 Settings: a page list with icons on the left, then a ti
 
 ## Call mode
 
-- **Compact chip:** replaces the centre slot during a call: mic glyph + timer (`compact` type, tabular figures). Live: glyph `state.good`. Muted: mic-off glyph `state.crit` and the island stroke cross-faded to `state.crit` at 60%. No words.
+- **Compact chip:** joins a slot during a call (`widgets.call.slot`, centre by default, after the clock, which stays; on the left or right, at the end nearest the centre): mic glyph + timer (`compact` type, tabular figures). Live: glyph `state.good`. Muted: mic-off glyph `state.crit` and the island stroke cross-faded to `state.crit` at 60%. No words.
 - **Call view:** left column, the timer in `display_lg` over a 96 px round mute tile (`tile`; `state.crit` fill when muted, mic-off glyph). Right column, two rows (output, input): icon, device name, chevron; the chevron opens the device list in place inside the tile. A slider under each. The call app's icon and name as a `caption` at the bottom.
 - **Popups:** `call.started` (app icon + name), `call.ended` (call length).
 

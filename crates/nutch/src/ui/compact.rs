@@ -3,7 +3,7 @@
 
 use nutch_core::action::Action;
 use nutch_core::clock::Tick;
-use nutch_core::config::CompactSlots;
+use nutch_core::config::{CompactSlots, Slot as SlotName};
 use nutch_core::hit::Button;
 use nutch_render::anim;
 use windows::UI::Composition::{CompositionObject, ContainerVisual};
@@ -94,25 +94,32 @@ impl Compact {
                 width: 0.0,
             })
         };
-        // The call chip joins the centre of every profile, which it takes
-        // over while a call is on.
+        // The call chip joins the slot `widgets.call.slot` names in every
+        // profile that does not place it itself, on the side nearest the
+        // centre, so the clock stays in sight during a call.
+        let mut left = slots.left.clone();
         let mut center = slots.center.clone();
+        let mut right = slots.right.clone();
         let listed = |wanted: &str| {
             [&slots.left, &slots.center, &slots.right]
                 .iter()
                 .any(|slot| slot.iter().any(|name| name == wanted))
         };
         if ctx.config.widgets.call.enabled && !listed("call") {
-            center.push("call".to_owned());
+            let call = "call".to_owned();
+            match ctx.config.widgets.call.slot {
+                SlotName::Left => left.push(call),
+                SlotName::Center => center.push(call),
+                SlotName::Right => right.insert(0, call),
+            }
         }
         // The shelf glyph joins the right of every profile that does not
         // place it itself.
-        let mut right = slots.right.clone();
         if !listed("shelf") {
             right.push("shelf".to_owned());
         }
         let slots = [
-            build(&slots.left, Side::Left)?,
+            build(&left, Side::Left)?,
             build(&center, Side::Center)?,
             build(&right, Side::Right)?,
         ];

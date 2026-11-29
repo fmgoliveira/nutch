@@ -1,5 +1,5 @@
 //! The call chip (`docs/DESIGN.md#call-mode`): the microphone and the call's
-//! length. It takes the centre slot while a call is on, and a click mutes.
+//! length. It sits beside the clock while a call is on, and a click mutes.
 
 use std::time::Instant;
 
@@ -79,10 +79,6 @@ impl Item for Chip {
         place(self.icon.visual(), 0.0, (height - icon_height) / 2.0)?;
         self.root.SetSize(v2(width, height))?;
         Ok(width)
-    }
-
-    fn takes_over(&self, ctx: &Ctx) -> bool {
-        ctx.store.call.is_some()
     }
 
     fn tick(&self, ctx: &Ctx) -> Option<Tick> {
