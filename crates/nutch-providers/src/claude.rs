@@ -1,12 +1,17 @@
 //! Claude usage from the OAuth usage endpoint with Claude Code's own token
-//! (D14). The token is read for each request, sent only there and never
-//! logged, refreshed or kept.
+//! (D14). The token is read for each request, sent only to Anthropic and never
+//! logged or kept. Once it has expired and Claude Code has not renewed it,
+//! Nutch renews it as Claude Code would and writes the new tokens back into
+//! Claude Code's file, only if the file did not change meanwhile.
 
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use nutch_core::claude::{Record, Usage, hold, parse};
+use nutch_core::claude_token;
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use serde::{Deserialize, Serialize};
@@ -57,6 +62,7 @@ impl Provider for ClaudeProvider {
                 forced: false,
                 refusals: 0,
                 held_until: 0,
+                renewal: Renewal::default(),
             })
         })
     }
@@ -101,6 +107,82 @@ fn credentials() -> Option<OAuth> {
         .map(|c| c.oauth)
 }
 
+fn fingerprint(text: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// When Nutch may next renew the token. Only a fingerprint of the file is
+/// kept, never its text.
+#[derive(Default)]
+struct Renewal {
+    failures: u32,
+    held_until: u64,
+    /// The file the service refused to renew: not tried again until it
+    /// changes (Claude Code signed in again).
+    refused: Option<u64>,
+}
+
+impl Renewal {
+    /// Renews the token in Claude Code's file. True when the file now holds a
+    /// new token.
+    fn renew(&mut self, now: u64, ttl: u64) -> bool {
+        let Some(path) = credentials_file() else {
+            return false;
+        };
+        let Ok(before) = std::fs::read_to_string(&path) else {
+            return false;
+        };
+        if now < self.held_until || self.refused == Some(fingerprint(&before)) {
+            return false;
+        }
+        let Some(body) = claude_token::request(&before) else {
+            return false;
+        };
+        let answer = match http::post_json(claude_token::URL, &body) {
+            Ok(answer) => answer,
+            Err(err) => {
+                // 400 and 401 are a refresh token the service no longer takes;
+                // asking again with it cannot help.
+                if matches!(http::status(err.as_ref()), Some(400 | 401)) {
+                    self.refused = Some(fingerprint(&before));
+                    log::warn!(
+                        "claude: the token cannot be renewed ({err}); sign in to Claude Code"
+                    );
+                } else {
+                    self.failures = self.failures.saturating_add(1);
+                    let wait = hold(ttl, self.failures);
+                    self.held_until = now + wait;
+                    log::info!("claude: cannot renew the token ({err}); trying again in {wait} s");
+                }
+                return false;
+            }
+        };
+        self.failures = 0;
+        self.held_until = 0;
+        // Claude Code may have renewed it meanwhile; its file wins.
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(before.as_str()) {
+            log::info!("claude: Claude Code renewed the token meanwhile");
+            return true;
+        }
+        let Some(after) = claude_token::apply(&before, &answer, now.saturating_mul(1000)) else {
+            log::warn!("claude: a token answer that cannot be read");
+            return false;
+        };
+        match nutch_core::config::file::write_atomic(&path, &after) {
+            Ok(()) => {
+                log::info!("claude: renewed Claude Code's token");
+                true
+            }
+            Err(err) => {
+                log::warn!("claude: cannot save the renewed token: {err}");
+                false
+            }
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct Cached {
     record: Record,
@@ -116,13 +198,21 @@ struct Poll {
     /// "Too many requests" answers in a row, and until when not to ask again.
     refusals: u32,
     held_until: u64,
+    renewal: Renewal,
 }
 
 impl Poll {
     /// `None` without Claude Code's credentials.
     fn read(&mut self) -> Option<Usage> {
-        let oauth = credentials()?;
+        let mut oauth = credentials()?;
         let now = http::unix_now();
+        if claude_token::due(oauth.expires_at, now.saturating_mul(1000))
+            && self.renewal.renew(now, self.ttl)
+        {
+            oauth = credentials()?;
+            // New figures right away rather than after `cache_ttl`.
+            self.forced = true;
+        }
         let stale = oauth.expires_at.is_some_and(|at| at / 1000 < now);
         let cached: Option<Cached> = http::read_cache(CACHE);
         let fresh = cached
@@ -164,6 +254,9 @@ impl Poll {
                 Err(err) => log::info!("claude: {err}"),
             }
         }
+        // A window whose reset has passed reads 0 % until the next answer,
+        // rather than its old figure with "0 m" left.
+        let record = record.map(|r| r.as_of(now));
         Some(Usage { record, stale })
     }
 }
