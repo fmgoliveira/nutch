@@ -194,7 +194,8 @@
           "end_after": "2s",
           "mute_hotkey": "Ctrl+Alt+M",
           "hotkey_scope": "call",
-          "show_timer": true
+          "show_timer": true,
+          "slot": "center"
         },
         "shelf": {
           "radius": 60.0,
@@ -842,7 +843,8 @@
             "end_after": "2s",
             "mute_hotkey": "Ctrl+Alt+M",
             "hotkey_scope": "call",
-            "show_timer": true
+            "show_timer": true,
+            "slot": "center"
           }
         },
         "shelf": {
@@ -1220,6 +1222,11 @@
         "show_timer": {
           "type": "boolean",
           "default": true
+        },
+        "slot": {
+          "description": "The compact slot the call chip joins, unless the profile places it.",
+          "$ref": "#/$defs/Slot",
+          "default": "center"
         }
       },
       "additionalProperties": false
@@ -1237,6 +1244,14 @@
           "type": "string",
           "const": "call"
         }
+      ]
+    },
+    "Slot": {
+      "type": "string",
+      "enum": [
+        "left",
+        "center",
+        "right"
       ]
     },
     "Shelf": {
@@ -1632,14 +1647,6 @@
         "text",
         "ring",
         "icon"
-      ]
-    },
-    "Slot": {
-      "type": "string",
-      "enum": [
-        "left",
-        "center",
-        "right"
       ]
     },
     "Hooks": {

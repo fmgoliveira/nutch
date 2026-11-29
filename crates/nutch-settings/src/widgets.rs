@@ -151,6 +151,14 @@ fn call(ui: &mut Ui, widgets: &mut Widgets) {
     );
     divider(ui);
     toggle(ui, '\u{E916}', "Show the timer", "", &mut call.show_timer);
+    divider(ui);
+    choice(
+        ui,
+        '\u{E916}',
+        "Position",
+        "Where the chip sits in the closed island",
+        &mut call.slot,
+    );
 }
 
 /// Claude Code's sessions: the rows, and the hooks that feed them.

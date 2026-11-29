@@ -85,7 +85,7 @@ With `hooks.enabled` and `widgets.claude.sessions.enabled`, what Claude Code's h
 
 ## Calls
 
-With `widgets.call.enabled`, a call is on while a program of `apps` (itself or the first of its parents that is listed), and not of `ignore`, uses a microphone for `start_after`; it ends `end_after` after the last such use stops. During a call the centre of the closed island shows the microphone and the timer (`show_timer`), a click on it mutes, and so does `mute_hotkey`, which Nutch holds only during a call (`hotkey_scope: call`) or all the time (`always`; without a call it mutes the default microphone). Mute is the system mute of the microphones the call uses; the stroke of the island turns red meanwhile. When the call ends, Nutch unmutes what it muted itself. The `call` view (first while a call is on, also in a profile that does not list it) has a mute tile, and the default output and input with their volumes and the devices to switch to; where Windows cannot be asked to switch, a click opens Sound settings. Popups: `call.started`, `call.ended` (the length), and mute changes as `audio.mic_mute`.
+With `widgets.call.enabled`, a call is on while a program of `apps` (itself or the first of its parents that is listed), and not of `ignore`, uses a microphone for `start_after`; it ends `end_after` after the last such use stops. During a call the closed island shows the microphone and the timer (`show_timer`) next to the clock, in the `slot` the chip joins (`center` by default, after the clock; `left` or `right` on the side nearest the centre; a profile that lists `call` places it itself), a click on it mutes, and so does `mute_hotkey`, which Nutch holds only during a call (`hotkey_scope: call`) or all the time (`always`; without a call it mutes the default microphone). Mute is the system mute of the microphones the call uses; the stroke of the island turns red meanwhile. When the call ends, Nutch unmutes what it muted itself. The `call` view (first while a call is on, also in a profile that does not list it) has a mute tile, and the default output and input with their volumes and the devices to switch to; where Windows cannot be asked to switch, a click opens Sound settings. Popups: `call.started`, `call.ended` (the length), and mute changes as `audio.mic_mute`.
 
 ## File shelf
 
@@ -105,6 +105,7 @@ widgets:
     mute_hotkey: "Ctrl+Alt+M"
     hotkey_scope: call      # call | always
     show_timer: true
+    slot: center            # left | center | right: where the chip sits in the closed island
 activities:
   shelf.added:      { enabled: true, duration: 1.5s, priority: 2 }
   claude.needs_you: { enabled: true, duration: 6s, priority: 4 }   # also comes out of the stash

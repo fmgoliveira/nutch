@@ -628,6 +628,8 @@ pub struct Call {
     pub mute_hotkey: String,
     pub hotkey_scope: HotkeyScope,
     pub show_timer: bool,
+    /// The compact slot the call chip joins, unless the profile places it.
+    pub slot: Slot,
 }
 
 impl Default for Call {
@@ -650,6 +652,7 @@ impl Default for Call {
             mute_hotkey: "Ctrl+Alt+M".to_owned(),
             hotkey_scope: HotkeyScope::Call,
             show_timer: true,
+            slot: Slot::Center,
         }
     }
 }
