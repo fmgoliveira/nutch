@@ -35,7 +35,7 @@ The island stays small while you work and grows when you rest the pointer on it.
 - **Claude Code.** Usage rings for the 5-hour and weekly limits and, through Claude Code hooks, a live list of sessions that are working or waiting for you.
 - **Your own widgets.** Any script that prints JSON can be a widget, and a local hook endpoint lets other tools push values and popups (`docs/SCRIPTS.md`).
 - **Getting out of the way.** Clicks beside the island go through. Hold Alt over it to see and click through it, drag things across it, stash it with `Win+Alt+N`, hide it in fullscreen apps, or shrink it to a thin line for chosen apps.
-- **Themes.** Glass (default), milky light glass and solid graphite, a floating pill or an attached notch, the Windows accent or your own.
+- **Themes.** Glass (default), milky light glass, solid graphite and OLED black, with or without a shadow, a floating pill or an attached notch, the Windows accent or your own.
 - **Settings app.** Every option has a place in a settings app styled like the island. The YAML file stays the source of truth and both sides reload live.
 
 | System | Controls |
@@ -74,7 +74,7 @@ The config lives in `%USERPROFILE%\.config\nutch\config.yaml` and is created wit
 
 ```yaml
 appearance:
-  theme: glass            # glass | milky | graphite
+  theme: glass            # glass | milky | graphite | oled
   shape: pill             # pill | notch
   offset_top: 5           # px below the top edge
 behavior:

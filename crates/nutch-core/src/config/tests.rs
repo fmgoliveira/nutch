@@ -90,6 +90,30 @@ fn applies_appearance_to_the_tokens() {
 }
 
 #[test]
+fn the_shadow_switch_clears_the_shadow_unless_a_token_says_otherwise() {
+    let shadow = |yaml: &str| {
+        let config = Config::parse(yaml).unwrap();
+        config.tokens().unwrap().color.glass.shadow.opacity
+    };
+    assert_eq!(shadow("appearance: {}"), 0.35);
+    assert_eq!(shadow("appearance: { shadow: false }"), 0.0);
+    assert_eq!(
+        shadow("appearance: { shadow: false, tokens: { color.glass.shadow.opacity: 0.2 } }"),
+        0.2
+    );
+}
+
+#[test]
+fn the_oled_theme_is_solid_black_without_edges() {
+    let config = Config::parse("appearance: { theme: oled }").unwrap();
+    let glass = config.tokens().unwrap().color.glass;
+    assert!(glass.opaque);
+    assert_eq!(glass.fallback, crate::tokens::Rgb(0x000000));
+    assert_eq!(glass.stroke_opacity, 0.0);
+    assert_eq!(glass.highlight_opacity, 0.0);
+}
+
+#[test]
 fn writing_and_reading_gives_the_same_config() {
     let config = Config::parse(EXAMPLE).unwrap();
     let written = serde_yaml_ng::to_string(&config).unwrap();

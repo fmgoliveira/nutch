@@ -11,6 +11,7 @@
         "offset_top": 5.0,
         "spacing": 12.0,
         "surface": "auto",
+        "shadow": true,
         "accent": "system",
         "media_tint": true,
         "tint_amount": 0.2199999988079071,
@@ -326,6 +327,11 @@
           "$ref": "#/$defs/Surface",
           "default": "auto"
         },
+        "shadow": {
+          "description": "The drop shadow under the island.",
+          "type": "boolean",
+          "default": true
+        },
         "accent": {
           "description": "`system` or `#RRGGBB`.",
           "type": "string",
@@ -371,7 +377,8 @@
       "enum": [
         "glass",
         "milky",
-        "graphite"
+        "graphite",
+        "oled"
       ]
     },
     "Shape": {

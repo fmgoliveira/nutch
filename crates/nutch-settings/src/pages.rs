@@ -118,8 +118,16 @@ pub fn appearance(ui: &mut Ui, config: &mut Config) {
             ui,
             '\u{E771}',
             "Theme",
-            "Dark glass, light glass or solid graphite",
+            "Dark glass, light glass, solid graphite or OLED black",
             &mut a.theme,
+        );
+        divider(ui);
+        toggle(
+            ui,
+            '\u{E81E}',
+            "Shadow",
+            "A soft shadow under the island",
+            &mut a.shadow,
         );
     });
     section(ui, "Color", |ui| {

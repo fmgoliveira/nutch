@@ -143,6 +143,11 @@ themes:
     color.glass.fallback: "#222326"
     color.glass.stroke_opacity: 0.08
     color.glass.highlight_opacity: 0.05
+  oled:                        # pure black, no edges: blends into the screen's black frame
+    color.glass.opaque: true
+    color.glass.fallback: "#000000"
+    color.glass.stroke_opacity: 0
+    color.glass.highlight_opacity: 0
 
 behavior_defaults:
   hover_delay_ms: 250
