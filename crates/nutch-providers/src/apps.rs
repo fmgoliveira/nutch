@@ -6,10 +6,11 @@
 //! (shown, hidden, cloaked, uncloaked, minimized, restored) says something
 //! changed. Nothing is asked on a timer.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use nutch_core::apps::{Apps, Facts, OpenWindow, is_app, premultiplied};
@@ -41,10 +42,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EnumWindows,
     GA_ROOT, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW,
     GetPropW, GetWindow, GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, KillTimer, MSG, OBJID_WINDOW, PostThreadMessageW, RegisterClassW,
-    RegisterShellHookWindow, RegisterWindowMessageW, SetTimer, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WM_QUIT, WM_TIMER, WNDCLASSW, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    IsWindowVisible, KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
+    RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW, SetTimer,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_QUIT, WM_TIMER, WM_USER, WNDCLASSW,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{BOOL, GUID, PCWSTR, PWSTR, w};
 
@@ -54,24 +55,36 @@ use crate::shell_icon;
 const SETTLE_MS: u32 = 60;
 const TIMER: usize = 1;
 
+/// Icons by app id or executable path. Kept by the provider, so that a new
+/// visit to the view does not extract them again; only the icons of windows
+/// still open are kept.
+type Icons = HashMap<String, Option<Arc<Pixels>>>;
+
 /// The thread's state, reached from the window procedure and the event hook.
 struct Host {
     tx: Sender<Msg>,
     window: HWND,
     side: u32,
-    /// The registered `SHELLHOOK` message.
-    shell: u32,
     /// The windows in the order first seen, so that they keep their places.
     order: Vec<isize>,
-    /// Icons by app id or executable path.
-    icons: HashMap<String, Option<Arc<Pixels>>>,
+    icons: Arc<Mutex<Icons>>,
     desktops: Option<IVirtualDesktopManager>,
     last: Option<Arc<Apps>>,
     pending: bool,
+    /// The provider's count of starts and stops, and the value it had when
+    /// this thread started: once they differ, the thread is on its way out
+    /// and reports nothing more.
+    generation: Arc<AtomicU64>,
+    mine: u64,
 }
+
+/// The registered `SHELLHOOK` message; the same number in every thread.
+static SHELL: AtomicU32 = AtomicU32::new(0);
 
 thread_local! {
     static HOST: RefCell<Option<Host>> = const { RefCell::new(None) };
+    /// Something changed while a listing was under way.
+    static MISSED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// A window's text, as long as `buffer` allows.
@@ -218,27 +231,38 @@ impl Host {
         }
     }
 
-    fn icon(&mut self, found: &Found) -> Option<Arc<Pixels>> {
+    /// The icon of a window, from the cache or made now. `used` collects the
+    /// keys of the icons still needed.
+    fn icon(&mut self, found: &Found, used: &mut HashSet<String>) -> Option<Arc<Pixels>> {
         let id = app_id(found.window);
         let key = id.clone().unwrap_or_else(|| found.path.clone());
         if key.is_empty() {
             return None;
         }
+        used.insert(key.clone());
+        let cached = self
+            .icons
+            .lock()
+            .ok()
+            .and_then(|icons| icons.get(&key).cloned());
+        if let Some(icon) = cached {
+            return icon;
+        }
+        // Made without holding the lock.
         let side = self.side;
-        self.icons
-            .entry(key)
-            .or_insert_with(|| {
-                let made = match &id {
-                    Some(id) => shell_icon::of_app(id, side)
-                        .or_else(|_| shell_icon::of_path(&found.path, side, true)),
-                    None => shell_icon::of_path(&found.path, side, true),
-                };
-                if let Err(err) = &made {
-                    log::debug!("apps: no icon for process {}: {err}", found.process);
-                }
-                made.ok().map(|pixels| Arc::new(premultiplied(pixels)))
-            })
-            .clone()
+        let made = match &id {
+            Some(id) => shell_icon::of_app(id, side)
+                .or_else(|_| shell_icon::of_path(&found.path, side, true)),
+            None => shell_icon::of_path(&found.path, side, true),
+        };
+        if let Err(err) = &made {
+            log::debug!("apps: no icon for process {}: {err}", found.process);
+        }
+        let icon = made.ok().map(|pixels| Arc::new(premultiplied(pixels)));
+        if let Ok(mut icons) = self.icons.lock() {
+            icons.insert(key, icon.clone());
+        }
+        icon
     }
 
     /// Lists the windows again and reports them if anything changed.
@@ -264,6 +288,7 @@ impl Host {
             }
         }
         let mut windows = Vec::with_capacity(found.len());
+        let mut used = HashSet::new();
         for &handle in &self.order.clone() {
             let Some(f) = found.iter().find(|f| f.window.0 as isize == handle) else {
                 continue;
@@ -274,7 +299,7 @@ impl Host {
                 device: device_of(f.window),
                 // SAFETY: any window handle is accepted.
                 minimized: unsafe { IsIconic(f.window) }.as_bool(),
-                icon: self.icon(f),
+                icon: self.icon(f, &mut used),
             });
         }
         // SAFETY: no preconditions.
@@ -283,11 +308,20 @@ impl Host {
             active: windows.iter().any(|w| w.handle == front).then_some(front),
             windows,
         };
-        if self.last.as_deref() != Some(&apps) {
+        // Icons of windows that closed are let go.
+        if let Ok(mut icons) = self.icons.lock() {
+            icons.retain(|key, _| used.contains(key));
+        }
+        let current = self.generation.load(Ordering::SeqCst) == self.mine;
+        if current && self.last.as_deref() != Some(&apps) {
             let apps = Arc::new(apps);
             self.last = Some(apps.clone());
             // Fails only on shutdown.
             let _ = self.tx.send(Msg::Apps(apps));
+        }
+        // What happened meanwhile is looked at again.
+        if MISSED.replace(false) {
+            self.soon();
         }
     }
 
@@ -328,12 +362,14 @@ unsafe extern "system" fn event(
     if unsafe { GetAncestor(window, GA_ROOT) } != window {
         return;
     }
-    HOST.with(|host| {
-        if let Ok(mut host) = host.try_borrow_mut()
-            && let Some(host) = host.as_mut()
-        {
-            host.soon();
+    HOST.with(|host| match host.try_borrow_mut() {
+        Ok(mut host) => {
+            if let Some(host) = host.as_mut() {
+                host.soon();
+            }
         }
+        // A listing is under way; it looks again when done.
+        Err(_) => MISSED.set(true),
     });
 }
 
@@ -343,12 +379,17 @@ unsafe extern "system" fn procedure(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    let shell = SHELL.load(Ordering::Relaxed);
     let handled = HOST.with(|host| {
         let Ok(mut host) = host.try_borrow_mut() else {
+            // A listing is under way; it looks again when done.
+            if message == shell {
+                MISSED.set(true);
+            }
             return None;
         };
         let host = host.as_mut()?;
-        if message == host.shell {
+        if message == shell {
             host.soon();
             return Some(LRESULT(0));
         }
@@ -375,15 +416,29 @@ const EVENTS: [(u32, u32); 3] = [
     (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
 ];
 
-fn run(tx: Sender<Msg>, side: u32, ready: &Sender<u32>) -> Result<()> {
+/// What a listing thread starts with.
+struct Start {
+    tx: Sender<Msg>,
+    side: u32,
+    icons: Arc<Mutex<Icons>>,
+    generation: Arc<AtomicU64>,
+    mine: u64,
+}
+
+fn run(start: Start, ready: &Sender<u32>) -> Result<()> {
     // SAFETY: a single-threaded apartment for the shell's icons, left at the
     // end of this function.
     let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+    // The thread's message queue exists from here on, so that a quit posted
+    // as soon as the caller has the id is not lost.
+    let mut message = MSG::default();
+    // SAFETY: a valid out pointer; nothing is taken off the queue.
+    let _ = unsafe { PeekMessageW(&mut message, None, WM_USER, WM_USER, PM_NOREMOVE) };
+    // SAFETY: no preconditions.
+    let _ = ready.send(unsafe { GetCurrentThreadId() });
     // SAFETY: a class and a hidden window of our own, destroyed before the
     // thread ends.
     let window = unsafe {
-        // So that the caller can end the loop.
-        let _ = ready.send(GetCurrentThreadId());
         let instance = GetModuleHandleW(None)?;
         let class = WNDCLASSW {
             lpfnWndProc: Some(procedure),
@@ -408,8 +463,10 @@ fn run(tx: Sender<Msg>, side: u32, ready: &Sender<u32>) -> Result<()> {
             None,
         )?
     };
-    // SAFETY: a static name, and our own window.
+    // SAFETY: a static name.
     let shell = unsafe { RegisterWindowMessageW(w!("SHELLHOOK")) };
+    SHELL.store(shell, Ordering::Relaxed);
+    // SAFETY: our own window.
     if !unsafe { RegisterShellHookWindow(window) }.as_bool() {
         log::warn!("apps: no shell hook; the list only updates on reopening");
     }
@@ -441,21 +498,21 @@ fn run(tx: Sender<Msg>, side: u32, ready: &Sender<u32>) -> Result<()> {
     let desktops = unsafe { CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_ALL) }.ok();
     HOST.with_borrow_mut(|host| {
         *host = Some(Host {
-            tx: tx.clone(),
+            tx: start.tx,
             window,
-            side,
-            shell,
+            side: start.side,
             order: Vec::new(),
-            icons: HashMap::new(),
+            icons: start.icons,
             desktops,
             last: None,
             pending: false,
+            generation: start.generation,
+            mine: start.mine,
         });
         if let Some(host) = host {
             host.refresh();
         }
     });
-    let mut message = MSG::default();
     // SAFETY: the usual loop of this thread's messages.
     while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
         unsafe { DispatchMessageW(&message) };
@@ -473,16 +530,38 @@ fn run(tx: Sender<Msg>, side: u32, ready: &Sender<u32>) -> Result<()> {
             CoUninitialize();
         }
     }
-    // The pictures are let go while nobody looks.
-    let _ = tx.send(Msg::Apps(Arc::new(Apps::default())));
     Ok(())
 }
 
+/// A listing thread.
+struct Worker {
+    id: u32,
+    handle: thread::JoinHandle<()>,
+}
+
+impl Worker {
+    /// Asks the thread to end; it cleans up by itself.
+    fn quit(&self) {
+        // SAFETY: ends that thread's message loop, whose queue exists before
+        // its id is known.
+        if let Err(err) = unsafe { PostThreadMessageW(self.id, WM_QUIT, WPARAM(0), LPARAM(0)) } {
+            log::debug!("apps: cannot end the thread yet: {err}");
+        }
+    }
+}
+
 /// Follows the open windows while its demand is [`Demand::Visible`].
+///
+/// Leaving the view never waits for the thread: it is asked to end and joined
+/// later, when the view opens again or the provider stops.
 pub struct AppsProvider {
     side: u32,
     tx: Option<Sender<Msg>>,
-    thread: Option<(u32, thread::JoinHandle<()>)>,
+    icons: Arc<Mutex<Icons>>,
+    generation: Arc<AtomicU64>,
+    thread: Option<Worker>,
+    /// Threads asked to end, not yet joined.
+    ending: Vec<Worker>,
 }
 
 impl AppsProvider {
@@ -491,18 +570,40 @@ impl AppsProvider {
         Self {
             side,
             tx: None,
+            icons: Arc::default(),
+            generation: Arc::default(),
             thread: None,
+            ending: Vec::new(),
+        }
+    }
+
+    /// Joins the threads that have ended; asks the others again.
+    fn reap(&mut self) {
+        for worker in std::mem::take(&mut self.ending) {
+            if worker.handle.is_finished() {
+                let _ = worker.handle.join();
+            } else {
+                worker.quit();
+                self.ending.push(worker);
+            }
         }
     }
 
     fn begin(&mut self) {
+        self.reap();
         let (Some(tx), None) = (self.tx.clone(), &self.thread) else {
             return;
         };
-        let side = self.side;
+        let start = Start {
+            tx,
+            side: self.side,
+            icons: self.icons.clone(),
+            generation: self.generation.clone(),
+            mine: self.generation.fetch_add(1, Ordering::SeqCst) + 1,
+        };
         let (ready, started) = mpsc::channel();
         let spawned = thread::Builder::new().name("apps".into()).spawn(move || {
-            if let Err(err) = run(tx, side, &ready) {
+            if let Err(err) = run(start, &ready) {
                 log::warn!("apps: {err}");
             }
         });
@@ -511,19 +612,24 @@ impl AppsProvider {
             Err(err) => return log::warn!("apps: {err}"),
         };
         match started.recv() {
-            Ok(id) => self.thread = Some((id, handle)),
+            Ok(id) => self.thread = Some(Worker { id, handle }),
+            // It ended before it could say; nothing is left to stop.
             Err(err) => log::warn!("apps: {err}"),
         }
     }
 
     fn end(&mut self) {
-        if let Some((id, handle)) = self.thread.take() {
-            // SAFETY: ends that thread's message loop.
-            if unsafe { PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0)) }.is_ok() {
-                // The window must be gone before another can take its place.
-                let _ = handle.join();
-            }
+        let Some(worker) = self.thread.take() else {
+            return;
+        };
+        // From now on the thread reports nothing; the pictures are let go
+        // while nobody looks.
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Msg::Apps(Arc::new(Apps::default())));
         }
+        worker.quit();
+        self.ending.push(worker);
     }
 }
 
@@ -546,5 +652,10 @@ impl Provider for AppsProvider {
 
     fn stop(&mut self) {
         self.end();
+        // On the way out, waiting is fine.
+        for worker in self.ending.drain(..) {
+            worker.quit();
+            let _ = worker.handle.join();
+        }
     }
 }

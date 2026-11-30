@@ -21,14 +21,6 @@ use super::Page;
 use crate::ui::parts::glyph;
 use crate::ui::{Ctx, container, jump, place};
 
-/// `docs/DESIGN.md#expanded-views`: 20 px icons in 36 px cells, as in the Tray
-/// view.
-pub const ICON: f32 = 20.0;
-const CELL: f32 = 36.0;
-/// The title over the rows.
-const HEADER: f32 = 36.0;
-/// The labels to the left of the icons.
-const LABEL: f32 = 96.0;
 const EMPTY: char = '\u{E7C4}';
 /// One notch of the wheel scrolls this far.
 const STEP: f32 = 64.0;
@@ -64,8 +56,10 @@ pub struct Apps {
 /// How many icons fit on one line of a row.
 fn per_line(ctx: &Ctx) -> usize {
     let t = &ctx.tokens;
-    let inner = ctx.px(t.size.expanded.width) - 2.0 * ctx.px(t.island.padding) - ctx.px(LABEL);
-    ((inner / ctx.px(CELL)).floor() as usize).max(1)
+    let inner = ctx.px(t.size.expanded.width)
+        - 2.0 * ctx.px(t.island.padding)
+        - ctx.px(ctx.tokens.size.apps.label);
+    ((inner / ctx.px(ctx.tokens.size.apps.cell)).floor() as usize).max(1)
 }
 
 /// The space under the list for the page dots.
@@ -95,7 +89,7 @@ fn content(ctx: &Ctx, rows: &[Row]) -> f32 {
         .map(|row| row.windows.len().div_ceil(per_line))
         .sum();
     let gaps: f32 = (0..rows.len()).map(|i| gap_before(ctx, rows, i)).sum();
-    lines as f32 * ctx.px(CELL) + gaps
+    lines as f32 * ctx.px(ctx.tokens.size.apps.cell) + gaps
 }
 
 /// The rows of this island, from the store.
@@ -169,9 +163,13 @@ impl Apps {
     fn build(&mut self, ctx: &Ctx, rows: &[Row], apps: &Open) -> Result<()> {
         self.wipe()?;
         let t = &ctx.tokens;
-        let (padding, cell, side) = (ctx.px(t.island.padding), ctx.px(CELL), ctx.px(ICON));
+        let (padding, cell, side) = (
+            ctx.px(t.island.padding),
+            ctx.px(ctx.tokens.size.apps.cell),
+            ctx.px(ctx.tokens.size.apps.icon),
+        );
         let width = ctx.px(t.size.expanded.width);
-        let header = ctx.px(HEADER);
+        let header = ctx.px(ctx.tokens.size.apps.header);
         let fixed = self.fixed.Children()?;
         let title = ctx.label("Open apps", TypeToken::Title, ctx.primary(), None)?;
         place(
@@ -209,7 +207,7 @@ impl Apps {
         }
         let list = self.list.Children()?;
         let per_line = per_line(ctx);
-        let left = padding + ctx.px(LABEL);
+        let left = padding + ctx.px(ctx.tokens.size.apps.label);
         let inset = ((cell - side) / 2.0).floor();
         let dim = t.color.ink.secondary.opacity;
         let mut y = 0.0;
@@ -219,7 +217,7 @@ impl Apps {
                 &row.label.text(),
                 TypeToken::Caption,
                 ctx.secondary(),
-                Some(ctx.px(LABEL - t.space[0])),
+                Some(ctx.px(t.size.apps.label - t.space[0])),
             )?;
             place(
                 label.visual(),
@@ -275,7 +273,7 @@ impl Apps {
             return None;
         }
         let y = y - top + self.scroll;
-        let cell = ctx.px(CELL);
+        let cell = ctx.px(ctx.tokens.size.apps.cell);
         self.cells
             .iter()
             .find(|c| x >= c.x && x < c.x + cell && y >= c.y && y < c.y + cell)
@@ -300,10 +298,13 @@ impl Page for Apps {
         let t = &ctx.tokens;
         let (rows, apps) = wanted(ctx);
         let rows_height = match rows.is_empty() {
-            true => ctx.px(CELL),
+            true => ctx.px(ctx.tokens.size.apps.cell),
             false => content(ctx, &rows),
         };
-        let total = ctx.px(t.island.padding) + ctx.px(HEADER) + rows_height + below(ctx);
+        let total = ctx.px(t.island.padding)
+            + ctx.px(ctx.tokens.size.apps.header)
+            + rows_height
+            + below(ctx);
         self.height =
             (total / ctx.scale).clamp(t.size.expanded.min_height, t.size.expanded.max_height);
         // Drawn only while looked at, so the surfaces cost nothing otherwise.
