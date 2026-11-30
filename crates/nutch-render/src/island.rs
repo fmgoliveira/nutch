@@ -98,8 +98,11 @@ impl Island {
             .CreateColorBrushWithColor(crate::opaque(tokens::get().color.glass.fallback))?
             .cast()?;
 
-        root.Children()?
-            .InsertAtBottom(&shadow(compositor, &body, &clip_geometry, scale)?)?;
+        // No shadow, no sprite for DWM to draw.
+        if tokens::get().color.glass.shadow.opacity > 0.0 {
+            root.Children()?
+                .InsertAtBottom(&shadow(compositor, &body, &clip_geometry, scale)?)?;
+        }
 
         let surface = clipped_sprite(compositor, &clip_geometry, &fill)?;
         let (edges, stroke) = edges(compositor, &clip_geometry, &body, scale)?;

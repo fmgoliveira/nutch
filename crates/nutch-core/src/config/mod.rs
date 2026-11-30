@@ -73,6 +73,7 @@ pub enum Theme {
     Glass,
     Milky,
     Graphite,
+    Oled,
 }
 
 impl Theme {
@@ -82,6 +83,7 @@ impl Theme {
             Theme::Glass => "glass",
             Theme::Milky => "milky",
             Theme::Graphite => "graphite",
+            Theme::Oled => "oled",
         }
     }
 }
@@ -105,6 +107,8 @@ pub struct Appearance {
     /// Space between the items of the closed island, 0 to 32.
     pub spacing: f32,
     pub surface: Surface,
+    /// The drop shadow under the island.
+    pub shadow: bool,
     /// `system` or `#RRGGBB`.
     pub accent: String,
     pub media_tint: bool,
@@ -128,6 +132,7 @@ impl Default for Appearance {
             offset_top: 5.0,
             spacing: 12.0,
             surface: Surface::Auto,
+            shadow: true,
             accent: "system".to_owned(),
             media_tint: true,
             tint_amount: 0.22,
@@ -1278,6 +1283,9 @@ impl Config {
         }
         if !appearance.tokens.contains_key("color.media_tint_opacity") {
             tokens.color.media_tint_opacity = appearance.tint_amount;
+        }
+        if !appearance.shadow && !appearance.tokens.contains_key("color.glass.shadow.opacity") {
+            tokens.color.glass.shadow.opacity = 0.0;
         }
         if appearance.accent != "system" {
             tokens.color.accent = appearance.accent.clone();

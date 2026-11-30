@@ -143,11 +143,12 @@ While a listed executable is in front: `hide` hides the island on that monitor; 
 
 ```yaml
 appearance:
-  theme: glass           # glass | milky | graphite (themes in docs/design/tokens.yaml)
+  theme: glass           # glass | milky | graphite | oled (themes in docs/design/tokens.yaml; oled = pure black, no edges, D43)
   shape: pill            # pill | notch                      (D17)
   offset_top: 5          # 0..32 for pill; ignored for notch (D6)
   spacing: 12            # 0..32, space between the items of the closed island
   surface: auto          # auto | acrylic | solid   (auto = acrylic unless battery saver or transparency is off)
+  shadow: true           # the drop shadow under the island and its menus; a color.glass.shadow.opacity token wins (D43)
   accent: system         # system | "#RRGGBB"
   media_tint: true       # tint accent from album art while playing
   tint_amount: 0.22      # 0..0.6, how strongly the album color washes the glass

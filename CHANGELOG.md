@@ -4,6 +4,11 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- An `oled` theme: pure black, solid, without the hairline edge, so the island blends into a black screen frame (D43).
+- `appearance.shadow` (also in Settings, under Look): shows or hides the island's drop shadow.
+
 ## [0.4.0] - 2026-11-30
 
 ### Added

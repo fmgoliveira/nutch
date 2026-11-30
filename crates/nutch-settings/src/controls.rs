@@ -48,6 +48,9 @@ fn text_of<T: Serialize>(value: &T) -> String {
 
 /// `five_hour` reads as `Five hour`.
 fn title(option: &str) -> String {
+    if option == "oled" {
+        return "OLED".to_owned();
+    }
     let words = option.replace('_', " ");
     let mut letters = words.chars();
     letters
