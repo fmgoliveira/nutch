@@ -4,6 +4,8 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-30
+
 ### Fixed
 
 - `behavior.keep_open_on_shrink`: scrolling on from a small view to another one (of the same height or a little taller) no longer closes the island. The held bottom edge now stays until the island grows back to it, not only until the next view.
@@ -101,7 +103,8 @@ The first public version.
 - `install.ps1` installs per user, registers the sparse package for notifications, adds Nutch to Installed apps and the Start menu, and starts it with Windows; `uninstall.ps1` removes it.
 - Tray icon and right-click menu in Nutch's own glass.
 
-[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/fmgoliveira/nutch/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/fmgoliveira/nutch/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/fmgoliveira/nutch/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/fmgoliveira/nutch/compare/v0.1.2...v0.1.3
