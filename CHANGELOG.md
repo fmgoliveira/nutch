@@ -4,6 +4,8 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-30
+
 ### Added
 
 - An Apps view (`apps`) listing the open app windows as the taskbar would, so that windows the window manager leaves untiled are not lost track of. Every island lists every window: its own monitor by komorebi workspace (or in one row), one row per other monitor, untiled windows apart. A click brings a window up, a middle click closes it, a right click opens a Minimize / Close menu. Off unless a profile lists it; each part has a switch under `widgets.apps` (D42).
@@ -107,7 +109,8 @@ The first public version.
 - `install.ps1` installs per user, registers the sparse package for notifications, adds Nutch to Installed apps and the Start menu, and starts it with Windows; `uninstall.ps1` removes it.
 - Tray icon and right-click menu in Nutch's own glass.
 
-[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/fmgoliveira/nutch/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/fmgoliveira/nutch/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/fmgoliveira/nutch/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/fmgoliveira/nutch/compare/v0.1.3...v0.2.0
