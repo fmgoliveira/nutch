@@ -52,6 +52,7 @@ const ETHERNET: char = '\u{E839}';
 /// Windows' own page of the wired connection.
 const ETHERNET_SETTINGS: &str = "ms-settings:network-ethernet";
 const DND: char = '\u{E7ED}';
+const BELL: char = '\u{EA8F}';
 const TRAY: char = '\u{E8A9}';
 const LOCK: char = '\u{E72E}';
 const SLEEP: char = '\u{E708}';
@@ -889,6 +890,8 @@ impl Controls {
                     percent: 100,
                     muted: on,
                 }),
+                // Nutch only (popups kept) shows the bell, full shows the quiet icon.
+                Toggle::Dnd if on && ctx.store.dnd_popups => BELL,
                 _ => DND,
             };
             square.show(ctx, glyph, on)?;
@@ -1110,6 +1113,7 @@ impl Page for Controls {
         if let Some((toggle, _)) = self.switches.iter().find(|(_, s)| s.area.holds(x, y)) {
             return Some(match button {
                 Button::Left if *toggle == Toggle::Dnd => Action::ToggleDnd,
+                Button::Right if *toggle == Toggle::Dnd => Action::ToggleDndPopups,
                 Button::Left => Action::ToggleMicMute,
                 _ => Action::Open(settings_of(*toggle).to_owned()),
             });

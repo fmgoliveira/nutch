@@ -43,7 +43,8 @@
           "expanded": "pages",
           "invert": true
         },
-        "keep_open_on_shrink": true
+        "keep_open_on_shrink": true,
+        "dnd_popups": false
       }
     },
     "monitors": {
@@ -470,6 +471,11 @@
           "description": "When the open island gets shorter under a still pointer (the wheel\nmoves to a smaller view, a notification goes), it keeps catching the\npointer where its old bottom edge was, so it does not close. A move or\na click in that empty strip lets go; a click there without moving\nfirst is spent doing so.",
           "type": "boolean",
           "default": true
+        },
+        "dnd_popups": {
+          "description": "While Do not disturb is on, notifications still pop up in Nutch (and\nWindows' own banners stay away). A right click on the bell or the DN\ncard flips it until Nutch restarts; this is where it starts.",
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false

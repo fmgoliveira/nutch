@@ -323,6 +323,14 @@ pub fn behavior(
             &mut b.keep_open_on_shrink,
         );
         divider(ui);
+        toggle(
+            ui,
+            '\u{E7ED}',
+            "Popups during Do not disturb",
+            "Windows' banners stay away but notifications still pop up in Nutch; a right click on the bell flips it",
+            &mut b.dnd_popups,
+        );
+        divider(ui);
         hotkey(ui, '\u{E765}', "Open hotkey", &mut b.open_hotkey, capturing);
     });
     section(ui, "Getting out of the way", |ui| {

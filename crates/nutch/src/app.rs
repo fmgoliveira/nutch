@@ -470,6 +470,10 @@ impl App {
                     dnd.toggle();
                 }
             }
+            Action::ToggleDndPopups => {
+                self.store.dnd_popups = !self.store.dnd_popups;
+                self.refresh();
+            }
             Action::ToggleMicMute => {
                 if let Some(input) = self.store.audio.input {
                     self.audio(audio::Command::SetMicMute(!input.muted));
@@ -687,8 +691,10 @@ impl App {
         self.refresh();
         self.mark_read();
         let Some(before) = before else { return };
-        // Do not disturb keeps the popups away; the Inbox still has them.
-        if self.store.dnd == Some(true) || self.islands.iter().any(|w| w.showing(View::Inbox)) {
+        // Do not disturb keeps the popups away, unless it is the Nutch-only
+        // flavour; the Inbox has them either way.
+        let quiet = self.store.dnd == Some(true) && !self.store.dnd_popups;
+        if quiet || self.islands.iter().any(|w| w.showing(View::Inbox)) {
             return;
         }
         for new in notifications::arrived(before.list(), inbox.list()) {
@@ -2159,6 +2165,9 @@ impl App {
             self.store.workspaces = None;
             self.store.workspaces_wm = None;
         }
+        if config.behavior.dnd_popups != self.config.behavior.dnd_popups {
+            self.store.dnd_popups = config.behavior.dnd_popups;
+        }
         self.config = config;
         if self.config.widgets.shelf.persist && !kept {
             shelf_files::save(&self.store.shelf);
@@ -2721,6 +2730,7 @@ pub fn run(config: Config) -> Result<()> {
 
     let controller = Window::controller()?;
     let controller_hwnd = controller.hwnd();
+    let dnd_popups = config.behavior.dnd_popups;
     let mut app = App {
         armed: None,
         drag_out: None,
@@ -2745,7 +2755,10 @@ pub fn run(config: Config) -> Result<()> {
         scripts_shown: HashSet::new(),
         stats_seen: false,
         bus: None,
-        store: Store::default(),
+        store: Store {
+            dnd_popups,
+            ..Store::default()
+        },
         accent: tokens::get().color.ink.primary,
         own_accent: tokens::get().color.ink.primary,
         views: HashMap::new(),

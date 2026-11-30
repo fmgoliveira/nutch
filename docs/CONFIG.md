@@ -25,7 +25,7 @@ The Home view's right tile. With `widgets.weather.location: auto` Windows is ask
 
 `widgets.controls` lists, in order, what the Controls view shows; unknown names are ignored and whatever the machine does not have is left out.
 
-- `toggles`: `wifi`, `bluetooth`, `dnd` (Do not disturb) and `mic_mute`. Each is a card with a round button, lit with the accent while on, and a click on the button switches it. A click elsewhere on the Wi-Fi or Bluetooth card grows it over the view (the grown header has the switch and a button to Windows settings); DND and mic mute have nothing to open, so their whole card switches. While the connection is wired, an Ethernet card stands between Wi-Fi and Bluetooth (with `wifi` listed); there is nothing to switch, so a click anywhere grows it (network name, IP address and link speed, with a button to Windows' Ethernet settings), and a right or middle click opens those settings. A right click switches a radio, or opens the Windows settings of the others; a middle click opens settings.
+- `toggles`: `wifi`, `bluetooth`, `dnd` (Do not disturb) and `mic_mute`. Each is a card with a round button, lit with the accent while on, and a click on the button switches it. A click elsewhere on the Wi-Fi or Bluetooth card grows it over the view (the grown header has the switch and a button to Windows settings); DND and mic mute have nothing to open, so their whole card switches; a right click on the DND card flips it between full and "Nutch only" (see the Inbox). While the connection is wired, an Ethernet card stands between Wi-Fi and Bluetooth (with `wifi` listed); there is nothing to switch, so a click anywhere grows it (network name, IP address and link speed, with a button to Windows' Ethernet settings), and a right or middle click opens those settings. A right click switches a radio, or opens the Windows settings of the others; a middle click opens settings.
 - `sliders`: `volume`, `brightness` (internal panels only) and `mic`. Dragging, clicking or the wheel (steps of 2) sets them; the chevron of volume and mic grows the device list, and a click makes one the default.
 - `power`: `lock`, `sleep`, `restart` and `shutdown`. Restart and shutdown need a second click within 3 s.
 
@@ -43,7 +43,7 @@ Do not disturb and changing the default audio device use undocumented Windows in
 
 The Inbox view lists Windows' notification center as cards grouped by app, newest first, with the pictures the toasts keep on this PC (web pictures are not fetched). A click brings the app up; the cross on a card, or a middle click, removes that notification, and "Clear all" removes all. The bell switches Do not disturb. The wheel scrolls a long list and changes view at its ends. The `notifications_badge` compact widget is a bell with a dot, shown while something arrived since the Inbox was last on screen; clicking it opens the Inbox.
 
-New notifications also pop up (`activities.notification`), except while Do not disturb is on or an Inbox is open. Windows' own banners are not touched.
+New notifications also pop up (`activities.notification`), except while an Inbox is open, and except while Do not disturb is on in its full flavour. With `behavior.dnd_popups` (or a right click on the bell or the DND card, until Nutch restarts) Do not disturb is "Nutch only": Windows' banners are held back, the notifications still reach the Inbox, and Nutch pops them up as usual. The bell and the DND card show the flavour: the bell icon lit for Nutch only, the quiet icon lit for full. Windows' own banners are not otherwise touched.
 
 Windows must allow access to notifications (Settings > Privacy & security > Notifications). `tools/dev-cert.ps1` gives a local build the package identity of D22. Windows hands the list over slowly, about 70 ms for each notification it holds, so popups trail Windows' banner by a few seconds when the notification center is full.
 
@@ -162,6 +162,7 @@ behavior:
   hover_delay: 250ms
   collapse_delay: 400ms
   keep_open_on_shrink: true   # stay open when the island gets shorter under a still pointer; a move or click below it lets go
+  dnd_popups: false      # Do not disturb: false = full (no popups), true = "Nutch only" (Windows banners off, popups still expand the island)
   open_hotkey: "Win+Alt+Space"
   ghost:
     enabled: true

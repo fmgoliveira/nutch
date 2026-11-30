@@ -14,6 +14,8 @@ pub enum Action {
     ToggleBluetooth,
     ToggleWifi,
     ToggleDnd,
+    /// Flip Do not disturb between full and "Nutch only" (popups kept).
+    ToggleDndPopups,
     ToggleMicMute,
     /// Mute or unmute the call's microphones; the default one without a call.
     ToggleCallMute,

@@ -175,6 +175,9 @@ fn lay_out(ctx: &Ctx, notes: Option<&Notes>, pending: &Pending) -> (Vec<Slot>, f
     (slots, top)
 }
 
+/// Do not disturb as laid out: whether it is on, and whether it keeps popups.
+type DndState = (bool, bool);
+
 pub struct Inbox {
     root: ContainerVisual,
     /// Clips the list; the list moves under it.
@@ -187,8 +190,8 @@ pub struct Inbox {
     view: (f32, f32),
     content: f32,
     scroll: f32,
-    /// What was laid out, and whether Do not disturb was on.
-    shown: Option<(Option<Notes>, Pending, Option<bool>)>,
+    /// What was laid out, and whether Do not disturb was on (and kept popups).
+    shown: Option<(Option<Notes>, Pending, Option<DndState>)>,
     /// The "Clear all" button and the bell: left and width.
     clear: Option<(f32, f32)>,
     bell: Option<(f32, f32)>,
@@ -341,7 +344,11 @@ impl Inbox {
             button(end, width, ctx.px(PILL), quiet)?;
             let icon = glyph(
                 ctx,
-                if quiet { QUIET } else { BELL },
+                if quiet && !ctx.store.dnd_popups {
+                    QUIET
+                } else {
+                    BELL
+                },
                 TypeToken::IconMediaControls,
                 ctx.primary(),
             )?;
@@ -650,7 +657,11 @@ impl Page for Inbox {
             }
             return Ok(());
         }
-        let wanted = (notes.cloned(), pending, ctx.store.dnd);
+        let wanted = (
+            notes.cloned(),
+            pending,
+            ctx.store.dnd.map(|on| (on, ctx.store.dnd_popups)),
+        );
         if self.shown.as_ref() != Some(&wanted) {
             self.build(ctx, wanted.0.as_ref(), &wanted.1)?;
             self.shown = Some(wanted);
@@ -676,7 +687,14 @@ impl Page for Inbox {
                 let all = self.shown.as_ref()?.0.as_ref()?.list();
                 return Some(Action::Dismiss(all.iter().map(|n| n.id).collect()));
             }
-            return (left && on(self.bell)).then_some(Action::ToggleDnd);
+            if on(self.bell) {
+                return match button {
+                    Button::Left => Some(Action::ToggleDnd),
+                    Button::Right => Some(Action::ToggleDndPopups),
+                    Button::Middle => None,
+                };
+            }
+            return None;
         }
         let (footer_top, footer) = self.footer(ctx);
         if y >= footer_top && y < footer_top + footer {

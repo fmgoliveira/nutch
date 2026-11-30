@@ -251,6 +251,10 @@ pub struct Behavior {
     /// a click in that empty strip lets go; a click there without moving
     /// first is spent doing so.
     pub keep_open_on_shrink: bool,
+    /// While Do not disturb is on, notifications still pop up in Nutch (and
+    /// Windows' own banners stay away). A right click on the bell or the DND
+    /// card flips it until Nutch restarts; this is where it starts.
+    pub dnd_popups: bool,
 }
 
 impl Default for Behavior {
@@ -269,6 +273,7 @@ impl Default for Behavior {
             app_rules: Vec::new(),
             scroll: Scroll::default(),
             keep_open_on_shrink: true,
+            dnd_popups: false,
         }
     }
 }
