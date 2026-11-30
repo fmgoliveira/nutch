@@ -220,6 +220,17 @@ pub struct Size {
     pub expanded: ExpandedSize,
     pub hit_min: f32,
     pub strip: StripSize,
+    pub apps: AppsSize,
+}
+
+/// The Apps view: the label column, the title row, the icon cells and the
+/// icons in them.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct AppsSize {
+    pub label: f32,
+    pub header: f32,
+    pub cell: f32,
+    pub icon: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

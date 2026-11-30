@@ -5,7 +5,7 @@
 //! executable's name (`Spotify.exe`, `MSEdge`), sometimes a packaged app's id,
 //! sometimes one the shell alone can resolve (browsers' own).
 
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Storage::EnhancedStorage::PKEY_Link_TargetParsingPath;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
@@ -14,8 +14,8 @@ use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFOR
 use windows::Win32::UI::Shell::{IShellItem2, SHCreateItemFromParsingName};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SetForegroundWindow,
-    ShowWindow, WS_EX_TOOLWINDOW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SC_MINIMIZE, SW_RESTORE,
+    SetForegroundWindow, ShowWindow, WM_CLOSE, WM_SYSCOMMAND, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, HSTRING, PWSTR};
 
@@ -59,6 +59,38 @@ unsafe extern "system" fn collect(window: HWND, context: LPARAM) -> BOOL {
         windows.push((process, window));
     }
     true.into()
+}
+
+/// Brings up one window by its handle (the Apps view).
+pub fn bring_window(handle: isize) {
+    bring(HWND(handle as *mut _));
+}
+
+/// Asks a window to close, as its close button would; the app may still ask
+/// to save first.
+pub fn close_window(handle: isize) {
+    // SAFETY: any window handle is accepted; a gone window fails harmlessly.
+    if unsafe { PostMessageW(Some(HWND(handle as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)) }
+        .is_err()
+    {
+        log::debug!("cannot ask a window to close");
+    }
+}
+
+/// Minimizes a window the way its minimize button would.
+pub fn minimize_window(handle: isize) {
+    // SAFETY: as in `close_window`.
+    let sent = unsafe {
+        PostMessageW(
+            Some(HWND(handle as *mut _)),
+            WM_SYSCOMMAND,
+            WPARAM(SC_MINIMIZE as usize),
+            LPARAM(0),
+        )
+    };
+    if sent.is_err() {
+        log::debug!("cannot minimize a window");
+    }
 }
 
 /// Restores a window and gives it the foreground. The click that got here

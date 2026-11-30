@@ -270,6 +270,14 @@
         },
         "tray": {
           "hook": true
+        },
+        "apps": {
+          "group_by_workspace": true,
+          "other_monitors": true,
+          "untiled_row": true,
+          "show_minimized": true,
+          "middle_click_closes": true,
+          "right_click_menu": true
         }
       }
     },
@@ -632,6 +640,11 @@
           "description": "The parked files.",
           "type": "string",
           "const": "shelf"
+        },
+        {
+          "description": "The open app windows, as the taskbar would list them.",
+          "type": "string",
+          "const": "apps"
         }
       ]
     },
@@ -948,6 +961,17 @@
           "$ref": "#/$defs/Tray",
           "default": {
             "hook": true
+          }
+        },
+        "apps": {
+          "$ref": "#/$defs/AppsView",
+          "default": {
+            "group_by_workspace": true,
+            "other_monitors": true,
+            "untiled_row": true,
+            "show_minimized": true,
+            "middle_click_closes": true,
+            "right_click_menu": true
           }
         }
       },
@@ -1572,6 +1596,43 @@
       "properties": {
         "hook": {
           "description": "Show other applications' icons in the Tray view, through a hook in\nExplorer. Off, the view opens Windows' own overflow.",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "AppsView": {
+      "description": "The Apps view. The view itself is the main switch: only a profile that\nlists it has it, and nothing is tracked otherwise.",
+      "type": "object",
+      "properties": {
+        "group_by_workspace": {
+          "description": "Split this monitor's windows by komorebi workspace. Off, or without\nkomorebi, they are one \"This monitor\" row.",
+          "type": "boolean",
+          "default": true
+        },
+        "other_monitors": {
+          "description": "A row for each other monitor. Off, only this monitor's windows.",
+          "type": "boolean",
+          "default": true
+        },
+        "untiled_row": {
+          "description": "Windows the window manager does not tile in a row of their own. Off,\nthey sit with their monitor. Only with komorebi.",
+          "type": "boolean",
+          "default": true
+        },
+        "show_minimized": {
+          "description": "List minimized windows, dimmed.",
+          "type": "boolean",
+          "default": true
+        },
+        "middle_click_closes": {
+          "description": "A middle click closes the window.",
+          "type": "boolean",
+          "default": true
+        },
+        "right_click_menu": {
+          "description": "A right click opens a menu to close or minimize the window.",
           "type": "boolean",
           "default": true
         }

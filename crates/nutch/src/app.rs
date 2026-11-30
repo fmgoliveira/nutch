@@ -137,6 +137,9 @@ struct Pinned {
     /// For a right click, the program whose own windows may be clicked, such
     /// as a menu and its submenus, without closing the island.
     menu_of: Option<u32>,
+    /// Held for Nutch's own menu (the Apps view's window menu); let go when
+    /// the menu closes.
+    own_menu: bool,
 }
 
 /// A press that becomes a drag out once the pointer moves.
@@ -556,6 +559,7 @@ impl App {
                     self.pinned = Some(Pinned {
                         island: self.island_under_pointer(),
                         menu_of: (button == Button::Right).then(|| tray_icons::process_of(&icon)),
+                        own_menu: false,
                     });
                     tray_icons::press(&icon, press);
                 }
@@ -587,6 +591,23 @@ impl App {
                     let processes = session.processes.clone();
                     self.broadcast(Event::Escape);
                     open_app::raise(&processes);
+                }
+            }
+            Action::FocusWindow(handle) => {
+                self.broadcast(Event::Escape);
+                open_app::bring_window(handle);
+            }
+            Action::CloseWindow(handle) => open_app::close_window(handle),
+            Action::WindowMenu(handle) => {
+                self.open_menu(Menu::Window { handle });
+                // The island stays open beside the menu while the pointer goes
+                // over to it.
+                if self.menu.is_some() {
+                    self.pinned = Some(Pinned {
+                        island: self.island_under_pointer(),
+                        menu_of: None,
+                        own_menu: true,
+                    });
                 }
             }
         }
@@ -1534,6 +1555,9 @@ impl App {
         for id in ["gpu", "disk"] {
             self.providers.set_demand(id, wanted(system));
         }
+        // The open windows are only followed while somebody looks at them.
+        let apps = self.islands.iter().any(|w| w.showing(View::Apps));
+        self.providers.set_demand("apps", wanted(apps));
         // What was only stored while unseen is drawn when it comes on screen.
         let seen = system || ring;
         if seen && !self.stats_seen {
@@ -1634,6 +1658,18 @@ impl App {
         if let Some((popup, _paint)) = self.menu.take() {
             popup.close();
         }
+        // An island held open for the menu closes as usual again, at once if
+        // the pointer is no longer over it.
+        if let Some(pin) = self.pinned.take_if(|pin| pin.own_menu) {
+            let over = gestures::cursor().is_some_and(|(x, y)| {
+                self.islands
+                    .get(pin.island)
+                    .is_some_and(|w| w.contains(x, y))
+            });
+            if !over {
+                self.event(pin.island, Event::PointerLeave);
+            }
+        }
     }
 
     /// Returns whether the message was consumed.
@@ -1663,6 +1699,8 @@ impl App {
         use menu::Command;
         match command {
             Command::ClearShelf => self.act(Action::ClearShelf),
+            Command::CloseWindow(handle) => open_app::close_window(handle),
+            Command::MinimizeWindow(handle) => open_app::minimize_window(handle),
             Command::Settings => open_settings(None),
             Command::TogglePause => {
                 self.hidden = !self.hidden;
@@ -1752,6 +1790,11 @@ impl App {
         if self.menu.as_ref().is_some_and(|(m, _)| m.contains(x, y)) {
             return;
         }
+        // Anywhere else, the menu closes, also over the island, which never
+        // takes the keyboard from it; the click then does what it would.
+        if self.menu.is_some() {
+            self.close_menu();
+        }
         // A click on an expanded island is that island's business.
         if self
             .islands
@@ -1823,6 +1866,10 @@ impl App {
             Msg::Updates(source, packages) => self.on_updates(source, packages),
             Msg::Tray(icons) => {
                 self.store.tray = icons;
+                self.refresh();
+            }
+            Msg::Apps(apps) => {
+                self.store.apps = apps;
                 self.refresh();
             }
             Msg::WifiScan(scan) => {

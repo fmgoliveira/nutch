@@ -57,6 +57,12 @@ pub enum Action {
     OpenShelved(u64),
     /// Bring up the window this Claude Code session runs in.
     FocusSession(String),
+    /// Bring this window forward, restoring it if minimized.
+    FocusWindow(isize),
+    /// Ask this window to close, as its close button would.
+    CloseWindow(isize),
+    /// Open the menu to close or minimize this window.
+    WindowMenu(isize),
     /// Bring up the app of this application user model id.
     OpenApp(String),
     /// Open the settings app on this page.

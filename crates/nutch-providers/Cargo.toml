@@ -75,5 +75,8 @@ windows = { workspace = true, features = [
     "Win32_System_Variant",
     "Win32_System_Ole",
     "Win32_System_Wmi",
+    "Win32_Graphics_Dwm",
+    "Win32_Storage_EnhancedStorage",
+    "Win32_UI_Accessibility",
 ] }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

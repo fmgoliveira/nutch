@@ -45,3 +45,4 @@ Status: **Decided** is final. **Pending** must not be implemented until resolved
 | D39 | Claude hooks | Decided | `PostToolUse` is installed too, so "needs you" clears once a tool has run. |
 | D40 | Claude rows | Decided | Needs you, then working, then idle, the latest prompted first; rows past `max_rows` are not shown; the time is since the last prompt, to the minute. |
 | D41 | Mute at the end of a call | Decided | Nutch unmutes what it muted itself; a mute made elsewhere stays. |
+| D42 | Apps view | Decided | The `apps` view lists the open app windows by the taskbar's rule; off unless a profile lists it, followed only while on screen (no timer). Every island lists every window: its own monitor by komorebi workspace (else one row), one row per other monitor by Windows display number, untiled windows apart; each part has a switch under `widgets.apps` (#61). |

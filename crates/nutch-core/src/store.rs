@@ -121,6 +121,8 @@ pub struct Store {
     pub bluetooth_manage: crate::bluetooth::Manage,
     /// The notification icons of other applications.
     pub tray: std::sync::Arc<Vec<crate::tray::Icon>>,
+    /// The open app windows, while the Apps view is on screen.
+    pub apps: Arc<crate::apps::Apps>,
     /// `None` until first read.
     pub bluetooth: Option<Bluetooth>,
     /// `None` until first read.
@@ -169,4 +171,7 @@ pub struct Workspace {
     pub focused: bool,
     /// It holds no windows.
     pub empty: bool,
+    /// The handles of its windows, where the window manager tells them
+    /// (komorebi); empty otherwise.
+    pub windows: Vec<isize>,
 }
