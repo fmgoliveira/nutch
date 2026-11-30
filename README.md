@@ -55,6 +55,16 @@ The island stays small while you work and grows when you rest the pointer on it.
 
 ## Install
 
+```powershell
+winget install fmgoliveira.Nutch
+```
+
+`winget upgrade` updates it, and Nutch's own Inbox lists the update when winget's checks are on. The installer (also on [Releases](https://github.com/fmgoliveira/nutch/releases) as `nutch-<version>-setup.exe`) installs for your user alone, without administrator rights: it copies Nutch to `%LOCALAPPDATA%\Programs\nutch`, lists it in Settings > Apps and the Start menu, starts it with Windows and starts it now.
+
+Notifications need one more step. The Inbox then says "Notifications are off. Click to allow them."; the click asks for administrator rights once, to trust the release's certificate, registers Nutch's package identity and restarts Nutch (see below for why). The identity stays through updates. If the weather says "Allow location", the click opens Windows' location settings: turn on location for desktop apps.
+
+### From the zip
+
 1. Download `nutch-<version>.zip` from [Releases](https://github.com/fmgoliveira/nutch/releases) and unpack it anywhere.
 2. In that folder, run:
 
@@ -114,7 +124,7 @@ cargo run -p nutch -- --config docs/examples/config.yaml
 
 Build the whole workspace, not just the `nutch` crate: `nutch.exe` needs `nutch_trayhook.dll` beside it. `cargo run -p nutch-settings` starts the settings app and `cargo test --workspace` runs the tests.
 
-A local build has no package identity, so the Inbox stays empty. `tools/dev-cert.ps1` creates a development certificate, trusts it (one administrator prompt) and registers the sparse package for your build. `tools/release.ps1` turns a release build into the same zip the releases use.
+A local build has no package identity, so the Inbox stays empty. `tools/dev-cert.ps1` creates a development certificate, trusts it (one administrator prompt) and registers the sparse package for your build. `tools/release.ps1` turns a release build into the same zip and installer the releases use (the installer when [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed). After a release, `tools/winget.ps1 -Version X.Y.Z` sends it to winget with [Komac](https://github.com/russellbanks/Komac).
 
 ## How it works
 

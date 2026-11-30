@@ -397,6 +397,7 @@ impl Inbox {
         if self.slots.is_empty() {
             let (words, icon) = match notes {
                 Some(Notes::Denied) => ("No access to notifications. Click to allow it.", QUIET),
+                Some(Notes::Unpackaged) => ("Notifications are off. Click to allow them.", QUIET),
                 _ => ("No notifications", BELL),
             };
             let picture = glyph(ctx, icon, TypeToken::IconToggle, ctx.secondary())?;
@@ -697,9 +698,16 @@ impl Page for Inbox {
                 (left && on_button(ctx, x)).then_some(Action::UpdateAll(*source))
             }
             Entry::Name(..) => {
-                let denied = matches!(&self.shown, Some((Some(Notes::Denied), ..)));
-                (denied && left)
-                    .then(|| Action::Open("ms-settings:privacy-notifications".to_owned()))
+                if !left {
+                    return None;
+                }
+                match &self.shown {
+                    Some((Some(Notes::Denied), ..)) => {
+                        Some(Action::Open("ms-settings:privacy-notifications".to_owned()))
+                    }
+                    Some((Some(Notes::Unpackaged), ..)) => Some(Action::AllowNotifications),
+                    _ => None,
+                }
             }
         }
     }

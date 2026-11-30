@@ -73,6 +73,8 @@ pub struct Report {
 pub enum Weather {
     /// There is no position to ask about: the user has to set one.
     Unlocated,
+    /// Windows refuses Nutch the position: the user has to allow location.
+    LocationDenied,
     Ready(Report),
 }
 

@@ -579,6 +579,10 @@ impl App {
             }
             Action::Handled => {}
             Action::Open(address) => system::open(&address),
+            Action::AllowNotifications => {
+                self.broadcast(Event::Escape);
+                system::allow_notifications();
+            }
             Action::OpenApp(id) => open_app::open(&id),
             Action::RefreshClaude => {
                 if let Some(claude) = &self.commands.claude {

@@ -428,7 +428,7 @@ impl Page for Home {
         match self.weather.click(ctx, x, y) {
             Ok(true) => return Some(Action::Redraw),
             Ok(false) => {}
-            Err(()) => return Some(Action::Settings("Widgets")),
+            Err(action) => return Some(action),
         }
         if self.shown.is_none() {
             return self.calendar.click(ctx, x, y).then_some(Action::Redraw);

@@ -32,6 +32,9 @@ pub struct Notification {
 pub enum Inbox {
     /// Access to notifications is turned off for Nutch.
     Denied,
+    /// Nutch runs without its package identity, which Windows wants before it
+    /// lists notifications: the user has to register it once.
+    Unpackaged,
     Listed(Arc<Vec<Notification>>),
 }
 
@@ -49,7 +52,7 @@ impl Inbox {
 
     pub fn list(&self) -> &[Notification] {
         match self {
-            Inbox::Denied => &[],
+            Inbox::Denied | Inbox::Unpackaged => &[],
             Inbox::Listed(list) => list,
         }
     }

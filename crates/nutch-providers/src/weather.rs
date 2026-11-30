@@ -17,6 +17,7 @@ use nutch_core::weather::{
 use serde::{Deserialize, Serialize};
 use windows::Devices::Geolocation::{Geolocator, PositionAccuracy};
 use windows::Foundation::TimeSpan;
+use windows::Win32::Foundation::E_ACCESSDENIED;
 use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::PWSTR;
@@ -132,13 +133,23 @@ fn language() -> String {
     String::from_utf16_lossy(first)
 }
 
+/// Why there is no position.
+enum Unlocated {
+    /// Windows refuses location to Nutch.
+    Denied,
+    Unknown,
+}
+
 /// The current position, from Windows or the cache, with its name.
-fn current_position() -> Option<Position> {
+fn current_position() -> std::result::Result<Position, Unlocated> {
     let mut cache: Located = http::read_cache(LOCATION_CACHE).unwrap_or_default();
     let now = http::unix_now();
-    if now.saturating_sub(cache.asked_at) < LOCATE_EVERY && cache.position.is_some() {
-        return cache.position;
+    if now.saturating_sub(cache.asked_at) < LOCATE_EVERY
+        && let Some(position) = cache.position
+    {
+        return Ok(position);
     }
+    let mut denied = false;
     cache.asked_at = now;
     match locate() {
         Ok((lat, lon)) => {
@@ -161,10 +172,17 @@ fn current_position() -> Option<Position> {
             }
             cache.position = Some(position);
         }
-        Err(err) => log::info!("no position: {err}"),
+        Err(err) => {
+            denied = err.code() == E_ACCESSDENIED;
+            log::info!("no position: {err}");
+        }
     }
     http::write_cache(LOCATION_CACHE, &cache);
-    cache.position
+    match cache.position {
+        Some(position) => Ok(position),
+        None if denied => Err(Unlocated::Denied),
+        None => Err(Unlocated::Unknown),
+    }
 }
 
 struct Poll {
@@ -199,9 +217,15 @@ impl Source for Poll {
         let (lat, lon, place) = match &self.location {
             Location::Place(place) => (place.lat, place.lon, place.name.clone()),
             Location::Auto(_) => {
-                let Some(position) = current_position() else {
-                    self.send(Weather::Unlocated)?;
-                    return Some(self.interval);
+                let position = match current_position() {
+                    Ok(position) => position,
+                    Err(why) => {
+                        self.send(match why {
+                            Unlocated::Denied => Weather::LocationDenied,
+                            Unlocated::Unknown => Weather::Unlocated,
+                        })?;
+                        return Some(self.interval);
+                    }
                 };
                 let name = position.name.unwrap_or_else(|| UNNAMED.to_owned());
                 (position.lat, position.lon, name)

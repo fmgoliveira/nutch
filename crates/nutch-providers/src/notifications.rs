@@ -286,6 +286,11 @@ fn run(
 ) -> Result<()> {
     // SAFETY: once on this thread, which only uses the multithreaded apartment.
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
+    if windows::ApplicationModel::Package::Current().is_err() {
+        log::warn!("no access to notifications: no package identity");
+        tx.send(Msg::Notifications(Inbox::Unpackaged))?;
+        return Ok(());
+    }
     let listener = UserNotificationListener::Current()?;
     let access = listener.RequestAccessAsync()?.join()?;
     if access != UserNotificationListenerAccessStatus::Allowed {

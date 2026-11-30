@@ -14,8 +14,12 @@ ask for location, Wi-Fi and radios as an app.
 .PARAMETER IfTrusted
 Register only when Windows already trusts the certificate, and never prompt.
 The installer runs this after every update.
+
+.PARAMETER Restart
+Start the installed Nutch again afterwards, so that it runs with the identity.
+The island's "allow notifications" runs this.
 #>
-param([switch]$IfTrusted)
+param([switch]$IfTrusted, [switch]$Restart)
 $ErrorActionPreference = 'Stop'
 
 $here = $PSScriptRoot
@@ -34,3 +38,11 @@ if (-not (Test-Path $trusted)) {
 
 Get-AppxPackage Nutch.Island | Remove-AppxPackage
 Add-AppxPackage -Path (Join-Path $here 'nutch.msix') -ExternalLocation $here
+
+if ($Restart) {
+    $island = Join-Path $here 'nutch.exe'
+    Get-Process nutch -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $island } |
+        ForEach-Object { Stop-Process -Id $_.Id -Force; $_.WaitForExit(5000) | Out-Null }
+    Start-Process $island -WorkingDirectory $here
+}
