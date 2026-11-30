@@ -8,6 +8,9 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 - An `oled` theme: pure black, solid, without the hairline edge, so the island blends into a black screen frame (D43).
 - `appearance.shadow` (also in Settings, under Look): shows or hides the island's drop shadow.
+- A per-user installer, `nutch-<version>-setup.exe`, without administrator rights, and Nutch on winget (`winget install fmgoliveira.Nutch`) (D44).
+- Without its package identity, the Inbox says "Notifications are off. Click to allow them."; the click registers it (one administrator prompt) and restarts Nutch.
+- When Windows refuses location, the weather says "Allow location" and opens Windows' location settings.
 
 ## [0.4.0] - 2026-11-30
 

@@ -143,6 +143,31 @@ pub fn open(address: &str) {
     }
 }
 
+/// Runs `identity.ps1` from the install folder, which registers the sparse
+/// package (one administrator prompt, to trust its certificate) and starts
+/// Nutch again with the identity. A build run from `target` has no script.
+pub fn allow_notifications() {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let script = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.join("identity.ps1")))
+        .filter(|script| script.is_file());
+    let Some(script) = script else {
+        log::warn!("no identity.ps1 beside nutch.exe: see tools/dev-cert.ps1");
+        return;
+    };
+    let started = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&script)
+        .arg("-Restart")
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+    if let Err(err) = started {
+        log::warn!("cannot run {}: {err}", script.display());
+    }
+}
+
 /// Battery saver notifications, delivered to a window as `WM_POWERBROADCAST`.
 pub struct PowerWatch(HPOWERNOTIFY);
 

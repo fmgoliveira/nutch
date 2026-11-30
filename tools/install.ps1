@@ -19,7 +19,7 @@ $ErrorActionPreference = 'Stop'
 
 $source = $PSScriptRoot
 $target = Join-Path $env:LOCALAPPDATA 'Programs\nutch'
-$files = 'nutch.exe', 'nutch-settings.exe', 'nutch_trayhook.dll', 'nutch.msix', 'nutch.cer', 'uninstall.ps1'
+$files = 'nutch.exe', 'nutch-settings.exe', 'nutch_trayhook.dll', 'nutch.msix', 'nutch.cer', 'identity.ps1', 'uninstall.ps1'
 foreach ($file in $files + 'assets') {
     if (-not (Test-Path (Join-Path $source $file))) {
         throw "$file is missing: run this from the unpacked release zip"
@@ -42,19 +42,7 @@ if (Test-Path $hook) {
 foreach ($file in $files) { Copy-Item (Join-Path $source $file) $target -Force }
 Copy-Item (Join-Path $source 'assets') $target -Recurse -Force
 
-$cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (Join-Path $target 'nutch.cer')
-$trusted = "Cert:\LocalMachine\TrustedPeople\$($cert.Thumbprint)"
-if (-not (Test-Path $trusted)) {
-    Write-Host 'Trusting the release certificate for packages (administrator prompt)'
-    $public = (Join-Path $target 'nutch.cer') -replace "'", "''"
-    $import = "Import-Certificate -FilePath '$public' -CertStoreLocation Cert:\LocalMachine\TrustedPeople"
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($import))
-    Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList '-NoProfile', '-EncodedCommand', $encoded
-    if (-not (Test-Path $trusted)) { throw 'the certificate was not trusted' }
-}
-
-Get-AppxPackage Nutch.Island | Remove-AppxPackage
-Add-AppxPackage -Path (Join-Path $target 'nutch.msix') -ExternalLocation $target
+& (Join-Path $target 'identity.ps1')
 
 $island = Join-Path $target 'nutch.exe'
 

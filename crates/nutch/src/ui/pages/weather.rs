@@ -1,6 +1,7 @@
 //! The weather tile of the Home view: now, with the day's high and low; a click
 //! adds the next hours with their temperature line.
 
+use nutch_core::action::Action;
 use nutch_core::text::TypeToken;
 use nutch_core::weather::{Condition, Hour, Report, Weather, condition, degrees};
 use nutch_render::anim;
@@ -159,7 +160,12 @@ impl WeatherTile {
                     }
                     Self::hourly(ctx, hours, report, width, column)?;
                 }
-                Some(Weather::Unlocated) => Self::unlocated(ctx, now, width, first)?,
+                Some(Weather::Unlocated) => {
+                    Self::unlocated(ctx, now, width, first, "Set location")?;
+                }
+                Some(Weather::LocationDenied) => {
+                    Self::unlocated(ctx, now, width, first, "Allow location")?;
+                }
                 // Not heard from yet.
                 None => {
                     let icon = glyph(ctx, CLOUD, TypeToken::IconToggle, ctx.secondary())?;
@@ -219,10 +225,16 @@ impl WeatherTile {
         children.InsertAtTop(caption.visual())
     }
 
-    fn unlocated(ctx: &Ctx, into: &ContainerVisual, width: f32, height: f32) -> Result<()> {
+    fn unlocated(
+        ctx: &Ctx,
+        into: &ContainerVisual,
+        width: f32,
+        height: f32,
+        ask: &str,
+    ) -> Result<()> {
         let gap = ctx.px(ctx.tokens.space[1]);
         let icon = glyph(ctx, PIN, TypeToken::IconToggle, ctx.secondary())?;
-        let words = ctx.label("Set location", TypeToken::Body, ctx.primary(), None)?;
+        let words = ctx.label(ask, TypeToken::Body, ctx.primary(), None)?;
         let (side, (w, h)) = (icon.size().1, words.size());
         let y = ((height - side - gap - h) / 2.0).round();
         place(icon.visual(), (width - icon.size().0) / 2.0, y)?;
@@ -405,14 +417,18 @@ impl WeatherTile {
     }
 
     /// A left click at `(x, y)` on the page. Returns whether it was on the
-    /// tile; `Err` says there is no location to show.
-    pub fn click(&mut self, ctx: &Ctx, x: f32, y: f32) -> std::result::Result<bool, ()> {
+    /// tile; `Err` is what to do about having no location to show.
+    pub fn click(&mut self, ctx: &Ctx, x: f32, y: f32) -> std::result::Result<bool, Action> {
         let (left, top, width, height) = self.rect;
         if x < left || x >= left + width || y < top || y >= top + height {
             return Ok(false);
         }
         match ctx.store.weather {
-            Some(Weather::Unlocated) => Err(()),
+            Some(Weather::Unlocated) => Err(Action::Settings("Widgets")),
+            // Where Windows lets desktop apps, and Nutch, use location.
+            Some(Weather::LocationDenied) => {
+                Err(Action::Open("ms-settings:privacy-location".to_owned()))
+            }
             Some(Weather::Ready(_)) => {
                 self.expanded = !self.expanded;
                 Ok(true)

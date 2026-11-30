@@ -190,6 +190,6 @@ All timers pause when the session is locked or the display is off (`WTSRegisterS
 ## Known risks
 
 - **Systray hosting** has no public API. YASB intercepts `Shell_TrayWnd` messages. Needs a research issue before implementation.
-- **Notifications** need package identity (sparse MSIX) and user consent.
+- **Notifications** need package identity (sparse MSIX) and user consent. A winget install starts without the identity; the Inbox offers to register it (D44).
 - **Host backdrop + custom blur from Rust** has few examples. The Phase 0 spike must prove it, or choose the fallback (system backdrop on a shaped window).
 - **GPU temperature/VRAM** is vendor-specific.

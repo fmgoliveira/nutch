@@ -22,16 +22,20 @@ jobs:
         shell: pwsh
         run: |
           $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.1.0' }
-          $zip = ./tools/release.ps1 -Version $version
-          "zip=$zip" >> $env:GITHUB_OUTPUT
+          # The zip, then the installer (Inno Setup is on the runner image).
+          $made = @(./tools/release.ps1 -Version $version)
+          "zip=$($made[0])" >> $env:GITHUB_OUTPUT
+          "setup=$($made[1])" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@v4
         with:
           name: nutch-release
-          path: ${{ steps.pack.outputs.zip }}
+          path: |
+            ${{ steps.pack.outputs.zip }}
+            ${{ steps.pack.outputs.setup }}
           if-no-files-found: error
       - name: Publish
         if: github.ref_type == 'tag'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME '${{ steps.pack.outputs.zip }}' --title $env:GITHUB_REF_NAME --generate-notes
+        run: gh release create $env:GITHUB_REF_NAME '${{ steps.pack.outputs.zip }}' '${{ steps.pack.outputs.setup }}' --title $env:GITHUB_REF_NAME --generate-notes

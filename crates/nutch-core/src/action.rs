@@ -69,4 +69,6 @@ pub enum Action {
     Settings(&'static str),
     /// Open a `ms-settings:` or other shell address.
     Open(String),
+    /// Register the package identity that notifications need, and restart.
+    AllowNotifications,
 }
