@@ -4,15 +4,12 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
-### Added
-
-- An `oled` theme: pure black, solid, without the hairline edge, so the island blends into a black screen frame (D43).
-- `appearance.shadow` (also in Settings, under Look): shows or hides the island's drop shadow.
-
 ## [0.4.0] - 2026-11-30
 
 ### Added
 
+- An `oled` theme: pure black, solid, without the hairline edge, so the island blends into a black screen frame (D43).
+- `appearance.shadow` (also in Settings, under Look): shows or hides the island's drop shadow.
 - An Apps view (`apps`) listing the open app windows as the taskbar would, so that windows the window manager leaves untiled are not lost track of. Every island lists every window: its own monitor by komorebi workspace (or in one row), one row per other monitor, untiled windows apart. A click brings a window up, a middle click closes it, a right click opens a Minimize / Close menu. Off unless a profile lists it; each part has a switch under `widgets.apps` (D42).
 
 ## [0.3.1] - 2026-11-30
