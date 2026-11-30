@@ -4,6 +4,8 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-30
+
 ### Added
 
 - An `oled` theme: pure black, solid, without the hairline edge, so the island blends into a black screen frame (D43).
@@ -11,6 +13,11 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 - A per-user installer, `nutch-<version>-setup.exe`, without administrator rights, and Nutch on winget (`winget install fmgoliveira.Nutch`) (D44).
 - Without its package identity, the Inbox says "Notifications are off. Click to allow them."; the click registers it (one administrator prompt) and restarts Nutch.
 - When Windows refuses location, the weather says "Allow location" and opens Windows' location settings.
+- `behavior.dnd_popups`: Do not disturb in a "Nutch only" flavour that holds Windows' banners back but still pops notifications up in the island. A right click on the Inbox bell or the DND card flips between full and Nutch only.
+
+### Fixed
+
+- "Update all" with a few dozen packages opened nothing (the command line passed its 32767 character limit). The script goes to a file, and the launcher falls back from Windows Terminal to a console to `cmd start`.
 
 ## [0.4.0] - 2026-11-30
 
@@ -117,7 +124,8 @@ The first public version.
 - `install.ps1` installs per user, registers the sparse package for notifications, adds Nutch to Installed apps and the Start menu, and starts it with Windows; `uninstall.ps1` removes it.
 - Tray icon and right-click menu in Nutch's own glass.
 
-[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/fmgoliveira/nutch/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/fmgoliveira/nutch/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/fmgoliveira/nutch/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/fmgoliveira/nutch/compare/v0.2.0...v0.3.0
