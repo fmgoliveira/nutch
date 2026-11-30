@@ -1790,6 +1790,11 @@ impl App {
         if self.menu.as_ref().is_some_and(|(m, _)| m.contains(x, y)) {
             return;
         }
+        // Anywhere else, the menu closes, also over the island, which never
+        // takes the keyboard from it; the click then does what it would.
+        if self.menu.is_some() {
+            self.close_menu();
+        }
         // A click on an expanded island is that island's business.
         if self
             .islands
