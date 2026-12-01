@@ -212,7 +212,13 @@ activities:            # per activity kind: enabled, duration, priority
   updates.available:   { enabled: true, duration: 4.0s, priority: 1 }
   language.changed:    { enabled: true, duration: 1.2s, priority: 1 }
   keyboard.lock_keys:  { enabled: true, duration: 2.0s, priority: 3 }
-  workspace.changed:   { enabled: false }
+  # Window manager popups follow the workspaces widget or the compact wheel.
+  # With neither in use, set `enabled: true` on the ones wanted.
+  workspace.changed:   { enabled: false }   # a monitor shows another workspace
+  wyndow.binding_mode: { enabled: true, duration: 1.2s, priority: 3 }
+  wyndow.paused:       { enabled: true, duration: 1.2s, priority: 3 }
+  wyndow.scratchpad:   { enabled: false }
+  wyndow.config:       { enabled: true, duration: 4.0s, priority: 4 }   # rejected, or with warnings
   script:              { enabled: true, duration: 2.5s, priority: 2 }   # script widgets and hooks
 
 widgets:               # per-widget options; each widget issue defines its block

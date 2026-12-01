@@ -80,7 +80,18 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
     host.stop_all();
     let mut commands = Commands::default();
     let wheel = config.behavior.scroll.compact == nutch_core::config::CompactScroll::Workspaces;
-    if used(config, "workspaces") || wheel {
+    // The window manager popups need it too, once asked for by name.
+    let a = &config.activities;
+    let popups = [
+        &a.workspace_changed,
+        &a.wyndow_binding_mode,
+        &a.wyndow_paused,
+        &a.wyndow_scratchpad,
+        &a.wyndow_config,
+    ]
+    .iter()
+    .any(|popup| popup.enabled == Some(true));
+    if used(config, "workspaces") || wheel || popups {
         let wm = config.widgets.workspaces.wm;
         let runs = |one| wm == WindowManager::Auto || wm == one;
         if runs(WindowManager::Wyndow) {

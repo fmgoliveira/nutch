@@ -135,6 +135,10 @@
         "language.changed": {},
         "keyboard.lock_keys": {},
         "workspace.changed": {},
+        "wyndow.binding_mode": {},
+        "wyndow.paused": {},
+        "wyndow.scratchpad": {},
+        "wyndow.config": {},
         "script": {}
       }
     },
@@ -733,6 +737,22 @@
           "default": {}
         },
         "workspace.changed": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "wyndow.binding_mode": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "wyndow.paused": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "wyndow.scratchpad": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "wyndow.config": {
           "$ref": "#/$defs/ActivityOverride",
           "default": {}
         },

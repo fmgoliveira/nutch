@@ -36,6 +36,14 @@ pub enum Kind {
     /// Caps Lock, Num Lock or Insert.
     LockKeys,
     WorkspaceChanged,
+    /// A Wyndow binding mode went on or off.
+    WyndowBindingMode,
+    /// Wyndow stopped or resumed managing windows.
+    WyndowPaused,
+    /// A Wyndow scratchpad was shown or hidden.
+    WyndowScratchpad,
+    /// Wyndow rejected its config, or reloaded it with warnings.
+    WyndowConfig,
     /// From a script widget or the hook endpoint.
     Script,
     /// Not configurable: the config itself is what failed.
@@ -129,6 +137,10 @@ pub fn rules(kind: Kind, config: &Config) -> Option<(u8, u64)> {
         Kind::LanguageChanged => (&a.language_changed, true, p.info, ms.hud),
         Kind::LockKeys => (&a.keyboard_lock_keys, true, p.hud, 2000),
         Kind::WorkspaceChanged => (&a.workspace_changed, false, p.info, ms.hud),
+        Kind::WyndowBindingMode => (&a.wyndow_binding_mode, true, p.hud, ms.hud),
+        Kind::WyndowPaused => (&a.wyndow_paused, true, p.hud, ms.hud),
+        Kind::WyndowScratchpad => (&a.wyndow_scratchpad, false, p.info, ms.hud),
+        Kind::WyndowConfig => (&a.wyndow_config, true, p.notification, ms.notification),
         Kind::Script => (&a.script, true, p.media, ms.default),
         Kind::ConfigError => (&none, true, p.warning, ms.notification),
     };

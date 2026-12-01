@@ -484,6 +484,14 @@ pub struct Activities {
     pub keyboard_lock_keys: ActivityOverride,
     #[serde(rename = "workspace.changed")]
     pub workspace_changed: ActivityOverride,
+    #[serde(rename = "wyndow.binding_mode")]
+    pub wyndow_binding_mode: ActivityOverride,
+    #[serde(rename = "wyndow.paused")]
+    pub wyndow_paused: ActivityOverride,
+    #[serde(rename = "wyndow.scratchpad")]
+    pub wyndow_scratchpad: ActivityOverride,
+    #[serde(rename = "wyndow.config")]
+    pub wyndow_config: ActivityOverride,
     /// What script widgets and the hook endpoint announce.
     pub script: ActivityOverride,
 }

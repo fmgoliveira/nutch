@@ -2,7 +2,9 @@
 //! github.com/fmgoliveira/wyndow, checked against Wyndow 0.1.0).
 //!
 //! One line of JSON each way. After any subscribed event the monitors are
-//! queried again, so the state is always Wyndow's own.
+//! queried again, so the state is always Wyndow's own. The events that have
+//! no state to query (binding mode, pause, scratchpad, config reload) are
+//! passed on as they are.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
@@ -16,6 +18,7 @@ use nutch_core::config::WindowManager;
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use nutch_core::store::{Workspace, WorkspaceMonitor};
+use nutch_core::workspaces::WyndowEvent;
 use serde::Deserialize;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::IO::CancelSynchronousIo;
@@ -25,7 +28,8 @@ const QUERY: &str = r#"{"query":"monitors"}"#;
 /// `layout_changed` is what says a workspace gained or lost a tiled window.
 const SUBSCRIBE: &str = concat!(
     r#"{"subscribe":["focus_changed","workspace_activated","workspace_deactivated","#,
-    r#""workspace_updated","window_managed","window_unmanaged","layout_changed"]}"#,
+    r#""workspace_updated","window_managed","window_unmanaged","layout_changed","#,
+    r#""binding_mode_changed","paused_changed","scratchpad_toggled","config_reloaded"]}"#,
 );
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
@@ -195,10 +199,18 @@ fn session(link: &Mutex<Link>, tx: &Sender<Msg>, online: &mut Option<bool>) -> R
                     again = false;
                 }
             }
-            Incoming::Event if asked => again = true,
-            Incoming::Event => {
-                send_line(&pipe, QUERY)?;
-                asked = true;
+            Incoming::Event(said) => {
+                if let Some(said) = said
+                    && tx.send(Msg::Wyndow(said)).is_err()
+                {
+                    return Ok(());
+                }
+                if asked {
+                    again = true;
+                } else {
+                    send_line(&pipe, QUERY)?;
+                    asked = true;
+                }
             }
             Incoming::Other => {}
         }
@@ -232,8 +244,8 @@ fn send_commands(commands: &Receiver<String>) {
 
 enum Incoming {
     Monitors(Vec<WorkspaceMonitor>),
-    /// A subscribed event: something changed.
-    Event,
+    /// A subscribed event: something changed, and what to pass on of it.
+    Event(Option<WyndowEvent>),
     /// The reply to the subscription, and refusals.
     Other,
 }
@@ -283,8 +295,8 @@ struct Window {
 
 fn parse(text: &str) -> Result<Incoming> {
     let line: Line = serde_json::from_str(text)?;
-    if line.event.is_some() {
-        return Ok(Incoming::Event);
+    if let Some(event) = line.event {
+        return Ok(Incoming::Event(said(&event, &line.data)));
     }
     if line.ok == Some(false) {
         log::warn!("wyndow: {}", line.error.unwrap_or_default());
@@ -318,6 +330,35 @@ fn parse(text: &str) -> Result<Incoming> {
         })
         .collect();
     Ok(Incoming::Monitors(monitors))
+}
+
+/// What an event says by itself; `None` for those the monitors answer, and for
+/// data that is not as documented.
+fn said(event: &str, data: &serde_json::Value) -> Option<WyndowEvent> {
+    let text = |value: &serde_json::Value| value.as_str().map(str::to_owned);
+    let count = |key: &str| data[key].as_array().map_or(0, Vec::len);
+    Some(match event {
+        "binding_mode_changed" => WyndowEvent::BindingModes(
+            data["newBindingModes"]
+                .as_array()?
+                .iter()
+                .filter_map(|mode| text(&mode["displayName"]).or_else(|| text(&mode["name"])))
+                .collect(),
+        ),
+        "paused_changed" => WyndowEvent::Paused(data["isPaused"].as_bool()?),
+        "scratchpad_toggled" => WyndowEvent::Scratchpad {
+            name: text(&data["scratchpadName"])?,
+            shown: data["isShown"].as_bool()?,
+        },
+        "config_reloaded" => {
+            let reloaded = data["ok"].as_bool()?;
+            WyndowEvent::Config {
+                reloaded,
+                problems: count(if reloaded { "warnings" } else { "errors" }),
+            }
+        }
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
@@ -376,7 +417,7 @@ mod tests {
     #[test]
     fn events_and_other_replies_are_told_apart() {
         let event = r#"{"event":"focus_changed","data":{"focusedContainer":{}}}"#;
-        assert!(matches!(parse(event), Ok(Incoming::Event)));
+        assert!(matches!(parse(event), Ok(Incoming::Event(None))));
         assert!(matches!(parse(r#"{"ok":true}"#), Ok(Incoming::Other)));
         let refused = r#"{"ok":false,"error":"unknown event"}"#;
         assert!(matches!(parse(refused), Ok(Incoming::Other)));
@@ -384,9 +425,49 @@ mod tests {
     }
 
     #[test]
+    fn events_with_something_to_say() {
+        let read = |line: &str| match parse(line).unwrap() {
+            Incoming::Event(said) => said,
+            _ => panic!("not an event"),
+        };
+        let modes = concat!(
+            r#"{"event":"binding_mode_changed","data":{"newBindingModes":["#,
+            r#"{"name":"resize","displayName":null},{"name":"m","displayName":"Move"}]}}"#,
+        );
+        assert_eq!(
+            read(modes),
+            Some(WyndowEvent::BindingModes(vec![
+                "resize".into(),
+                "Move".into()
+            ]))
+        );
+        assert_eq!(
+            read(r#"{"event":"paused_changed","data":{"isPaused":true}}"#),
+            Some(WyndowEvent::Paused(true))
+        );
+        let pad =
+            r#"{"event":"scratchpad_toggled","data":{"scratchpadName":"pad","isShown":false}}"#;
+        assert_eq!(
+            read(pad),
+            Some(WyndowEvent::Scratchpad {
+                name: "pad".into(),
+                shown: false
+            })
+        );
+        assert_eq!(
+            read(r#"{"event":"config_reloaded","data":{"ok":false,"errors":["a","b"]}}"#),
+            Some(WyndowEvent::Config {
+                reloaded: false,
+                problems: 2
+            })
+        );
+        assert_eq!(read(r#"{"event":"paused_changed","data":{}}"#), None);
+    }
+
+    #[test]
     fn the_subscription_is_one_json_line() {
         let value: serde_json::Value = serde_json::from_str(SUBSCRIBE).unwrap();
-        assert_eq!(value["subscribe"].as_array().unwrap().len(), 7);
+        assert_eq!(value["subscribe"].as_array().unwrap().len(), 11);
         assert!(!SUBSCRIBE.contains('\n'));
     }
 }

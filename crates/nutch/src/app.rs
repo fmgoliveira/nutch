@@ -1879,11 +1879,42 @@ impl App {
             Msg::Workspaces(wm, workspaces)
                 if workspaces::accepts(self.store.workspaces_wm, wm, workspaces.is_some()) =>
             {
+                // Of the same window manager only: the first listing, or a
+                // change of source, is not a switch.
+                let switched = match (&self.store.workspaces, &workspaces) {
+                    (Some(before), Some(after)) if self.store.workspaces_wm == Some(wm) => {
+                        workspaces::switched(before, after).map(str::to_owned)
+                    }
+                    _ => None,
+                };
                 self.store.workspaces_wm = workspaces.is_some().then_some(wm);
                 self.store.workspaces = workspaces;
                 self.refresh();
+                if let Some(name) = switched {
+                    self.activity(
+                        Kind::WorkspaceChanged,
+                        Payload::Status {
+                            icon: '\u{E8A9}',
+                            text: format!("Workspace {name}"),
+                            color: None,
+                        },
+                    );
+                }
             }
             Msg::Workspaces(..) => {}
+            Msg::Wyndow(event) => {
+                if let Some(popup) = workspaces::wyndow_popup(&event) {
+                    let color = popup.warning.then(|| tokens::get().color.state.warn);
+                    self.activity(
+                        popup.kind,
+                        Payload::Status {
+                            icon: popup.icon,
+                            text: popup.text,
+                            color,
+                        },
+                    );
+                }
+            }
             Msg::Media(media) => self.on_media(media),
             Msg::Battery(battery) => self.on_battery(battery),
             Msg::Bluetooth(state) => self.on_bluetooth(state),

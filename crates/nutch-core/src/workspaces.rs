@@ -3,6 +3,7 @@
 
 use serde::Deserialize;
 
+use crate::activity::Kind;
 use crate::config::WindowManager;
 use crate::store::{Workspace, WorkspaceMonitor};
 
@@ -28,6 +29,106 @@ pub fn accepts(current: Option<WindowManager>, from: WindowManager, online: bool
             online && !(current == WindowManager::Wyndow && from == WindowManager::Glazewm)
         }
     }
+}
+
+/// Something Wyndow said that is not about its workspaces.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WyndowEvent {
+    /// The binding modes now on, by the names to show.
+    BindingModes(Vec<String>),
+    Paused(bool),
+    Scratchpad {
+        name: String,
+        shown: bool,
+    },
+    /// A reload of its config: whether it was taken, and how many errors or
+    /// warnings came with it.
+    Config {
+        reloaded: bool,
+        problems: usize,
+    },
+}
+
+/// What a Wyndow event pops up.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Popup {
+    pub kind: Kind,
+    /// Segoe Fluent Icons.
+    pub icon: char,
+    pub text: String,
+    /// In the warning color.
+    pub warning: bool,
+}
+
+/// `None` where there is nothing to say: a config reloaded without warnings.
+pub fn wyndow_popup(event: &WyndowEvent) -> Option<Popup> {
+    let popup = |kind, icon, text: String| Popup {
+        kind,
+        icon,
+        text,
+        warning: false,
+    };
+    Some(match event {
+        WyndowEvent::BindingModes(names) => {
+            let text = if names.is_empty() {
+                "Binding mode off".to_owned()
+            } else {
+                format!("Mode: {}", names.join(", "))
+            };
+            popup(Kind::WyndowBindingMode, '\u{E765}', text)
+        }
+        WyndowEvent::Paused(paused) => {
+            let (icon, text) = if *paused {
+                ('\u{E769}', "Wyndow paused")
+            } else {
+                ('\u{E768}', "Wyndow resumed")
+            };
+            popup(Kind::WyndowPaused, icon, text.to_owned())
+        }
+        WyndowEvent::Scratchpad { name, shown } => {
+            let state = if *shown { "shown" } else { "hidden" };
+            let text = format!("Scratchpad {name} {state}");
+            popup(Kind::WyndowScratchpad, '\u{E737}', text)
+        }
+        WyndowEvent::Config {
+            reloaded: true,
+            problems: 0,
+        } => return None,
+        WyndowEvent::Config { reloaded, problems } => {
+            let text = if *reloaded {
+                let s = if *problems == 1 { "" } else { "s" };
+                format!("Wyndow config: {problems} warning{s}")
+            } else {
+                "Wyndow config not reloaded".to_owned()
+            };
+            Popup {
+                warning: true,
+                ..popup(Kind::WyndowConfig, '\u{E7BA}', text)
+            }
+        }
+    })
+}
+
+/// The workspace a monitor has just switched to, by name: one that shows
+/// another workspace than before. Of several, the focused one. Moving the focus
+/// between monitors switches nothing.
+pub fn switched<'a>(before: &[WorkspaceMonitor], after: &'a [WorkspaceMonitor]) -> Option<&'a str> {
+    after
+        .iter()
+        .filter_map(|monitor| {
+            let was = before
+                .iter()
+                .find(|m| m.device.eq_ignore_ascii_case(&monitor.device))?
+                .workspaces
+                .iter()
+                .find(|w| w.displayed)?;
+            monitor
+                .workspaces
+                .iter()
+                .find(|w| w.displayed && w.name != was.name)
+        })
+        .max_by_key(|w| w.focused)
+        .map(|w| w.name.as_str())
 }
 
 /// The command for it in Wyndow and in GlazeWM, which share the syntax.
@@ -428,6 +529,50 @@ mod tests {
             name: "3".into(),
         };
         assert_eq!(tiling(&focus), "focus --workspace 3");
+    }
+
+    #[test]
+    fn a_switch_is_a_monitor_showing_another_workspace() {
+        let on = |device: &str, shown: usize| WorkspaceMonitor {
+            device: device.into(),
+            ..monitor(&["1", "2", "3"], shown, &[])
+        };
+        let before = [on("a", 0), on("b", 1)];
+        assert_eq!(switched(&before, &before), None);
+        assert_eq!(switched(&before, &[on("a", 2), on("b", 1)]), Some("3"));
+        // A monitor that was not there says nothing.
+        assert_eq!(switched(&before, &[on("c", 2)]), None);
+        let mut after = [on("a", 2), on("b", 0)];
+        after[1].workspaces[0].focused = true;
+        assert_eq!(switched(&before, &after), Some("1"));
+    }
+
+    #[test]
+    fn what_wyndow_events_say() {
+        let text = |event| wyndow_popup(&event).map(|p| (p.text, p.warning));
+        let said = |s: &str, warning| Some((s.to_owned(), warning));
+        assert_eq!(
+            text(WyndowEvent::BindingModes(vec!["resize".into()])),
+            said("Mode: resize", false)
+        );
+        assert_eq!(
+            text(WyndowEvent::BindingModes(Vec::new())),
+            said("Binding mode off", false)
+        );
+        assert_eq!(
+            text(WyndowEvent::Paused(true)),
+            said("Wyndow paused", false)
+        );
+        let config = |reloaded, problems| WyndowEvent::Config { reloaded, problems };
+        assert_eq!(text(config(true, 0)), None);
+        assert_eq!(
+            text(config(true, 1)),
+            said("Wyndow config: 1 warning", true)
+        );
+        assert_eq!(
+            text(config(false, 2)),
+            said("Wyndow config not reloaded", true)
+        );
     }
 
     #[test]

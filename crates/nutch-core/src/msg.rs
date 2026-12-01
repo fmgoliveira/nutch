@@ -19,6 +19,8 @@ pub enum Msg {
     /// The workspaces from one window manager (any but `Auto`), or `None`
     /// when it went away.
     Workspaces(crate::config::WindowManager, Option<Vec<WorkspaceMonitor>>),
+    /// A binding mode, pause, scratchpad or config reload of Wyndow's.
+    Wyndow(crate::workspaces::WyndowEvent),
     /// What is playing, or `None`.
     Media(Option<Arc<Media>>),
     /// Volumes, and whether they come from a switch of device.

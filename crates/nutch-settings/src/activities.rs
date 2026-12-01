@@ -12,7 +12,7 @@ use crate::theme::palette;
 type Field = fn(&mut Activities) -> &mut ActivityOverride;
 
 /// Kind, its setting, name, key and icon.
-const KINDS: [(Kind, Field, &str, &str, char); 19] = [
+const KINDS: [(Kind, Field, &str, &str, char); 23] = [
     (
         Kind::MediaTrackChanged,
         |a| &mut a.media_track_changed,
@@ -140,6 +140,34 @@ const KINDS: [(Kind, Field, &str, &str, char); 19] = [
         '\u{E8A9}',
     ),
     (
+        Kind::WyndowBindingMode,
+        |a| &mut a.wyndow_binding_mode,
+        "Wyndow binding mode",
+        "wyndow.binding_mode",
+        '\u{E765}',
+    ),
+    (
+        Kind::WyndowPaused,
+        |a| &mut a.wyndow_paused,
+        "Wyndow pause",
+        "wyndow.paused",
+        '\u{E769}',
+    ),
+    (
+        Kind::WyndowScratchpad,
+        |a| &mut a.wyndow_scratchpad,
+        "Wyndow scratchpad",
+        "wyndow.scratchpad",
+        '\u{E737}',
+    ),
+    (
+        Kind::WyndowConfig,
+        |a| &mut a.wyndow_config,
+        "Wyndow config problems",
+        "wyndow.config",
+        '\u{E7BA}',
+    ),
+    (
         Kind::Script,
         |a| &mut a.script,
         "Scripts and hooks",
@@ -161,7 +189,7 @@ pub fn page(ui: &mut Ui, config: &mut Config) {
     let claude = config.widgets.claude.thresholds.clone();
     for (kind, field, name, key, icon) in KINDS {
         let (priority, duration) = defaults(kind, field);
-        let on_by_default = kind != Kind::WorkspaceChanged;
+        let on_by_default = rules(kind, &Config::default()).is_some();
         let set = field(&mut config.activities);
         section(ui, "", |ui| {
             ui.push_id(key, |ui| {
