@@ -3,9 +3,10 @@
 //!
 //! One line of JSON each way. After any subscribed event the monitors are
 //! queried again, so the state is always Wyndow's own. The events that have
-//! no state to query (binding mode, pause, scratchpad, config reload) are
-//! passed on as they are.
+//! no state to query (binding mode, presel, pause, scratchpad, config
+//! reload) are passed on as they are. A layout switch is seen in the monitors.
 
+use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::windows::io::AsRawHandle;
@@ -31,6 +32,8 @@ const SUBSCRIBE: &str = concat!(
     r#""workspace_updated","window_managed","window_unmanaged","layout_changed","#,
     r#""binding_mode_changed","paused_changed","scratchpad_toggled","config_reloaded"]}"#,
 );
+/// Apart, since a Wyndow without this event refuses the whole line it is in.
+const SUBSCRIBE_PRESEL: &str = r#"{"subscribe":["presel_changed"]}"#;
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
 /// Runs Wyndow commands, such as `focus --workspace 3`.
@@ -170,10 +173,12 @@ fn session(link: &Mutex<Link>, tx: &Sender<Msg>, online: &mut Option<bool>) -> R
         link.connected = true;
     }
     send_line(&pipe, SUBSCRIBE)?;
+    send_line(&pipe, SUBSCRIBE_PRESEL)?;
     send_line(&pipe, QUERY)?;
     // One query at a time: events that arrive meanwhile ask for one more.
     let (mut asked, mut again) = (true, false);
     let mut last: Option<Vec<WorkspaceMonitor>> = None;
+    let mut layouts = Layouts::new();
     let mut lines = BufReader::new(&pipe).lines();
     loop {
         if link.lock().map_or(true, |link| link.stopped) {
@@ -181,11 +186,17 @@ fn session(link: &Mutex<Link>, tx: &Sender<Msg>, online: &mut Option<bool>) -> R
         }
         let line = lines.next().ok_or("wyndow closed the pipe")??;
         match parse(&line)? {
-            Incoming::Monitors(monitors) => {
+            Incoming::Monitors(monitors, now) => {
                 if *online != Some(true) {
                     log::info!("wyndow: connected");
                 }
                 *online = Some(true);
+                for said in switched_layouts(&layouts, &now) {
+                    if tx.send(Msg::Wyndow(said)).is_err() {
+                        return Ok(());
+                    }
+                }
+                layouts = now;
                 if last.as_ref() != Some(&monitors) {
                     let msg = Msg::Workspaces(WindowManager::Wyndow, Some(monitors.clone()));
                     if tx.send(msg).is_err() {
@@ -242,8 +253,23 @@ fn send_commands(commands: &Receiver<String>) {
     }
 }
 
+/// Whether each workspace is scrolling, by name; none from a Wyndow that does
+/// not say.
+type Layouts = BTreeMap<String, bool>;
+
+/// The workspaces whose layout is not what it was.
+fn switched_layouts(before: &Layouts, now: &Layouts) -> Vec<WyndowEvent> {
+    now.iter()
+        .filter(|&(name, scroll)| before.get(name).is_some_and(|was| was != scroll))
+        .map(|(name, &scroll)| WyndowEvent::Layout {
+            workspace: name.clone(),
+            scroll,
+        })
+        .collect()
+}
+
 enum Incoming {
-    Monitors(Vec<WorkspaceMonitor>),
+    Monitors(Vec<WorkspaceMonitor>, Layouts),
     /// A subscribed event: something changed, and what to pass on of it.
     Event(Option<WyndowEvent>),
     /// The reply to the subscription, and refusals.
@@ -283,6 +309,9 @@ struct Child {
     is_displayed: bool,
     #[serde(default)]
     has_focus: bool,
+    /// `tree` or `scroll`.
+    #[serde(default)]
+    layout: Option<String>,
     #[serde(default)]
     children: Vec<Window>,
 }
@@ -306,6 +335,12 @@ fn parse(text: &str) -> Result<Incoming> {
         return Ok(Incoming::Other);
     }
     let data: Monitors = serde_json::from_value(line.data)?;
+    let layouts = data
+        .monitors
+        .iter()
+        .flat_map(|monitor| &monitor.children)
+        .filter_map(|child| Some((child.name.clone(), child.layout.as_deref()? == "scroll")))
+        .collect();
     let monitors = data
         .monitors
         .into_iter()
@@ -329,7 +364,7 @@ fn parse(text: &str) -> Result<Incoming> {
                 .collect(),
         })
         .collect();
-    Ok(Incoming::Monitors(monitors))
+    Ok(Incoming::Monitors(monitors, layouts))
 }
 
 /// What an event says by itself; `None` for those the monitors answer, and for
@@ -345,6 +380,13 @@ fn said(event: &str, data: &serde_json::Value) -> Option<WyndowEvent> {
                 .filter_map(|mode| text(&mode["displayName"]).or_else(|| text(&mode["name"])))
                 .collect(),
         ),
+        "presel_changed" => {
+            let presel = data.get("presel")?;
+            WyndowEvent::Presel(match presel {
+                serde_json::Value::Null => None,
+                presel => Some(text(&presel["direction"])?),
+            })
+        }
         "paused_changed" => WyndowEvent::Paused(data["isPaused"].as_bool()?),
         "scratchpad_toggled" => WyndowEvent::Scratchpad {
             name: text(&data["scratchpadName"])?,
@@ -399,9 +441,9 @@ mod tests {
         let reply = r#"{"ok":true,"data":{"monitors":[
             {"type":"monitor","deviceName":"\\\\.\\DISPLAY1","children":[
               {"type":"workspace","name":"1","displayName":null,"isDisplayed":false,"hasFocus":false,"children":[]},
-              {"type":"workspace","name":"3","isDisplayed":true,"hasFocus":true,
+              {"type":"workspace","name":"3","isDisplayed":true,"hasFocus":true,"layout":"scroll",
                "children":[{"type":"window","handle":197204}]}]}]}}"#;
-        let Incoming::Monitors(monitors) = parse(reply).unwrap() else {
+        let Incoming::Monitors(monitors, layouts) = parse(reply).unwrap() else {
             panic!("not monitors");
         };
         assert_eq!(monitors[0].device, r"\\.\DISPLAY1");
@@ -412,6 +454,8 @@ mod tests {
             .collect();
         assert_eq!(names, [("1", false, true), ("3", true, false)]);
         assert_eq!(monitors[0].workspaces[1].windows, [197204]);
+        // Only the second says its layout here.
+        assert_eq!(layouts, Layouts::from([("3".to_owned(), true)]));
     }
 
     #[test]
@@ -462,6 +506,31 @@ mod tests {
             })
         );
         assert_eq!(read(r#"{"event":"paused_changed","data":{}}"#), None);
+    }
+
+    #[test]
+    fn presel_and_layout_switches() {
+        let read = |line: &str| match parse(line).unwrap() {
+            Incoming::Event(said) => said,
+            _ => panic!("not an event"),
+        };
+        let armed =
+            r#"{"event":"presel_changed","data":{"presel":{"handle":7,"direction":"down"}}}"#;
+        assert_eq!(read(armed), Some(WyndowEvent::Presel(Some("down".into()))));
+        assert_eq!(
+            read(r#"{"event":"presel_changed","data":{"presel":null}}"#),
+            Some(WyndowEvent::Presel(None))
+        );
+        let of = |scroll| Layouts::from([("1".to_owned(), scroll)]);
+        assert!(switched_layouts(&Layouts::new(), &of(true)).is_empty());
+        assert!(switched_layouts(&of(true), &of(true)).is_empty());
+        assert_eq!(
+            switched_layouts(&of(false), &of(true)),
+            [WyndowEvent::Layout {
+                workspace: "1".into(),
+                scroll: true
+            }]
+        );
     }
 
     #[test]

@@ -137,6 +137,8 @@
         "workspace.changed": {},
         "wyndow.binding_mode": {},
         "wyndow.paused": {},
+        "wyndow.tiling_direction": {},
+        "wyndow.layout": {},
         "wyndow.scratchpad": {},
         "wyndow.config": {},
         "script": {}
@@ -745,6 +747,14 @@
           "default": {}
         },
         "wyndow.paused": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "wyndow.tiling_direction": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "wyndow.layout": {
           "$ref": "#/$defs/ActivityOverride",
           "default": {}
         },

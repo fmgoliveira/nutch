@@ -86,6 +86,8 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         &a.workspace_changed,
         &a.wyndow_binding_mode,
         &a.wyndow_paused,
+        &a.wyndow_tiling_direction,
+        &a.wyndow_layout,
         &a.wyndow_scratchpad,
         &a.wyndow_config,
     ]

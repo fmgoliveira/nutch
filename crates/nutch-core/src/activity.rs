@@ -40,6 +40,10 @@ pub enum Kind {
     WyndowBindingMode,
     /// Wyndow stopped or resumed managing windows.
     WyndowPaused,
+    /// Wyndow was told where its next window goes.
+    WyndowTilingDirection,
+    /// A Wyndow workspace changed between its tree and scrolling layouts.
+    WyndowLayout,
     /// A Wyndow scratchpad was shown or hidden.
     WyndowScratchpad,
     /// Wyndow rejected its config, or reloaded it with warnings.
@@ -139,6 +143,8 @@ pub fn rules(kind: Kind, config: &Config) -> Option<(u8, u64)> {
         Kind::WorkspaceChanged => (&a.workspace_changed, false, p.info, ms.hud),
         Kind::WyndowBindingMode => (&a.wyndow_binding_mode, true, p.hud, ms.hud),
         Kind::WyndowPaused => (&a.wyndow_paused, true, p.hud, ms.hud),
+        Kind::WyndowTilingDirection => (&a.wyndow_tiling_direction, true, p.hud, ms.hud),
+        Kind::WyndowLayout => (&a.wyndow_layout, true, p.hud, ms.hud),
         Kind::WyndowScratchpad => (&a.wyndow_scratchpad, false, p.info, ms.hud),
         Kind::WyndowConfig => (&a.wyndow_config, true, p.notification, ms.notification),
         Kind::Script => (&a.script, true, p.media, ms.default),

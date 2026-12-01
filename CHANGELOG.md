@@ -7,7 +7,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 ### Added
 
 - Native [Wyndow](https://github.com/fmgoliveira/wyndow) workspaces over its named pipe: `widgets.workspaces.wm: wyndow`, and `auto` picks it before its GlazeWM stand-in.
-- Popups for Wyndow, each with its own switch: binding mode, pause and resume, config problems, and (off by default) scratchpads.
+- Popups for Wyndow, each with its own switch: binding mode, tiling direction, tree/scroll layout, pause and resume, config problems, and (off by default) scratchpads.
 - `workspace.changed` now pops up when a monitor switches workspace, with any window manager (still off by default).
 
 ## [0.5.0] - 2026-11-30

@@ -12,7 +12,7 @@ use crate::theme::palette;
 type Field = fn(&mut Activities) -> &mut ActivityOverride;
 
 /// Kind, its setting, name, key and icon.
-const KINDS: [(Kind, Field, &str, &str, char); 23] = [
+const KINDS: [(Kind, Field, &str, &str, char); 25] = [
     (
         Kind::MediaTrackChanged,
         |a| &mut a.media_track_changed,
@@ -152,6 +152,20 @@ const KINDS: [(Kind, Field, &str, &str, char); 23] = [
         "Wyndow pause",
         "wyndow.paused",
         '\u{E769}',
+    ),
+    (
+        Kind::WyndowTilingDirection,
+        |a| &mut a.wyndow_tiling_direction,
+        "Wyndow tiling direction",
+        "wyndow.tiling_direction",
+        '\u{E72A}',
+    ),
+    (
+        Kind::WyndowLayout,
+        |a| &mut a.wyndow_layout,
+        "Wyndow layout",
+        "wyndow.layout",
+        '\u{E8A9}',
     ),
     (
         Kind::WyndowScratchpad,

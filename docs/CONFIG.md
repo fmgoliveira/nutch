@@ -217,6 +217,8 @@ activities:            # per activity kind: enabled, duration, priority
   workspace.changed:   { enabled: false }   # a monitor shows another workspace
   wyndow.binding_mode: { enabled: true, duration: 1.2s, priority: 3 }
   wyndow.paused:       { enabled: true, duration: 1.2s, priority: 3 }
+  wyndow.tiling_direction: { enabled: true, duration: 1.2s, priority: 3 }   # where the next window goes
+  wyndow.layout:       { enabled: true, duration: 1.2s, priority: 3 }   # a workspace goes scrolling or back
   wyndow.scratchpad:   { enabled: false }
   wyndow.config:       { enabled: true, duration: 4.0s, priority: 4 }   # rejected, or with warnings
   script:              { enabled: true, duration: 2.5s, priority: 2 }   # script widgets and hooks

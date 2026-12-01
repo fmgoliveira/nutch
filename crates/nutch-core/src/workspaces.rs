@@ -37,6 +37,14 @@ pub enum WyndowEvent {
     /// The binding modes now on, by the names to show.
     BindingModes(Vec<String>),
     Paused(bool),
+    /// The side the next window goes to (`left`, `right`, `up` or `down`),
+    /// or `None` once that is used or taken away.
+    Presel(Option<String>),
+    /// A workspace is now scrolling, or a tree again.
+    Layout {
+        workspace: String,
+        scroll: bool,
+    },
     Scratchpad {
         name: String,
         shown: bool,
@@ -60,7 +68,8 @@ pub struct Popup {
     pub warning: bool,
 }
 
-/// `None` where there is nothing to say: a config reloaded without warnings.
+/// `None` where there is nothing to say: a config reloaded without warnings,
+/// or a presel gone, which also happens as it is used or the focus moves.
 pub fn wyndow_popup(event: &WyndowEvent) -> Option<Popup> {
     let popup = |kind, icon, text: String| Popup {
         kind,
@@ -84,6 +93,22 @@ pub fn wyndow_popup(event: &WyndowEvent) -> Option<Popup> {
                 ('\u{E768}', "Wyndow resumed")
             };
             popup(Kind::WyndowPaused, icon, text.to_owned())
+        }
+        WyndowEvent::Presel(side) => {
+            let (icon, place) = match side.as_deref()? {
+                "left" => ('\u{E72B}', "on the left"),
+                "right" => ('\u{E72A}', "on the right"),
+                "up" => ('\u{E74A}', "above"),
+                "down" => ('\u{E74B}', "below"),
+                _ => return None,
+            };
+            let text = format!("Next window {place}");
+            popup(Kind::WyndowTilingDirection, icon, text)
+        }
+        WyndowEvent::Layout { workspace, scroll } => {
+            let layout = if *scroll { "scrolling" } else { "tree" };
+            let text = format!("Workspace {workspace}: {layout} layout");
+            popup(Kind::WyndowLayout, '\u{E8A9}', text)
         }
         WyndowEvent::Scratchpad { name, shown } => {
             let state = if *shown { "shown" } else { "hidden" };
@@ -562,6 +587,18 @@ mod tests {
         assert_eq!(
             text(WyndowEvent::Paused(true)),
             said("Wyndow paused", false)
+        );
+        assert_eq!(
+            text(WyndowEvent::Presel(Some("down".into()))),
+            said("Next window below", false)
+        );
+        assert_eq!(text(WyndowEvent::Presel(None)), None);
+        assert_eq!(
+            text(WyndowEvent::Layout {
+                workspace: "2".into(),
+                scroll: true
+            }),
+            said("Workspace 2: scrolling layout", false)
         );
         let config = |reloaded, problems| WyndowEvent::Config { reloaded, problems };
         assert_eq!(text(config(true, 0)), None);

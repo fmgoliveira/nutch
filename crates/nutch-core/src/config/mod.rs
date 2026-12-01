@@ -488,6 +488,10 @@ pub struct Activities {
     pub wyndow_binding_mode: ActivityOverride,
     #[serde(rename = "wyndow.paused")]
     pub wyndow_paused: ActivityOverride,
+    #[serde(rename = "wyndow.tiling_direction")]
+    pub wyndow_tiling_direction: ActivityOverride,
+    #[serde(rename = "wyndow.layout")]
+    pub wyndow_layout: ActivityOverride,
     #[serde(rename = "wyndow.scratchpad")]
     pub wyndow_scratchpad: ActivityOverride,
     #[serde(rename = "wyndow.config")]
