@@ -4,10 +4,12 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-01
+
 ### Added
 
 - Native [Wyndow](https://github.com/fmgoliveira/wyndow) workspaces over its named pipe: `widgets.workspaces.wm: wyndow`, and `auto` picks it before its GlazeWM stand-in.
-- Popups for Wyndow, each with its own switch: binding mode, tiling direction, tree/scroll layout, pause and resume, config problems, and (off by default) scratchpads.
+- Popups for Wyndow, each with its own switch: binding mode, tiling direction, tree/scroll layout, pause and resume, config problems, and (off by default) scratchpads. The tiling direction and layout ones need a Wyndow newer than 0.1.0.
 - `workspace.changed` now pops up when a monitor switches workspace, with any window manager (still off by default).
 
 ## [0.5.0] - 2026-11-30
@@ -130,7 +132,8 @@ The first public version.
 - `install.ps1` installs per user, registers the sparse package for notifications, adds Nutch to Installed apps and the Start menu, and starts it with Windows; `uninstall.ps1` removes it.
 - Tray icon and right-click menu in Nutch's own glass.
 
-[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/fmgoliveira/nutch/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/fmgoliveira/nutch/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/fmgoliveira/nutch/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/fmgoliveira/nutch/compare/v0.3.0...v0.3.1
