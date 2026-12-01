@@ -16,9 +16,8 @@ pub enum Msg {
     ConfigChanged(Arc<Config>),
     /// The config file cannot be used; the last valid one stays.
     ConfigError(ConfigError),
-    /// GlazeWM's workspaces, or `None` when it cannot be reached.
-    /// The workspaces from one window manager (`Glazewm` or `Komorebi`), or
-    /// `None` when it went away.
+    /// The workspaces from one window manager (any but `Auto`), or `None`
+    /// when it went away.
     Workspaces(crate::config::WindowManager, Option<Vec<WorkspaceMonitor>>),
     /// What is playing, or `None`.
     Media(Option<Arc<Media>>),

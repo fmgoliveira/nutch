@@ -4,6 +4,10 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- Native [Wyndow](https://github.com/fmgoliveira/wyndow) workspaces over its named pipe: `widgets.workspaces.wm: wyndow`, and `auto` picks it before its GlazeWM stand-in.
+
 ## [0.5.0] - 2026-11-30
 
 ### Added

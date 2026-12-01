@@ -219,9 +219,9 @@ widgets:               # per-widget options; each widget issue defines its block
   media: { pause_others: true }   # pause the other players when one starts
   clock: { format: "%H:%M", alt_format: "%A, %d %B %Y %H:%M:%S" }
   workspaces:
-    wm: auto                      # auto | glazewm | komorebi
+    wm: auto                      # auto | wyndow | glazewm | komorebi
     hide_if_offline: true
-    wheel_monitor: focused        # Komorebi: focused | island (GlazeWM always uses the island's monitor)
+    wheel_monitor: focused        # Komorebi: focused | island (Wyndow and GlazeWM always use the island's monitor)
     wrap: true                    # the wheel goes on from the last workspace to the first
     show: dots                    # dots | names (unnamed workspaces go by their number, from 1)
     hide_empty_workspaces: false  # the displayed and focused ones stay

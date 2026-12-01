@@ -3,6 +3,7 @@
 
 use serde::Deserialize;
 
+use crate::config::WindowManager;
 use crate::store::{Workspace, WorkspaceMonitor};
 
 /// What a click or a scroll asks of the window manager.
@@ -16,8 +17,21 @@ pub enum Command {
     },
 }
 
-/// The GlazeWM command for it, as Nutch sent it before.
-pub fn glazewm(command: &Command) -> String {
+/// Whether what `from` says replaces what the store has from `current`.
+/// Wyndow also serves GlazeWM's protocol, so while it is the source the
+/// GlazeWM answers are left aside. Only the source itself can say it is gone.
+pub fn accepts(current: Option<WindowManager>, from: WindowManager, online: bool) -> bool {
+    match current {
+        None => true,
+        Some(current) if current == from => true,
+        Some(current) => {
+            online && !(current == WindowManager::Wyndow && from == WindowManager::Glazewm)
+        }
+    }
+}
+
+/// The command for it in Wyndow and in GlazeWM, which share the syntax.
+pub fn tiling(command: &Command) -> String {
     match command {
         Command::Focus { name, .. } => format!("focus --workspace {name}"),
     }
@@ -407,13 +421,25 @@ mod tests {
     }
 
     #[test]
-    fn glazewm_commands_are_unchanged() {
+    fn wyndow_and_glazewm_commands() {
         let focus = Command::Focus {
             device: r"\\.\DISPLAY1".into(),
             index: 2,
             name: "3".into(),
         };
-        assert_eq!(glazewm(&focus), "focus --workspace 3");
+        assert_eq!(tiling(&focus), "focus --workspace 3");
+    }
+
+    #[test]
+    fn wyndow_wins_over_its_glazewm_stand_in() {
+        use WindowManager::{Glazewm, Komorebi, Wyndow};
+        assert!(accepts(None, Glazewm, true));
+        assert!(accepts(Some(Glazewm), Wyndow, true));
+        assert!(!accepts(Some(Wyndow), Glazewm, true));
+        assert!(!accepts(Some(Wyndow), Glazewm, false));
+        assert!(!accepts(Some(Komorebi), Glazewm, false));
+        assert!(accepts(Some(Wyndow), Wyndow, false));
+        assert!(accepts(Some(Glazewm), Komorebi, true));
     }
 
     #[test]

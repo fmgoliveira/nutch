@@ -511,8 +511,8 @@ pub struct Workspaces {
     /// Which window manager's workspaces to show.
     pub wm: WindowManager,
     pub hide_if_offline: bool,
-    /// With Komorebi, which monitor the wheel switches. GlazeWM's wheel always
-    /// switches the island's own monitor.
+    /// With Komorebi, which monitor the wheel switches. The wheel of Wyndow and
+    /// GlazeWM always switches the island's own monitor.
     pub wheel_monitor: WheelMonitor,
     /// Whether the wheel goes on from the last workspace to the first, and
     /// back.
@@ -564,9 +564,10 @@ pub enum WorkspaceLabels {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum WindowManager {
-    /// Whichever of the two is running.
+    /// Whichever is running; Wyndow first.
     #[default]
     Auto,
+    Wyndow,
     Glazewm,
     Komorebi,
 }

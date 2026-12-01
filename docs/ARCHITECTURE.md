@@ -23,7 +23,7 @@ nutch/
   crates/
     nutch/                  bin: the island process (window, composition, input, scheduler)
     nutch-core/             lib: config types (serde + schemars), state store, messages, activity scheduler, pure logic. No Windows UI code; unit-testable.
-    nutch-providers/        lib: one module per data source (glazewm, komorebi, media, audio, power, network, bluetooth, language, stats, gpu, weather, claude, notifications, updates, tray, scripts, hooks)
+    nutch-providers/        lib: one module per data source (wyndow, glazewm, komorebi, media, audio, power, network, bluetooth, language, stats, gpu, weather, claude, notifications, updates, tray, scripts, hooks)
     nutch-render/           lib: composition helpers (island visual, springs, surfaces, text/icon drawing, acrylic brush)
     nutch-settings/         bin: settings app (eframe/egui), edits the YAML
   docs/                     specs (this folder)
@@ -136,7 +136,8 @@ The state machine is a pure function `(State, Event, Config) -> (State, Vec<Effe
 
 | Widget | API | Model |
 |---|---|---|
-| Workspaces | GlazeWM IPC WebSocket `ws://localhost:6123`, `sub -e workspace_activated workspace_updated workspace_created workspace_deleted focus_changed`, query `query workspaces`; commands `command "focus --workspace <name>"` / `focus --next-workspace` / `--prev-workspace` | Push. Reconnect with backoff 1→30 s. Hide widget when offline. |
+| Workspaces (Wyndow) | Named pipe `\\.\pipe\wyndow`, one JSON line per message: `subscribe` to `focus_changed`, `workspace_activated`, `workspace_deactivated`, `workspace_updated`, `window_managed`, `window_unmanaged`, `layout_changed`, then `{"query":"monitors"}` after each (one at a time). Commands `{"command":"focus --workspace <name>"}` on a second connection | Push. Reconnect with backoff 1→30 s. With `wm: auto` it wins over the GlazeWM protocol Wyndow also serves. |
+| Workspaces (GlazeWM) | GlazeWM IPC WebSocket `ws://localhost:6123`, `sub -e workspace_activated workspace_updated workspace_created workspace_deleted focus_changed`, query `query workspaces`; commands `command "focus --workspace <name>"` / `focus --next-workspace` / `--prev-workspace` | Push. Reconnect with backoff 1→30 s. Hide widget when offline. |
 | Workspaces (Komorebi) | Named pipe `\\.\pipe\nutch-komorebi` subscribed with `AddSubscriberPipe`; each notification carries the whole state. Commands `FocusMonitorWorkspaceNumber` as JSON to `%LOCALAPPDATA%\komorebi\komorebi.sock` (AF_UNIX) | Push. Reconnect with backoff 1→30 s, and at once when `komorebi.sock` appears (`notify` on komorebi's folder while offline; while that folder does not exist and komorebi has never been seen, only the backoff, up to 60 s, so no busy folder is watched). One log line per outage at info. `widgets.workspaces.wm` picks the window manager. |
 | Active window | `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` + `EVENT_OBJECT_NAMECHANGE` filtered to the foreground hwnd | Push |
 | Fullscreen | Foreground window rect equals monitor rect and is not the desktop/shell; plus `SHQueryUserNotificationState` | Push (on foreground/location change) |

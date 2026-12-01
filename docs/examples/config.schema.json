@@ -473,7 +473,7 @@
           "default": true
         },
         "dnd_popups": {
-          "description": "While Do not disturb is on, notifications still pop up in Nutch (and\nWindows' own banners stay away). A right click on the bell or the DN\ncard flips it until Nutch restarts; this is where it starts.",
+          "description": "While Do not disturb is on, notifications still pop up in Nutch (and\nWindows' own banners stay away). A right click on the bell or the DND\ncard flips it until Nutch restarts; this is where it starts.",
           "type": "boolean",
           "default": false
         }
@@ -1075,7 +1075,7 @@
           "default": true
         },
         "wheel_monitor": {
-          "description": "With Komorebi, which monitor the wheel switches. GlazeWM's wheel always\nswitches the island's own monitor.",
+          "description": "With Komorebi, which monitor the wheel switches. The wheel of Wyndow and\nGlazeWM always switches the island's own monitor.",
           "$ref": "#/$defs/WheelMonitor",
           "default": "focused"
         },
@@ -1103,12 +1103,13 @@
         {
           "type": "string",
           "enum": [
+            "wyndow",
             "glazewm",
             "komorebi"
           ]
         },
         {
-          "description": "Whichever of the two is running.",
+          "description": "Whichever is running; Wyndow first.",
           "type": "string",
           "const": "auto"
         }

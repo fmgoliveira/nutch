@@ -221,7 +221,7 @@ pub enum Effect {
     CancelRevealTimer,
     /// Show, or take back, the island giving way to the push.
     Press(bool),
-    /// Switch the GlazeWM workspace.
+    /// Switch the window manager's workspace.
     Workspace(Direction),
     /// Slide to the neighboring view.
     Page(Direction),

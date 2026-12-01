@@ -1,4 +1,5 @@
-//! `workspaces`: this monitor's workspaces, from GlazeWM or Komorebi, as dots
+//! `workspaces`: this monitor's workspaces, from Wyndow, GlazeWM or
+//! Komorebi, as dots
 //! (the displayed one wide) or by name (the displayed one bright), as
 //! `widgets.workspaces.show` says. Click focuses.
 

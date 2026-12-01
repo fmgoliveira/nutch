@@ -10,7 +10,7 @@ use nutch_core::tokens;
 use crate::ui::pages::{inbox, tray as tray_view};
 use nutch_providers::{
     apps, audio, bluetooth, brightness, claude, disk, dnd, glazewm, gpu, hooks, komorebi, media,
-    network, notifications, power, scripts, stats, traffic, tray, updates, weather,
+    network, notifications, power, scripts, stats, traffic, tray, updates, weather, wyndow,
 };
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
@@ -36,6 +36,7 @@ fn has_view(config: &Config, view: View) -> bool {
 /// How to ask providers to do things. `None` while one is not running.
 #[derive(Default)]
 pub struct Commands {
+    pub wyndow: Option<wyndow::Commands>,
     pub glazewm: Option<glazewm::Commands>,
     pub komorebi: Option<komorebi::Commands>,
     pub media: Option<media::Commands>,
@@ -81,12 +82,18 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
     let wheel = config.behavior.scroll.compact == nutch_core::config::CompactScroll::Workspaces;
     if used(config, "workspaces") || wheel {
         let wm = config.widgets.workspaces.wm;
-        if wm != WindowManager::Komorebi {
+        let runs = |one| wm == WindowManager::Auto || wm == one;
+        if runs(WindowManager::Wyndow) {
+            let (provider, handle) = wyndow::Wyndow::new();
+            start(host, Box::new(provider), tx, config);
+            commands.wyndow = Some(handle);
+        }
+        if runs(WindowManager::Glazewm) {
             let (provider, handle) = glazewm::GlazeWm::new();
             start(host, Box::new(provider), tx, config);
             commands.glazewm = Some(handle);
         }
-        if wm != WindowManager::Glazewm {
+        if runs(WindowManager::Komorebi) {
             let (provider, handle) = komorebi::Komorebi::new();
             start(host, Box::new(provider), tx, config);
             commands.komorebi = Some(handle);

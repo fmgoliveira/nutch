@@ -94,7 +94,7 @@ pub struct ActiveWindow {
 /// Each widget task adds its own part.
 #[derive(Clone, Debug, Default)]
 pub struct Store {
-    /// `None` while GlazeWM cannot be reached.
+    /// `None` while no window manager can be reached.
     pub workspaces: Option<Vec<WorkspaceMonitor>>,
     /// Which window manager the workspaces came from.
     pub workspaces_wm: Option<crate::config::WindowManager>,
@@ -157,7 +157,7 @@ pub struct Store {
     pub scripts: std::collections::BTreeMap<String, crate::script::Output>,
 }
 
-/// The workspaces of one monitor, from GlazeWM or Komorebi.
+/// The workspaces of one monitor, from Wyndow, GlazeWM or Komorebi.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceMonitor {
     /// Such as `\\.\DISPLAY1`.
@@ -174,6 +174,6 @@ pub struct Workspace {
     /// It holds no windows.
     pub empty: bool,
     /// The handles of its windows, where the window manager tells them
-    /// (komorebi); empty otherwise.
+    /// (Wyndow, komorebi); empty otherwise.
     pub windows: Vec<isize>,
 }

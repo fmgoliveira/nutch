@@ -36,3 +36,4 @@ pub mod weather;
 mod wlan;
 mod wmi;
 mod wnf;
+pub mod wyndow;

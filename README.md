@@ -23,7 +23,7 @@ The island stays small while you work and grows when you rest the pointer on it.
 <img src="docs/images/home.png" width="720" alt="The Nutch island open on its Home view: the playing song, the weather and the date">
 </div>
 
-- **Closed island.** GlazeWM or Komorebi workspaces, the playing media with equalizer bars, the clock, Claude usage, Wi-Fi, Bluetooth, keyboard layout, battery, and badges for new notifications and updates. You choose what goes left, centre and right.
+- **Closed island.** Wyndow, GlazeWM or Komorebi workspaces, the playing media with equalizer bars, the clock, Claude usage, Wi-Fi, Bluetooth, keyboard layout, battery, and badges for new notifications and updates. You choose what goes left, centre and right.
 - **Popups.** Volume, brightness, mic mute, Caps/Num Lock, track changes, Bluetooth devices, charging, low battery, layout switches and notifications grow out of the island for a moment and go back.
 - **Home.** The playing media with album art, seek, shuffle and repeat, the weather (Open-Meteo, with an hourly forecast on click) and a calendar. The album colour tints the glass.
 - **System.** CPU, memory, GPUs, network and disks as tiles with live history. A click grows a tile into full details.
@@ -51,7 +51,7 @@ The island stays small while you work and grows when you rest the pointer on it.
 ## Requirements
 
 - Windows 11 23H2 or later (x64). Windows 10 is not supported.
-- Optional: [GlazeWM](https://github.com/glzr-io/glazewm) or [Komorebi](https://github.com/LGUG2Z/komorebi) for the workspace dots, [Claude Code](https://claude.com/claude-code) for the Claude widgets, winget or Scoop for update checks, a GPU whose driver reports its temperature (NVIDIA, or AMD and others through Windows, as Task Manager shows it).
+- Optional: [Wyndow](https://github.com/fmgoliveira/wyndow), [GlazeWM](https://github.com/glzr-io/glazewm) or [Komorebi](https://github.com/LGUG2Z/komorebi) for the workspace dots, [Claude Code](https://claude.com/claude-code) for the Claude widgets, winget or Scoop for update checks, a GPU whose driver reports its temperature (NVIDIA, or AMD and others through Windows, as Task Manager shows it).
 
 ## Install
 

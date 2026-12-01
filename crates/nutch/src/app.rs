@@ -1369,19 +1369,31 @@ impl App {
         true
     }
 
-    /// With `wm: auto` both providers run; the one whose window manager is
-    /// not running drops the command.
+    /// Asks the window manager the workspaces came from; with `wm: auto`
+    /// others run too, and Wyndow also answers as GlazeWM.
     fn workspace(&self, command: workspaces::Command) {
-        if let Some(glazewm) = &self.commands.glazewm {
-            glazewm.run(workspaces::glazewm(&command));
-        }
-        if let Some(komorebi) = &self.commands.komorebi {
-            komorebi.run(command);
+        match self.store.workspaces_wm {
+            Some(WindowManager::Wyndow) => {
+                if let Some(wyndow) = &self.commands.wyndow {
+                    wyndow.run(workspaces::tiling(&command));
+                }
+            }
+            Some(WindowManager::Glazewm) => {
+                if let Some(glazewm) = &self.commands.glazewm {
+                    glazewm.run(workspaces::tiling(&command));
+                }
+            }
+            Some(WindowManager::Komorebi) => {
+                if let Some(komorebi) = &self.commands.komorebi {
+                    komorebi.run(command);
+                }
+            }
+            Some(WindowManager::Auto) | None => {}
         }
     }
 
     /// A wheel tick on the dots: the next or previous workspace of one
-    /// monitor. That is the island's own with GlazeWM, whose `--next-workspace`
+    /// monitor. That is the island's own with Wyndow and GlazeWM, whose `--next-workspace`
     /// would cycle through every monitor's; with Komorebi it is
     /// `widgets.workspaces.wheel_monitor`, the focused one by default as in
     /// Komorebi's own cycling.
@@ -1864,11 +1876,14 @@ impl App {
             }
             Msg::CallEnded(call, length) => self.on_call_ended(call, length),
             Msg::AudioSwitchFailed => system::open("ms-settings:sound"),
-            Msg::Workspaces(wm, workspaces) => {
+            Msg::Workspaces(wm, workspaces)
+                if workspaces::accepts(self.store.workspaces_wm, wm, workspaces.is_some()) =>
+            {
                 self.store.workspaces_wm = workspaces.is_some().then_some(wm);
                 self.store.workspaces = workspaces;
                 self.refresh();
             }
+            Msg::Workspaces(..) => {}
             Msg::Media(media) => self.on_media(media),
             Msg::Battery(battery) => self.on_battery(battery),
             Msg::Bluetooth(state) => self.on_bluetooth(state),
