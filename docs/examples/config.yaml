@@ -88,6 +88,7 @@ widgets:               # per-widget options; each widget issue defines its block
     wrap: true                    # the wheel goes on from the last workspace to the first
     show: dots                    # dots | names (unnamed workspaces go by their number, from 1)
     hide_empty_workspaces: false  # the displayed and focused ones stay
+    mark_occupied: false          # workspaces with windows drawn brighter than empty ones
   claude: { interval: 60s, cache_ttl: 120s, ring: five_hour, thresholds: [80, 95] }
   weather: { units: metric, interval: 10m, location: auto }  # auto | { lat, lon, name }
   stats: { cpu_interval: 2s, ram_interval: 5s, gpu_interval: 2s, history: 60, disk_volumes: [C, D, E, F], gpus: [] }

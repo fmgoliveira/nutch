@@ -204,6 +204,29 @@ pub fn visible(
         .filter(move |(_, w)| !hide_empty || !w.empty || w.displayed || w.focused)
 }
 
+/// How a workspace is drawn among the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// The one the monitor shows.
+    Displayed,
+    /// One with windows, told apart only with `mark_occupied`.
+    Occupied,
+    /// One without windows, or any other one without `mark_occupied`.
+    Rest,
+}
+
+/// How to draw `workspace`: the displayed one stands out, and with
+/// `mark_occupied` so do the ones holding windows.
+pub fn mark(workspace: &Workspace, mark_occupied: bool) -> Mark {
+    if workspace.displayed {
+        Mark::Displayed
+    } else if mark_occupied && !workspace.empty {
+        Mark::Occupied
+    } else {
+        Mark::Rest
+    }
+}
+
 /// The workspace a wheel tick moves to: the one on show after (or before) the
 /// displayed one, on this monitor only. At the ends it goes round with
 /// `wrap`, and stops without it. With none displayed it starts at an end.
@@ -486,6 +509,17 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn workspaces_with_windows_are_marked_only_when_asked() {
+        let m = monitor(&["1", "2", "3"], 1, &[2]);
+        let marks = |on: bool| -> Vec<Mark> { m.workspaces.iter().map(|w| mark(w, on)).collect() };
+        assert_eq!(marks(false), [Mark::Rest, Mark::Displayed, Mark::Rest]);
+        assert_eq!(marks(true), [Mark::Occupied, Mark::Displayed, Mark::Rest]);
+        // The displayed one stays displayed, empty or not.
+        let empty = monitor(&["1", "2"], 0, &[0, 1]);
+        assert_eq!(mark(&empty.workspaces[0], true), Mark::Displayed);
     }
 
     #[test]

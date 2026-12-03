@@ -1,14 +1,15 @@
 //! `workspaces`: this monitor's workspaces, from Wyndow, GlazeWM or
 //! Komorebi, as dots
 //! (the displayed one wide) or by name (the displayed one bright), as
-//! `widgets.workspaces.show` says. Click focuses.
+//! `widgets.workspaces.show` says. With `mark_occupied`, the ones holding
+//! windows are drawn brighter than the empty ones. Click focuses.
 
 use nutch_core::action::Action;
 use nutch_core::config::WorkspaceLabels;
 use nutch_core::hit::Button;
 use nutch_core::store::Workspace;
 use nutch_core::text::TypeToken;
-use nutch_core::workspaces::{Command, visible};
+use nutch_core::workspaces::{Command, Mark, mark, visible};
 use nutch_render::anim;
 use nutch_render::draw::{Panel, v2};
 use nutch_render::text::TextVisual;
@@ -22,6 +23,9 @@ use crate::ui::{Ctx, container, place};
 const DOT: f32 = 6.0;
 const GAP: f32 = 5.0;
 const ACTIVE: f32 = 16.0;
+/// With `mark_occupied`, an empty workspace's name at this share of the
+/// secondary ink's opacity.
+const EMPTY_NAME: f32 = 0.5;
 
 pub struct Workspaces {
     root: ContainerVisual,
@@ -29,6 +33,7 @@ pub struct Workspaces {
     names: Vec<TextVisual>,
     /// How they were drawn last.
     labels: WorkspaceLabels,
+    marked: bool,
     /// The workspaces drawn, with their place on the monitor.
     shown: Vec<(usize, Workspace)>,
     /// Left edge and width of each one drawn, in pixels.
@@ -43,6 +48,7 @@ impl Workspaces {
             dots: Vec::new(),
             names: Vec::new(),
             labels: WorkspaceLabels::default(),
+            marked: false,
             shown: Vec::new(),
             spans: Vec::new(),
             width: 0.0,
@@ -93,15 +99,17 @@ impl Workspaces {
             }
         }
         let spring = ctx.tokens.motion.spring.morph;
+        let marked = ctx.config.widgets.workspaces.mark_occupied;
         let mut x = 0.0;
         self.spans.clear();
         for ((_, workspace), panel) in wanted.iter().zip(&self.dots) {
             let width = if workspace.displayed { active } else { dot };
-            if workspace.displayed {
-                panel.set_color(ctx.tokens.color.ink.primary, 1.0)?;
-            } else {
-                panel.set_color(track.color, track.opacity)?;
-            }
+            let (color, opacity) = match mark(workspace, marked) {
+                Mark::Displayed => ctx.primary(),
+                Mark::Occupied => ctx.secondary(),
+                Mark::Rest => (track.color, track.opacity),
+            };
+            panel.set_color(color, opacity)?;
             if animate {
                 anim::spring(&panel.geometry, "Size.X", width, spring)?;
                 anim::spring(&panel.visual, "Offset.X", x, spring)?;
@@ -128,14 +136,21 @@ impl Workspaces {
                 self.names.push(label);
             }
         }
+        let marked = ctx.config.widgets.workspaces.mark_occupied;
         let mut x = 0.0;
         let mut height: f32 = 0.0;
         self.spans.clear();
         for ((_, workspace), label) in wanted.iter().zip(&mut self.names) {
-            let color = if workspace.displayed {
-                ctx.primary()
-            } else {
-                ctx.secondary()
+            let color = match mark(workspace, marked) {
+                Mark::Displayed => ctx.primary(),
+                // Unmarked, every other name is secondary ink, as before.
+                Mark::Occupied => ctx.secondary(),
+                Mark::Rest if !marked => ctx.secondary(),
+                // Empty, marked: half as strong as the ones with windows.
+                Mark::Rest => {
+                    let (ink, opacity) = ctx.secondary();
+                    (ink, opacity * EMPTY_NAME)
+                }
             };
             ctx.set_label(label, &workspace.name, TypeToken::Compact, color)?;
             let (width, tall) = label.size();
@@ -157,7 +172,8 @@ impl Item for Workspaces {
     fn update(&mut self, ctx: &Ctx) -> Result<f32> {
         let wanted = self.wanted(ctx);
         let labels = ctx.config.widgets.workspaces.show;
-        if wanted == self.shown && labels == self.labels {
+        let marked = ctx.config.widgets.workspaces.mark_occupied;
+        if wanted == self.shown && labels == self.labels && marked == self.marked {
             return Ok(self.width);
         }
         match labels {
@@ -165,6 +181,7 @@ impl Item for Workspaces {
             WorkspaceLabels::Names => self.draw_names(ctx, &wanted)?,
         }
         self.labels = labels;
+        self.marked = marked;
         self.shown = wanted;
         Ok(self.width)
     }

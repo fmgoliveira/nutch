@@ -643,6 +643,14 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             &mut w.workspaces.hide_empty_workspaces,
         );
         divider(ui);
+        toggle(
+            ui,
+            '\u{E8A9}',
+            "Mark workspaces with windows",
+            "Brighter than the empty ones",
+            &mut w.workspaces.mark_occupied,
+        );
+        divider(ui);
         choice(
             ui,
             '\u{E8A9}',

@@ -535,6 +535,9 @@ pub struct Workspaces {
     /// Leaves out workspaces without windows. The displayed and the focused
     /// ones stay, empty or not.
     pub hide_empty_workspaces: bool,
+    /// Tells apart the workspaces with windows from the empty ones: a brighter
+    /// dot, or brighter text by name. The displayed one is drawn as before.
+    pub mark_occupied: bool,
 }
 
 impl Default for Workspaces {
@@ -546,6 +549,7 @@ impl Default for Workspaces {
             wrap: true,
             show: WorkspaceLabels::default(),
             hide_empty_workspaces: false,
+            mark_occupied: false,
         }
     }
 }
