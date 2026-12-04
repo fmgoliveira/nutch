@@ -170,7 +170,8 @@
           "wheel_monitor": "focused",
           "wrap": true,
           "show": "dots",
-          "hide_empty_workspaces": false
+          "hide_empty_workspaces": false,
+          "mark_occupied": false
         },
         "claude": {
           "interval": "1m",
@@ -866,7 +867,8 @@
             "wheel_monitor": "focused",
             "wrap": true,
             "show": "dots",
-            "hide_empty_workspaces": false
+            "hide_empty_workspaces": false,
+            "mark_occupied": false
           }
         },
         "claude": {
@@ -1121,6 +1123,11 @@
         },
         "hide_empty_workspaces": {
           "description": "Leaves out workspaces without windows. The displayed and the focused\nones stay, empty or not.",
+          "type": "boolean",
+          "default": false
+        },
+        "mark_occupied": {
+          "description": "Tells apart the workspaces with windows from the empty ones: a brighter\ndot, or brighter text by name. The displayed one is drawn as before.",
           "type": "boolean",
           "default": false
         }

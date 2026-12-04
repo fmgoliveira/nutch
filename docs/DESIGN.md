@@ -103,7 +103,7 @@ View order, visibility and contents are config (`views:`).
 
 | Component | Spec |
 |---|---|
-| Workspace dots | 6 px dots, 5 px gap, `track` color; active dot 16 px wide in `ink.primary`; width animates with `spring.morph`. Hover shows the workspace name as a caption under the island (Peek). Click focuses. |
+| Workspace dots | 6 px dots, 5 px gap, `track` color; active dot 16 px wide in `ink.primary`; with `mark_occupied`, dots of workspaces holding windows in `ink.secondary`; width animates with `spring.morph`. Hover shows the workspace name as a caption under the island (Peek). Click focuses. |
 | Glyph | 14 px icon + optional value (`compact` type), 8 px between icon and value. Alert variant uses `state.*`. Badge: 6 px dot top-right in accent. |
 | Meter ring | 14 px diameter, 2 px stroke, track `track`, fill `ink.primary` or `state.*` past thresholds. |
 | Tile | `tile` fill, radius `concentric` (14), padding 14. Hover → `tile.hover_opacity`. Press → scale 0.98 with `spring.pop`. |
