@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/nutch",
     "crates/nutch-core",
+    "crates/nutch-phone",
     "crates/nutch-providers",
     "crates/nutch-render",
     "crates/nutch-settings",
@@ -19,6 +20,7 @@ repository = "https://github.com/fmgoliveira/nutch"
 [workspace.dependencies]
 embed-resource = "3.0.12"
 nutch-core = { path = "crates/nutch-core" }
+nutch-phone = { path = "crates/nutch-phone" }
 nutch-providers = { path = "crates/nutch-providers" }
 nutch-render = { path = "crates/nutch-render" }
 serde = { version = "1", features = ["derive"] }

@@ -26,6 +26,7 @@ pub mod menu;
 pub mod msg;
 pub mod network;
 pub mod notifications;
+pub mod phone;
 pub mod power;
 pub mod provider;
 pub mod script;
