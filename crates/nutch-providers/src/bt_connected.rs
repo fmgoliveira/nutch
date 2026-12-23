@@ -254,11 +254,15 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+
     use super::*;
 
     #[test]
     #[ignore = "needs Bluetooth, which CI images lack"]
     fn windows_takes_the_query_and_finishes_the_list() {
+        // SAFETY: once on this thread, held until the process ends.
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap() };
         for protocol in PROTOCOLS {
             let (tx, rx) = mpsc::channel();
             let _query = Connected::new(protocol, move |change| {
