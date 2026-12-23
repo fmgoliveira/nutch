@@ -37,8 +37,11 @@ Laid out like Windows 11 Settings: a page list with icons on the left, then a ti
 
 ## Phone
 
-- **Phone view:** a sheet like the grown Wi-Fi card, without a surface of its own: the phone (name in `body`; battery and signal in `caption`), a line of equal tiles with an icon over a `caption` (Ring, Send clipboard, Send files, Join hotspot), the call with a silence button, files on their way with their percent, the music with its buttons, and the last 5 texts. It exists only while a phone is linked.
-- **Opened over it:** a conversation (own messages at the right on `accent.soft`, the others at the left on a tile, up to 80% wide) or a notification (its text, its buttons as pills, a reply line). The back button returns.
+- **Phone view:** three cards (`tile`, radius `concentric`), 12 px apart, as on Home. It exists only while a phone is linked, and gets 2 to 4 lines tall.
+  - Left, 176 px: a drawn phone (60 × 116 px, a 2 px line in `ink.secondary`) whose screen fills from the bottom with the battery level (`accent.soft`; `state.good` with a bolt while charging, `state.warn` and `state.crit` when low), moving with `spring.morph`, and the percent on it in `title`. Under it the name in `title`, then the network and four signal bars in `caption`. A gear in the corner opens the Phone page. Out of reach, the phone is drawn at half strength and the line says so.
+  - Right, on top: Ring, Send clipboard, Send files and Join hotspot as 40 px circles with an 18 px icon over a `caption`; `track` on hover.
+  - Right, below: 48 px lines with a 32 px icon (r10), a title over a `caption`, and the time or buttons at the end: the call with a silence button, files on their way with their percent, the music with its buttons, then the 6 newest notifications and texts together. A click opens one of these. More than 4 lines scroll.
+- **Opened in its place:** a sheet like the grown Wi-Fi card, without a surface of its own, with a conversation (own messages at the right on `accent.soft`, the others at the left on a tile, up to 80% wide) or a notification (its text, its buttons as pills, a reply line). The back button returns.
 - **Linking:** in the settings app, on its Phone page: the steps, then the phones found with a button each, then the 8-character code as the title of a row with yes and no. Linked phones are listed there and unlinked with a second click.
 - **Prompt:** the file drag's prompt says `2 files to <phone>` with the phone glyph while the phone's key is held, and `<phone> is away: to the shelf` when it cannot go.
 - **Compact:** `phone_battery` is the phone glyph with the percent (`state.*` when low, `state.good` while charging); `phone_badge` a message glyph with the count. Both are gone while the phone is out of reach.

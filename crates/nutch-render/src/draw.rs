@@ -105,6 +105,30 @@ impl Panel {
     }
 }
 
+/// A rounded rectangle that is only a line, `stroke` wide and inside the box
+/// of the given size.
+pub fn outline(
+    compositor: &Compositor,
+    size: (f32, f32),
+    radius: f32,
+    stroke: f32,
+    color: (Rgb, f32),
+) -> Result<ShapeVisual> {
+    let geometry = compositor.CreateRoundedRectangleGeometry()?;
+    let half = stroke / 2.0;
+    geometry.SetOffset(v2(half, half))?;
+    geometry.SetSize(v2(size.0 - stroke, size.1 - stroke))?;
+    geometry.SetCornerRadius(v2(radius - half, radius - half))?;
+    let shape = compositor.CreateSpriteShapeWithGeometry(&geometry)?;
+    let brush = compositor.CreateColorBrushWithColor(crate::with_opacity(color.0, color.1))?;
+    shape.SetStrokeBrush(&brush)?;
+    shape.SetStrokeThickness(stroke)?;
+    let visual = compositor.CreateShapeVisual()?;
+    visual.SetSize(v2(size.0, size.1))?;
+    visual.Shapes()?.Append(&shape)?;
+    Ok(visual)
+}
+
 /// A solid lightning bolt filling a box of the given size: charging.
 pub fn bolt(compositor: &Compositor, width: f32, height: f32, color: Rgb) -> Result<ShapeVisual> {
     // The outline, as fractions of the box.

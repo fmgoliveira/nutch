@@ -150,7 +150,7 @@ Nutch links with an Android phone or an iPhone through the free KDE Connect app 
 With no phone linked nothing of this runs. With one, `widgets.phone` says what comes over:
 
 - `notifications`: in the Inbox beside Windows' own, and as `phone.notification` popups, which Do not disturb holds back. A click opens one in the Phone view, with its buttons and, where the app takes one, a reply. Dismissing one here dismisses it there.
-- `clipboard`: copied text goes over both ways. What a password manager marks as private does not. Newer Androids do not let an app read the clipboard in the background, so from the phone it can take a tap on KDE Connect's own notification.
+- `clipboard`: copied text goes over both ways. What a password manager marks as private does not. Newer Androids do not let an app read the clipboard in the background, so from the phone it takes a tap after copying: KDE Connect's "Send clipboard" tile in the quick settings, or sharing the text to KDE Connect.
 - `files`: dropped on the island with the key of `drag.phone` held, or picked in the Phone view, they go to the phone; those from the phone go to `downloads` and onto the shelf. `drag.shelf` is the key for the shelf. The prompt says which it will be; with the phone out of reach, and for folders, it is the shelf.
 - `music`: what the phone plays, with its buttons.
 - `texts`: the last SMS and MMS conversations, read and answered in the Phone view, and asked for only while it is open. Android only.

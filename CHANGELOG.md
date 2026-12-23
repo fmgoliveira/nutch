@@ -11,7 +11,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
   - low battery warnings (`phone.low`, at 20% by default);
   - the clipboard, both ways;
   - files, both ways: `Ctrl` + drag onto the island sends to the phone, a plain drag still goes to the shelf, and `widgets.phone.drag` changes or swaps the keys. Received files land on the shelf;
-  - a Phone view with battery, signal, music, text messages to read and answer, ring, send clipboard, send files and join hotspot;
+  - a Phone view with battery, signal, music, the newest notifications, text messages to read and answer, ring, send clipboard, send files and join hotspot;
   - who is calling, with a button to silence the phone;
   - optional closed-island icons `phone_battery` and `phone_badge` (Settings, Layout).
   Every part has its own switch, and nothing runs until a phone is paired.

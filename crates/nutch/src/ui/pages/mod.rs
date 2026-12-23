@@ -10,6 +10,7 @@ mod home;
 pub mod inbox;
 mod manage;
 mod phone;
+mod phone_card;
 mod sheet;
 pub mod shelf;
 mod system;

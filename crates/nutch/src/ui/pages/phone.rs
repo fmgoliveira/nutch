@@ -1,40 +1,32 @@
-//! The Phone view (`docs/DESIGN.md#phone`): the linked phone with its battery
-//! and signal, what can be done with it, what it plays and the last texts. A
-//! text or a notification opens over it, to be answered. Phones are linked and
-//! unlinked in the settings app.
+//! The Phone view (`docs/DESIGN.md#phone`): the linked phone as a [`Card`]. A
+//! text or a notification opens in its place as a [`Sheet`], to be answered.
+//! Phones are linked and unlinked in the settings app.
 //!
-//! All of it is one [`Sheet`], drawn only while the island is open.
+//! Either is drawn only while the island is open.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nutch_core::action::Action;
 use nutch_core::hit::Button;
 use nutch_core::notifications::{ago, since_1601};
-use nutch_core::phone::{Battery, CallState, Command, Phone as Linked, PlayerAction};
+use nutch_core::phone::{Command, PlayerAction};
+use nutch_render::anim;
 use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::Result;
 
 use super::Page;
-use super::sheet::{self, Grown, Hit, Row, SILENCE, Sheet, Tool};
+use super::phone_card::{self, Card, Front};
+use super::sheet::{self, Grown, Hit, Row, SILENCE, Sheet};
 use crate::ui::{Ctx, container};
 
-const PHONE: char = '\u{E8EA}';
-const CALL: char = '\u{E717}';
-const RING: char = '\u{EA8F}';
-const PASTE: char = '\u{E77F}';
-const FILES: char = '\u{E8E5}';
-const HOTSPOT: char = '\u{E704}';
-const MUSIC: char = '\u{E8D6}';
-const PREVIOUS: char = '\u{E892}';
-const PLAY: char = '\u{E768}';
-const PAUSE: char = '\u{E769}';
-const NEXT: char = '\u{E893}';
-const MESSAGE: char = '\u{E8BD}';
-const UP: char = '\u{E898}';
-const DOWN: char = '\u{E896}';
+pub const PHONE: char = '\u{E8EA}';
+pub const CALL: char = '\u{E717}';
+pub const PREVIOUS: char = '\u{E892}';
+pub const PLAY: char = '\u{E768}';
+pub const PAUSE: char = '\u{E769}';
+pub const NEXT: char = '\u{E893}';
+pub const MESSAGE: char = '\u{E8BD}';
 
-/// How many conversations the view lists.
-const TEXTS: usize = 5;
 /// The longest answer taken, in bytes.
 const LONGEST: usize = 1000;
 
@@ -47,6 +39,7 @@ enum To {
 
 pub struct Phone {
     root: ContainerVisual,
+    card: Option<Card>,
     grown: Option<Grown>,
     /// The answer being typed.
     entry: Option<(To, String)>,
@@ -56,7 +49,7 @@ pub struct Phone {
     open: bool,
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
@@ -73,180 +66,13 @@ fn item(key: impl Into<String>, icon: char, title: &str, caption: impl Into<Stri
     }
 }
 
-/// `82% · Charging`.
-fn battery(battery: Battery) -> String {
-    let percent = format!("{}%", battery.percent);
-    if battery.charging {
-        format!("{percent} \u{b7} Charging")
-    } else {
-        percent
-    }
-}
-
-fn status(phone: &Linked) -> String {
-    let level = phone.battery.map(battery);
-    if !phone.connected {
-        return match level {
-            Some(level) => format!("Out of reach \u{b7} {level} when last seen"),
-            None => "Out of reach".to_owned(),
-        };
-    }
-    let signal = phone
-        .signal
-        .as_ref()
-        .map(|signal| format!("{} {}/4", signal.network, signal.bars));
-    let known: Vec<String> = level.into_iter().chain(signal).collect();
-    if known.is_empty() {
-        "Connected".to_owned()
-    } else {
-        known.join(" \u{b7} ")
-    }
-}
-
-fn overview(ctx: &Ctx) -> Vec<Row> {
-    let phones = &ctx.store.phone;
-    let settings = &ctx.config.widgets.phone;
-    let mut rows = Vec::new();
-    let Some(phone) = phones.shown() else {
-        return rows;
-    };
-    rows.push(device(phone, true));
-    if phone.connected {
-        let mut tools = vec![Tool {
-            key: "ring",
-            icon: RING,
-            label: "Ring",
-        }];
-        if settings.clipboard {
-            tools.push(Tool {
-                key: "clipboard",
-                icon: PASTE,
-                label: "Send clipboard",
-            });
-        }
-        if settings.files {
-            tools.push(Tool {
-                key: "files",
-                icon: FILES,
-                label: "Send files",
-            });
-        }
-        tools.push(Tool {
-            key: "hotspot",
-            icon: HOTSPOT,
-            label: "Join hotspot",
-        });
-        rows.push(Row::Tools(tools));
-    } else {
-        // On its own hotspot the phone is out of reach until joined.
-        rows.push(Row::Tools(vec![
-            Tool {
-                key: "look",
-                icon: PHONE,
-                label: "Look again",
-            },
-            Tool {
-                key: "hotspot",
-                icon: HOTSPOT,
-                label: "Join hotspot",
-            },
-        ]));
-    }
-    if let Some(call) = &phone.call {
-        let ringing = call.state == CallState::Ringing;
-        rows.push(Row::Item {
-            key: "call".to_owned(),
-            icon: CALL,
-            title: call.who.clone(),
-            caption: if ringing { "Calling" } else { "On the phone" }.to_owned(),
-            lit: ringing,
-            buttons: if ringing { vec![SILENCE] } else { Vec::new() },
-        });
-    }
-    for transfer in &phones.transfers {
-        let icon = if transfer.sending { UP } else { DOWN };
-        let way = if transfer.sending {
-            "Sending"
-        } else {
-            "Receiving"
-        };
-        let caption = match transfer.percent {
-            Some(percent) => format!("{way} \u{b7} {percent}%"),
-            None => way.to_owned(),
-        };
-        rows.push(item(
-            format!("f:{}", transfer.id),
-            icon,
-            &transfer.name,
-            caption,
-        ));
-    }
-    if let Some(player) = &phone.player
-        && !(player.title.is_empty() && player.artist.is_empty())
-    {
-        let mut buttons = Vec::new();
-        if player.can_previous {
-            buttons.push(PREVIOUS);
-        }
-        buttons.push(if player.playing { PAUSE } else { PLAY });
-        if player.can_next {
-            buttons.push(NEXT);
-        }
-        rows.push(Row::Item {
-            key: "player".to_owned(),
-            icon: MUSIC,
-            title: player.title.clone(),
-            caption: if player.artist.is_empty() {
-                player.name.clone()
-            } else {
-                player.artist.clone()
-            },
-            lit: false,
-            buttons,
-        });
-    }
-    let mut texts: Vec<_> = phone.texts.values().collect();
-    texts.sort_by_key(|text| std::cmp::Reverse(text.time));
-    if !texts.is_empty() {
-        rows.push(Row::Section("Texts".to_owned()));
-    }
-    for text in texts.into_iter().take(TEXTS) {
-        let when = ago(since_1601(text.time), now());
-        let body = nutch_core::notifications::flat(&words(&text.body, text.attachments));
-        let body = if text.sent {
-            format!("{when} \u{b7} You: {body}")
-        } else {
-            format!("{when} \u{b7} {body}")
-        };
-        let key = format!("t:{}", text.thread);
-        rows.push(item(key, MESSAGE, &phones.people(text), body));
-    }
-    let others = phones.phones.iter().filter(|other| other.id != phone.id);
-    let others: Vec<Row> = others.map(|other| device(other, false)).collect();
-    if !others.is_empty() {
-        rows.push(Row::Section("Other phones".to_owned()));
-        rows.extend(others);
-    }
-    rows
-}
-
-fn device(phone: &Linked, shown: bool) -> Row {
-    Row::Item {
-        key: format!("p:{}", phone.id),
-        icon: PHONE,
-        title: phone.name.clone(),
-        caption: status(phone),
-        lit: shown && phone.connected,
-        buttons: Vec::new(),
-    }
-}
-
 impl Phone {
     pub fn new(ctx: &Ctx) -> Result<Self> {
         let size = &ctx.tokens.size.expanded;
         let root = container(ctx.compositor, ctx.px(size.width), ctx.px(size.max_height))?;
         let mut page = Self {
             root,
+            card: None,
             grown: None,
             entry: None,
             last: None,
@@ -269,11 +95,11 @@ impl Phone {
         }
     }
 
-    fn sheet(&self, ctx: &Ctx) -> Sheet {
+    /// What is open to be read, if anything is.
+    fn sheet(&self, ctx: &Ctx) -> Option<Sheet> {
         let phones = &ctx.store.phone;
         let reading = phones.reading.and_then(|number| phones.numbered(number));
-        let mut back = true;
-        let (icon, title, rows) = if let Some((_, n)) = reading {
+        let (title, rows) = if let Some((_, n)) = reading {
             let mut rows = vec![item("", MESSAGE, &n.title, ago(since_1601(n.time), now()))];
             if !n.text.is_empty() {
                 rows.push(Row::Words {
@@ -290,8 +116,9 @@ impl Phone {
             if n.reply.is_some() {
                 rows.push(self.field(To::Notification(n.number), "Reply, then Enter"));
             }
-            (MESSAGE, n.app.clone(), rows)
-        } else if let Some((thread, texts)) = &phones.conversation {
+            (n.app.clone(), rows)
+        } else {
+            let (thread, texts) = phones.conversation.as_ref()?;
             let mut rows: Vec<Row> = texts
                 .iter()
                 .map(|text| Row::Words {
@@ -301,24 +128,52 @@ impl Phone {
                 .collect();
             rows.push(self.field(To::Conversation(*thread), "Text message, then Enter"));
             let people = texts.last().map(|text| phones.people(text));
-            (MESSAGE, people.unwrap_or_default(), rows)
-        } else {
-            back = false;
-            (PHONE, "Phone".to_owned(), overview(ctx))
+            (people.unwrap_or_default(), rows)
         };
-        Sheet {
+        Some(Sheet {
             view: true,
-            back,
-            icon,
+            back: true,
+            icon: MESSAGE,
             title,
             switch: None,
             refresh: false,
-            gear: !back,
+            gear: false,
             rows,
+        })
+    }
+
+    fn show_card(&mut self, ctx: &Ctx, front: Front) -> Result<()> {
+        if let Some(card) = &mut self.card {
+            return card.show(ctx, front);
         }
+        // Back from a sheet, which goes at once.
+        let back = self.grown.is_some();
+        self.wipe()?;
+        let card = Card::new(ctx, front)?;
+        self.root.Children()?.InsertAtTop(&card.root)?;
+        if back {
+            let fade = ctx.tokens.motion.content.in_ms;
+            anim::ease(&card.root, "Opacity", Some(0.0), 1.0, 0, fade)?;
+        }
+        self.card = Some(card);
+        Ok(())
+    }
+
+    fn show_sheet(&mut self, ctx: &Ctx, sheet: &Sheet) -> Result<()> {
+        if let Some(grown) = &mut self.grown {
+            return grown.show(ctx, sheet);
+        }
+        self.wipe()?;
+        let size = &ctx.tokens.size.expanded;
+        let whole = (0.0, 0.0, ctx.px(size.width), ctx.px(self.height));
+        let grown = Grown::new(ctx, whole, sheet)?;
+        self.root.Children()?.InsertAtTop(&grown.root)?;
+        self.grown = Some(grown);
+        Ok(())
     }
 
     fn wipe(&mut self) -> Result<()> {
+        self.card = None;
         self.grown = None;
         self.last = None;
         self.root.Children()?.RemoveAll()
@@ -371,6 +226,7 @@ impl Phone {
         }
         let (kind, rest) = key.split_once(':')?;
         match kind {
+            "n" => ask(Command::Read(rest.parse().ok())),
             "t" => ask(Command::Conversation(rest.parse().ok())),
             "a" => ask(Command::Press {
                 number: phones.reading?,
@@ -382,7 +238,7 @@ impl Phone {
 }
 
 /// What a text says, or that it only has something attached.
-fn words(body: &str, attachments: usize) -> String {
+pub fn words(body: &str, attachments: usize) -> String {
     match (body.trim(), attachments) {
         ("", 0) => String::new(),
         ("", 1) => "(attachment)".to_owned(),
@@ -429,22 +285,25 @@ impl Page for Phone {
         };
         self.entry = self.entry.take().filter(|(to, _)| there(to));
         let sheet = self.sheet(ctx);
-        self.height = sheet::height(ctx, &sheet);
+        let front = match sheet {
+            Some(_) => None,
+            None => phone_card::front(ctx),
+        };
+        self.height = match (&sheet, &front) {
+            (Some(sheet), _) => sheet::height(ctx, sheet),
+            (None, Some(front)) => phone_card::height(ctx, front),
+            (None, None) => ctx.tokens.size.expanded.min_height,
+        };
         if !self.open {
-            if self.grown.is_some() {
+            if self.card.is_some() || self.grown.is_some() {
                 self.wipe()?;
             }
             return Ok(());
         }
-        match &mut self.grown {
-            Some(grown) => grown.show(ctx, &sheet)?,
-            None => {
-                let size = &ctx.tokens.size.expanded;
-                let whole = (0.0, 0.0, ctx.px(size.width), ctx.px(self.height));
-                let grown = Grown::new(ctx, whole, &sheet)?;
-                self.root.Children()?.InsertAtTop(&grown.root)?;
-                self.grown = Some(grown);
-            }
+        match (sheet, front) {
+            (Some(sheet), _) => self.show_sheet(ctx, &sheet)?,
+            (None, Some(front)) => self.show_card(ctx, front)?,
+            (None, None) => self.wipe()?,
         }
         let last = phones
             .conversation
@@ -471,7 +330,12 @@ impl Page for Phone {
         if button != Button::Left {
             return None;
         }
-        match self.grown.as_ref()?.hit(ctx, x, y)? {
+        let hit = match (&self.card, &self.grown) {
+            (Some(card), _) => card.hit(x, y),
+            (None, Some(grown)) => grown.hit(ctx, x, y),
+            (None, None) => None,
+        };
+        match hit? {
             Hit::Back => {
                 self.entry = None;
                 Some(Action::Phone(if ctx.store.phone.reading.is_some() {
@@ -506,7 +370,13 @@ impl Page for Phone {
         Some(Action::Redraw)
     }
 
-    fn wheel(&mut self, ctx: &Ctx, _x: f32, _y: f32, delta: i32) -> Option<Action> {
+    fn wheel(&mut self, ctx: &Ctx, x: f32, y: f32, delta: i32) -> Option<Action> {
+        if let Some(card) = self.card.as_mut().filter(|card| card.scrolls(x, y, delta)) {
+            if let Err(err) = card.wheel(ctx, delta) {
+                log::warn!("phone: {err}");
+            }
+            return Some(Action::Handled);
+        }
         let grown = self.grown.as_mut().filter(|grown| grown.scrolls(delta))?;
         grown.wheel(ctx, delta);
         Some(Action::Handled)
@@ -516,6 +386,9 @@ impl Page for Phone {
         if let Some(grown) = &self.grown {
             grown.hover_at(at);
         }
+        if let Some(Err(err)) = self.card.as_ref().map(|card| card.hover(at)) {
+            log::warn!("phone: {err}");
+        }
     }
 
     fn rest(&mut self) {
@@ -523,33 +396,13 @@ impl Page for Phone {
     }
 
     fn tiles(&self) -> Vec<Visual> {
-        Vec::new()
+        self.card.as_ref().map_or_else(Vec::new, Card::tiles)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn says_how_the_phone_is() {
-        let mut phone = Linked {
-            connected: true,
-            ..Linked::default()
-        };
-        assert_eq!(status(&phone), "Connected");
-        phone.battery = Some(Battery {
-            percent: 82,
-            charging: true,
-        });
-        phone.signal = Some(nutch_core::phone::Signal {
-            network: "5G".into(),
-            bars: 3,
-        });
-        assert_eq!(status(&phone), "82% \u{b7} Charging \u{b7} 5G 3/4");
-        phone.connected = false;
-        assert!(status(&phone).starts_with("Out of reach \u{b7} 82%"));
-    }
 
     #[test]
     fn shows_the_end_of_a_long_line() {
