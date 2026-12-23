@@ -1670,7 +1670,7 @@ dependencies = [
 
 [[package]]
 name = "nutch"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "embed-resource",
@@ -1686,7 +1686,7 @@ dependencies = [
 
 [[package]]
 name = "nutch-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "jsonschema",
@@ -1700,7 +1700,7 @@ dependencies = [
 
 [[package]]
 name = "nutch-phone"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "base64",
  "log",
@@ -1715,7 +1715,7 @@ dependencies = [
 
 [[package]]
 name = "nutch-providers"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "log",
  "notify",
@@ -1733,7 +1733,7 @@ dependencies = [
 
 [[package]]
 name = "nutch-render"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "log",
  "nutch-core",
@@ -1745,7 +1745,7 @@ dependencies = [
 
 [[package]]
 name = "nutch-settings"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "eframe",
  "embed-resource",
@@ -1762,7 +1762,7 @@ dependencies = [
 
 [[package]]
 name = "nutch-trayhook"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "windows",
 ]

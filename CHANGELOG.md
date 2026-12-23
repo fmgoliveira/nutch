@@ -4,6 +4,8 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+
 ### Added
 
 - Phone linking, to replace Microsoft Phone Link (D47). Pair a phone that has the free KDE Connect app on the new Phone page in Settings, and it links by itself from then on:
@@ -13,10 +15,15 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
   - files, both ways: `Ctrl` + drag onto the island sends to the phone, a plain drag still goes to the shelf, and `widgets.phone.drag` changes or swaps the keys. Received files land on the shelf;
   - a Phone view with battery, signal, music, the newest notifications, text messages to read and answer, ring, send clipboard, send files and join hotspot;
   - who is calling, with a button to silence the phone;
-  - experimental: an iPhone's notifications over Bluetooth, without an app on it (`widgets.phone.iphone`, off by default);
+  - experimental: an iPhone's notifications over Bluetooth, without an app on it (`widgets.phone.iphone`, off by default). Not yet tried with a real iPhone;
   - optional closed-island icons `phone_battery` and `phone_badge` (Settings, Layout).
-  Every part has its own switch, and nothing runs until a phone is paired.
+  Every part has its own switch, and nothing runs until a phone is paired. Calls cannot be taken on the PC: Windows refuses that to apps like Nutch.
 - Privacy dots (`widgets.privacy`, D46): a green dot on the closed island while an app uses the camera and an amber one for the microphone, with a popup naming the app (`privacy.started`). Resting on the dots says what each means and which apps are behind it; during a call the call timer stands for its microphone.
+
+## [0.6.1] - 2026-12-04
+
+### Added
+
 - `widgets.workspaces.mark_occupied` (also in Settings, Widgets > Workspaces): draws the workspaces that hold windows brighter than the empty ones, as dots in secondary ink or as names at full secondary ink against half for the empty ones (off by default).
 
 ## [0.6.0] - 2026-12-01
@@ -147,7 +154,9 @@ The first public version.
 - `install.ps1` installs per user, registers the sparse package for notifications, adds Nutch to Installed apps and the Start menu, and starts it with Windows; `uninstall.ps1` removes it.
 - Tray icon and right-click menu in Nutch's own glass.
 
-[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/fmgoliveira/nutch/compare/v0.6.1...v0.7.0
+[0.6.1]: https://github.com/fmgoliveira/nutch/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/fmgoliveira/nutch/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/fmgoliveira/nutch/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/fmgoliveira/nutch/compare/v0.3.1...v0.4.0
