@@ -2,7 +2,7 @@
 //! the effects of its transitions.
 
 use nutch_core::action::Action;
-use nutch_core::activity::{Activity, Kind, Payload};
+use nutch_core::activity::{Activity, DropTo, Kind, Payload};
 use nutch_core::clock::Tick;
 use nutch_core::config::{Config, Present, Profile, View, shown_views};
 use nutch_core::geometry::{Rect, scale_for_dpi, window_rect};
@@ -327,13 +327,13 @@ impl IslandWindow {
     }
 
     /// Draws the drop prompt.
-    pub fn prompt(&mut self, shared: &Shared, files: usize, over: bool) {
+    pub fn prompt(&mut self, shared: &Shared, files: usize, over: bool, to: DropTo) {
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
         let activity = Activity {
             kind: Kind::ShelfAdded,
             priority: 0,
             duration_ms: 0,
-            payload: Payload::Drop { files, over },
+            payload: Payload::Drop { files, over, to },
         };
         if let Some(content) = &mut self.content
             && let Err(err) = content.activity.update(&ctx, &activity)
@@ -973,6 +973,7 @@ fn present(shared: &Shared) -> Present {
         claude: !shared.store.sessions.is_empty(),
         call: shared.store.call.is_some(),
         shelf: !shared.store.shelf.is_empty(),
+        phone: shared.store.phone.is_present(),
     }
 }
 

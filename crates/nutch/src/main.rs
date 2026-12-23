@@ -27,6 +27,7 @@ mod menu;
 mod monitors;
 mod open_app;
 mod paint;
+mod pick_files;
 mod power_actions;
 mod providers;
 mod session;

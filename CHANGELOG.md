@@ -6,6 +6,15 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ### Added
 
+- Phone linking, to replace Microsoft Phone Link (D46). Pair a phone that has the free KDE Connect app from the tray menu ("Link a phone") or the new Phone page in Settings, and it links by itself from then on:
+  - its notifications in the Inbox and as popups, with replies and buttons, dismissed on both ends;
+  - low battery warnings (`phone.low`, at 20% by default);
+  - the clipboard, both ways;
+  - files, both ways: `Ctrl` + drag onto the island sends to the phone, a plain drag still goes to the shelf, and `widgets.phone.drag` changes or swaps the keys. Received files land on the shelf;
+  - a Phone view with battery, signal, music, text messages to read and answer, ring, send clipboard, send files and join hotspot;
+  - who is calling, with a button to silence the phone;
+  - optional closed-island icons `phone_battery` and `phone_badge` (Settings, Layout).
+  Every part has its own switch, and nothing runs until a phone is paired.
 - `widgets.workspaces.mark_occupied` (also in Settings, Widgets > Workspaces): draws the workspaces that hold windows brighter than the empty ones, as dots in secondary ink or as names at full secondary ink against half for the empty ones (off by default).
 
 ## [0.6.0] - 2026-12-01

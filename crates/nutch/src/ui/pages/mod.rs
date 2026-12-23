@@ -9,6 +9,7 @@ mod detail;
 mod home;
 pub mod inbox;
 mod manage;
+mod phone;
 mod sheet;
 pub mod shelf;
 mod system;
@@ -105,6 +106,7 @@ pub fn create(ctx: &Ctx, view: View) -> Result<Box<dyn Page>> {
         View::Tray => Box::new(tray::Tray::new(ctx)?),
         View::Claude => Box::new(claude::Claude::new(ctx)?),
         View::Call => Box::new(call::Call::new(ctx)?),
+        View::Phone => Box::new(phone::Phone::new(ctx)?),
         View::Shelf => Box::new(shelf::Shelf::new(ctx)?),
         View::Apps => Box::new(apps::Apps::new(ctx)?),
     })

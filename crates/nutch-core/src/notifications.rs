@@ -58,6 +58,17 @@ impl Inbox {
     }
 }
 
+/// The Inbox of Windows with the notifications of the phone in it. They are
+/// listed even where Windows does not let its own be read.
+pub fn with_phone(windows: Option<Inbox>, phone: Vec<Notification>) -> Option<Inbox> {
+    if phone.is_empty() {
+        return windows;
+    }
+    let mut all = windows.map_or_else(Vec::new, |inbox| inbox.list().to_vec());
+    all.extend(phone);
+    Some(Inbox::Listed(Arc::new(all)))
+}
+
 /// The notifications of one app, newest first.
 #[derive(Debug, PartialEq)]
 pub struct Group<'a> {
@@ -173,8 +184,7 @@ pub fn ago(created: i64, now: u64) -> String {
 
 /// Milliseconds since 1970 in the unit [`ago`] takes.
 pub fn since_1601(ms: i64) -> i64 {
-    ms.saturating_mul(10_000)
-        .saturating_add(EPOCH * 10_000_000)
+    ms.saturating_mul(10_000).saturating_add(EPOCH * 10_000_000)
 }
 
 /// The title and the body of a toast's text lines, each on one line.
@@ -275,5 +285,17 @@ mod tests {
         let left = inbox.without(&BTreeSet::from([1]));
         assert_eq!(ids(left.list()), BTreeSet::from([2]));
         assert_eq!(Inbox::Denied.without(&BTreeSet::from([1])), Inbox::Denied);
+    }
+
+    #[test]
+    fn the_phone_joins_the_inbox() {
+        assert_eq!(with_phone(None, Vec::new()), None);
+        let denied = with_phone(Some(Inbox::Denied), Vec::new());
+        assert_eq!(denied, Some(Inbox::Denied));
+        let ours = Inbox::Listed(Arc::new(vec![note(1, "a", 1)]));
+        let both = with_phone(Some(ours), vec![note(1, "a", 1)]);
+        assert_eq!(both.unwrap().list().len(), 2);
+        let phone = with_phone(Some(Inbox::Unpackaged), vec![note(1, "a", 1)]);
+        assert_eq!(phone.unwrap().list().len(), 1);
     }
 }

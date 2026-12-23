@@ -1,5 +1,7 @@
 //! The UI thread: dispatcher queue, compositor, island windows, message loop.
 
+mod phone;
+
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -10,7 +12,7 @@ use std::time::{Duration, Instant};
 use chrono::{Local, Timelike};
 use nutch_core::accent;
 use nutch_core::action::Action;
-use nutch_core::activity::{Kind, Payload, Scheduler};
+use nutch_core::activity::{DropTo, Kind, Payload, Scheduler};
 use nutch_core::bluetooth::{self, Bluetooth};
 use nutch_core::call::Call;
 use nutch_core::clock::{self, Tick};
@@ -23,6 +25,7 @@ use nutch_core::layout_label;
 use nutch_core::media::Media;
 use nutch_core::msg::Msg;
 use nutch_core::notifications;
+use nutch_core::phone::Command as PhoneCommand;
 use nutch_core::power::{self, Battery};
 use nutch_core::provider::{Demand, Host};
 use nutch_core::sessions;
@@ -50,7 +53,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::Result;
 
-use crate::drop_target::Dropped;
+use crate::drop_target::{Drag, Dropped};
 use crate::foreground;
 use crate::gestures::{self, DragWatch};
 use crate::hotkeys::{self, ExpandedInput};
@@ -159,11 +162,12 @@ struct DragOut {
 }
 
 /// The file drag over an island.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Incoming {
     island: usize,
     files: usize,
     over: bool,
+    to: DropTo,
 }
 
 /// How many more ticks the catch zones stay after the button is up, so that a
@@ -178,6 +182,7 @@ struct App {
     incoming: Option<Incoming>,
     /// The island whose virtual files are being written.
     copying: Option<usize>,
+    phone: phone::Linked,
     /// Ticks left before the catch zones are taken back.
     zones: u8,
     /// The island a drag was over at the last tick.
@@ -587,6 +592,7 @@ impl App {
                 self.broadcast(Event::Escape);
                 system::allow_notifications();
             }
+            Action::Phone(command) => self.phone(command),
             Action::OpenApp(id) => open_app::open(&id),
             Action::RefreshClaude => {
                 if let Some(claude) = &self.commands.claude {
@@ -661,35 +667,18 @@ impl App {
         }
     }
 
-    /// Takes notifications off the Inbox at once, and asks Windows to remove
-    /// them, which takes it seconds over a long list.
-    fn dismiss_notifications(&mut self, ids: Vec<u32>) {
-        let Some(commands) = &self.commands.notifications else {
-            return;
-        };
-        self.dismissed.extend(&ids);
-        commands.dismiss(ids);
-        if let Some(inbox) = &mut self.store.notifications {
-            *inbox = inbox.without(&self.dismissed);
-            self.store.unread = notifications::unread(inbox.list(), &self.seen);
-        }
-        self.refresh();
-    }
-
     /// Keeps the list for the Inbox and announces what is new.
     fn on_notifications(&mut self, inbox: notifications::Inbox) {
         // A list read before the removals were done still has them.
         let listed = notifications::ids(inbox.list());
         self.dismissed.retain(|id| listed.contains(id));
         let inbox = inbox.without(&self.dismissed);
-        let before = self.store.notifications.replace(inbox.clone());
+        let before = self.phone.windows.replace(inbox.clone());
         // What was there when Nutch started is not news.
         if before.is_none() {
-            self.seen = notifications::ids(inbox.list());
+            self.seen.extend(notifications::ids(inbox.list()));
         }
-        self.store.unread = notifications::unread(inbox.list(), &self.seen);
-        self.refresh();
-        self.mark_read();
+        self.show_inbox();
         let Some(before) = before else { return };
         // Do not disturb keeps the popups away, unless it is the Nutch-only
         // flavour; the Inbox has them either way.
@@ -749,16 +738,17 @@ impl App {
     }
 
     fn prompt(&mut self) {
-        let Some(incoming) = self.incoming else {
+        let Some(incoming) = self.incoming.clone() else {
             return;
         };
         self.with_island(incoming.island, |window, shared| {
-            window.prompt(shared, incoming.files, incoming.over);
+            window.prompt(shared, incoming.files, incoming.over, incoming.to);
             None::<()>
         });
     }
 
-    fn file_drag_enter(&mut self, island: usize, files: usize, (x, y): (i32, i32)) -> bool {
+    fn file_drag_enter(&mut self, island: usize, files: usize, at: Drag) -> bool {
+        let to = self.destination(at.ctrl, at.shift);
         let Some(window) = self.islands.get_mut(island) else {
             return false;
         };
@@ -767,11 +757,12 @@ impl App {
             window.set_zone(None);
             return false;
         }
-        let over = window.contains(x, y);
+        let over = window.contains(at.x, at.y);
         self.incoming = Some(Incoming {
             island,
             files,
             over,
+            to,
         });
         // Drawn before the shape changes, so it is there as it fades in.
         if !self.islands[island].expanded() {
@@ -788,16 +779,18 @@ impl App {
         taken
     }
 
-    fn file_drag_over(&mut self, island: usize, (x, y): (i32, i32)) {
+    fn file_drag_over(&mut self, island: usize, at: Drag) {
         let over = self
             .islands
             .get(island)
-            .is_some_and(|window| window.contains(x, y));
+            .is_some_and(|window| window.contains(at.x, at.y));
+        let to = self.destination(at.ctrl, at.shift);
         if let Some(incoming) = &mut self.incoming
             && incoming.island == island
-            && incoming.over != over
+            && (incoming.over != over || incoming.to != to)
         {
             incoming.over = over;
+            incoming.to = to;
             if !self.islands[island].expanded() {
                 self.prompt();
             }
@@ -815,11 +808,15 @@ impl App {
         self.refresh();
     }
 
-    fn file_drop(&mut self, island: usize, dropped: Dropped) {
+    fn file_drop(&mut self, island: usize, dropped: Dropped, at: Drag) {
         self.incoming = None;
+        let sends = matches!(self.destination(at.ctrl, at.shift), DropTo::Phone(_));
         match dropped {
             Dropped::Paths(paths) => {
                 self.end_file_drag(island);
+                if sends {
+                    return self.send_to_phone(paths);
+                }
                 self.shelve(paths.into_iter().map(|path| (path, false)).collect());
             }
             Dropped::Virtual(files) => {
@@ -828,6 +825,7 @@ impl App {
                     return self.end_file_drag(island);
                 };
                 self.copying = Some(island);
+                self.phone.sends_saved = sends;
                 let most = self.config.widgets.shelf.max_saved_mb;
                 shelf_files::save_virtual(files, &self.store.shelf, most.into(), tx);
             }
@@ -837,6 +835,13 @@ impl App {
     fn on_shelf_saved(&mut self, saved: std::result::Result<Vec<String>, bool>) {
         if let Some(island) = self.copying.take() {
             self.end_file_drag(island);
+        }
+        let sends = std::mem::take(&mut self.phone.sends_saved);
+        if let Ok(paths) = &saved
+            && sends
+        {
+            // They exist nowhere else, so the shelf has them too.
+            self.send_to_phone(paths.clone());
         }
         match saved {
             Ok(paths) => self.shelve(paths.into_iter().map(|path| (path, true)).collect()),
@@ -855,17 +860,23 @@ impl App {
         }
     }
 
-    /// Parks files and says how many.
-    fn shelve(&mut self, files: Vec<(String, bool)>) {
-        let Some((last, _)) = files.last().cloned() else {
-            return;
-        };
-        let count = files.len();
+    /// Puts files on the shelf, and returns the icon of the last one.
+    fn park(&mut self, files: Vec<(String, bool)>) -> Option<Arc<Pixels>> {
+        let (last, _) = files.last().cloned()?;
         let most = self.config.widgets.shelf.max_items as usize;
         let left = self.store.shelf.add(files, most);
         self.shelf_changed(&left);
         let side = (inbox::ICON * max_scale()).round() as u32;
-        let icon = shell_icon::of_path(&last, side, true).ok().map(Arc::new);
+        shell_icon::of_path(&last, side, true).ok().map(Arc::new)
+    }
+
+    /// Parks files and says how many.
+    fn shelve(&mut self, files: Vec<(String, bool)>) {
+        let count = files.len();
+        if count == 0 {
+            return;
+        }
+        let icon = self.park(files);
         self.activity(
             Kind::ShelfAdded,
             Payload::Toast {
@@ -1194,13 +1205,17 @@ impl App {
                 self.pinned = None;
             }
             // Nobody looks at the lists any more.
-            if let Some(network) = &self.commands.network {
+            if let Some(network) = &self.commands.network
+                && !self.is_joining()
+            {
                 network.close();
             }
             if let Some(bluetooth) = &self.commands.bluetooth {
                 bluetooth.manage(nutch_core::bluetooth::Command::Watch(false));
             }
-            self.store.wifi = Default::default();
+            if !self.is_joining() {
+                self.store.wifi = Default::default();
+            }
             self.store.bluetooth_manage = Default::default();
             let wait = tokens::get().motion.content.out_ms + SETTLE_AFTER_MS;
             self.arm(SETTLE_TIMER, wait as u32);
@@ -1210,6 +1225,7 @@ impl App {
         self.watch_typing();
         self.mark_read();
         self.watch_shelf();
+        self.watch_phone_view();
     }
 
     fn broadcast(&mut self, event: Event) {
@@ -1541,6 +1557,7 @@ impl App {
                 }
                 self.mark_read();
                 self.watch_shelf();
+                self.watch_phone_view();
             }
             _ => {}
         }
@@ -1724,6 +1741,7 @@ impl App {
             Command::CloseWindow(handle) => open_app::close_window(handle),
             Command::MinimizeWindow(handle) => open_app::minimize_window(handle),
             Command::Settings => open_settings(None),
+            Command::LinkPhone => self.act(Action::Phone(PhoneCommand::Pairing(true))),
             Command::TogglePause => {
                 self.hidden = !self.hidden;
                 self.rebuild();
@@ -1931,6 +1949,7 @@ impl App {
             Msg::WifiScan(scan) => {
                 self.store.wifi = scan;
                 self.refresh();
+                self.watch_hotspot();
             }
             Msg::BluetoothManage(manage) => {
                 self.store.bluetooth_manage = manage;
@@ -2004,6 +2023,9 @@ impl App {
             }
             Msg::Claude(usage) => self.on_claude(usage),
             Msg::Script(id, output) => self.on_script(id, output),
+            Msg::Phone(phones) => self.on_phone(phones),
+            Msg::PhoneNews(news) => self.on_phone_news(news),
+            Msg::PhoneFiles(paths) => self.send_to_phone(paths),
             Msg::Debug(text) => log::debug!("{text}"),
         }
     }
@@ -2233,6 +2255,7 @@ impl App {
                 .scripts
                 .retain(|id, _| self.config.scripts.iter().any(|s| s.id == *id));
             self.update_demand();
+            self.watch_phone();
         }
         self.look = Look {
             variant: variant(self.config.appearance.shape),
@@ -2558,6 +2581,10 @@ impl App {
                     open_settings(None);
                     return true;
                 }
+                window::WM_APP_LINK_PHONE => {
+                    self.act(Action::Phone(PhoneCommand::Pairing(true)));
+                    return true;
+                }
                 window::WM_APP_TASKBAR => {
                     if let Some(tray) = &self.tray {
                         tray.add();
@@ -2693,6 +2720,8 @@ impl App {
                 let _ = unsafe { KillTimer(controller, SESSION_TIMER) };
                 self.watch_sessions();
             }
+            phone::HOTSPOT_TIMER => self.hotspot_timeout(),
+            phone::PAIRING_TIMER => self.pairing_over(),
             ACTIVITY_TIMER => {
                 let now = self.now_ms();
                 self.scheduler.tick(now);
@@ -2737,13 +2766,13 @@ fn deliver(msg: Msg) {
 }
 
 /// Files came into the catch zone of an island. Returns whether it takes them.
-pub fn file_drag_enter(island: usize, files: usize, at: (i32, i32)) -> bool {
+pub fn file_drag_enter(island: usize, files: usize, at: Drag) -> bool {
     let taken = with_app(|app| app.file_drag_enter(island, files, at)) == Some(true);
     drain();
     taken
 }
 
-pub fn file_drag_over(island: usize, at: (i32, i32)) {
+pub fn file_drag_over(island: usize, at: Drag) {
     with_app(|app| app.file_drag_over(island, at));
     drain();
 }
@@ -2753,8 +2782,8 @@ pub fn file_drag_leave(island: usize) {
     drain();
 }
 
-pub fn file_drop(island: usize, dropped: Dropped) {
-    with_app(|app| app.file_drop(island, dropped));
+pub fn file_drop(island: usize, dropped: Dropped, at: Drag) {
+    with_app(|app| app.file_drop(island, dropped, at));
     drain();
 }
 
@@ -2783,6 +2812,7 @@ pub fn run(config: Config) -> Result<()> {
         dragging_out: false,
         incoming: None,
         copying: None,
+        phone: phone::Linked::default(),
         zones: 0,
         drag_over: None,
         thumbs_asked: HashSet::new(),
@@ -2858,6 +2888,7 @@ pub fn run(config: Config) -> Result<()> {
     app.commands = providers::restart(&mut app.providers, &tx, &app.config, max_scale());
     app.bus = Some(tx);
     app.update_demand();
+    app.watch_phone();
     APP.with_borrow_mut(|slot| *slot = Some(app));
 
     // Reports the current battery saver state right away, then every change.

@@ -8,7 +8,7 @@ use crate::controls::{divider, row, section, switch};
 use crate::fields::note;
 use crate::theme::{self, PILL, palette};
 
-const VIEWS: [(View, &str, char); 10] = [
+const VIEWS: [(View, &str, char); 11] = [
     (View::Home, "Home", '\u{E80F}'),
     (View::Calendar, "Calendar", '\u{E787}'),
     (View::System, "System", '\u{E9D9}'),
@@ -17,6 +17,7 @@ const VIEWS: [(View, &str, char); 10] = [
     (View::Inbox, "Inbox", '\u{EA8F}'),
     (View::Claude, "Claude Code", '\u{E99A}'),
     (View::Call, "Call", '\u{E717}'),
+    (View::Phone, "Phone", '\u{E8EA}'),
     (View::Shelf, "File shelf", '\u{E7B8}'),
     (View::Apps, "Open apps", '\u{E7C4}'),
 ];
@@ -52,6 +53,8 @@ fn label(name: &str) -> &str {
         "battery" => "Battery",
         "claude" => "Claude usage",
         "shelf" => "File shelf",
+        "phone_battery" => "Phone battery",
+        "phone_badge" => "Phone notifications",
         "cpu" => "CPU ring",
         "ram" => "RAM ring",
         "notifications_badge" => "Notifications",
@@ -322,7 +325,7 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             views(ui, &mut profile);
             note(
                 ui,
-                "Call, File shelf and Claude Code show only while they have something.",
+                "Call, Phone, File shelf and Claude Code show only while they have something.",
             );
         },
     );

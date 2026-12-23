@@ -1,6 +1,7 @@
 //! A control grown over the whole view: a header and a scrolling list. It
 //! springs out of the tile or slider it belongs to, as the System tiles do.
-//! It only draws what it is given and says what was clicked.
+//! It only draws what it is given and says what was clicked. The Phone view is
+//! made of nothing but such a sheet.
 
 use std::sync::Arc;
 
@@ -33,6 +34,15 @@ const CELL: f32 = 68.0;
 const CELL_COLUMNS: usize = 6;
 const CELL_ICON: f32 = 24.0;
 const CELL_TOP: f32 = 12.0;
+/// A tile with an icon over a word, and a line of text pills.
+const TOOL: f32 = 60.0;
+const TOOL_TOP: f32 = 12.0;
+const PILLS: f32 = 34.0;
+/// The most lines of a text shown whole.
+const WORDS_LINES: u32 = 8;
+const WORDS_PADDING: f32 = 8.0;
+/// How much of the width a text message may take.
+const WORDS_WIDTH: f32 = 0.8;
 /// The on/off switch.
 const SWITCH: (f32, f32) = (40.0, 20.0);
 const KNOB: f32 = 14.0;
@@ -54,6 +64,7 @@ pub const YES: char = '\u{E73E}';
 pub const NO: char = '\u{E8BB}';
 pub const REMOVE: char = '\u{E74D}';
 pub const LOCKED: char = '\u{E72E}';
+pub const SILENCE: char = '\u{E74F}';
 
 fn word_of(button: char) -> Option<&'static str> {
     match button {
@@ -62,6 +73,7 @@ fn word_of(button: char) -> Option<&'static str> {
         PAIR => Some("Pair"),
         YES => Some("Yes"),
         NO => Some("No"),
+        SILENCE => Some("Silence"),
         _ => None,
     }
 }
@@ -94,6 +106,19 @@ pub enum Row {
     Field { shown: String, hint: String },
     /// A line of explanation.
     Note(String),
+    /// Buttons side by side, as wide as the sheet together.
+    Tools(Vec<Tool>),
+    /// Words to click, each with its key.
+    Pills(Vec<(String, String)>),
+    /// A text shown whole, at the right if it is one's own.
+    Words { text: String, own: bool },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tool {
+    pub key: &'static str,
+    pub icon: char,
+    pub label: &'static str,
 }
 
 /// A list of cells, six to a row.
@@ -106,6 +131,10 @@ pub fn grid(cells: Vec<Cell>) -> Vec<Row> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sheet {
+    /// It is the whole of a view: no surface of its own under it.
+    pub view: bool,
+    /// A button to where it came from; else its icon stands there.
+    pub back: bool,
     pub icon: char,
     pub title: String,
     /// An on/off switch in the header.
@@ -128,8 +157,24 @@ pub enum Hit {
     Submit,
 }
 
+/// The width of a sheet's rows, in pixels.
+fn row_width(ctx: &Ctx) -> f32 {
+    let t = &ctx.tokens;
+    ctx.px(t.size.expanded.width) - 2.0 * ctx.px(t.island.padding)
+}
+
+fn words_width(ctx: &Ctx) -> f32 {
+    (row_width(ctx) * WORDS_WIDTH).round() - 2.0 * ctx.px(INSET)
+}
+
 fn height_of(ctx: &Ctx, row: &Row) -> f32 {
+    if let Row::Words { text, .. } = row {
+        let text = ctx.paragraph_height(text, TypeToken::Body, words_width(ctx), WORDS_LINES);
+        return text + 2.0 * ctx.px(WORDS_PADDING) + ctx.px(ROW_GAP);
+    }
     ctx.px(match row {
+        Row::Tools(_) => TOOL + ROW_GAP,
+        Row::Pills(_) => PILLS + ROW_GAP,
         Row::Section(_) | Row::Note(_) => SECTION,
         Row::Item { lit: true, .. } => FEATURED + ROW_GAP,
         Row::Cells(_) => CELL + ROW_GAP,
@@ -199,6 +244,7 @@ impl Grown {
         let page = (ctx.px(size.width), ctx.px(size.max_height));
         let root = container(ctx.compositor, page.0, page.1)?;
         let back = surface(ctx, (0.0, 0.0), from)?;
+        back.visual.SetIsVisible(!sheet.view)?;
         root.Children()?.InsertAtTop(&back.visual)?;
         let layer = Layer::new(ctx.compositor, &root)?;
         let header = container(ctx.compositor, page.0, page.1)?;
@@ -239,14 +285,21 @@ impl Grown {
         let area = whole(ctx, wanted);
         spring_to(ctx, &self.back, area)?;
         let header_changed = self.shown.as_ref().is_none_or(|old| {
-            (old.icon, &old.title, old.switch, old.refresh, old.gear)
-                != (
-                    sheet.icon,
-                    &sheet.title,
-                    sheet.switch,
-                    sheet.refresh,
-                    sheet.gear,
-                )
+            (
+                old.back,
+                old.icon,
+                &old.title,
+                old.switch,
+                old.refresh,
+                old.gear,
+            ) != (
+                sheet.back,
+                sheet.icon,
+                &sheet.title,
+                sheet.switch,
+                sheet.refresh,
+                sheet.gear,
+            )
         });
         if header_changed {
             self.draw_header(ctx, sheet)?;
@@ -305,7 +358,7 @@ impl Grown {
             children.InsertAtTop(visual.visual())?;
             Ok(())
         };
-        round(BACK, padding)?;
+        round(if sheet.back { BACK } else { sheet.icon }, padding)?;
         let title = ctx.label(&sheet.title, TypeToken::Title, ctx.primary(), None)?;
         place(
             title.visual(),
@@ -394,6 +447,20 @@ impl Grown {
         }
     }
 
+    /// Shows the last rows.
+    pub fn scroll_down(&mut self, ctx: &Ctx) -> Result<()> {
+        self.scroll_to(ctx, self.limit(), false)
+    }
+
+    /// Whether the wheel has somewhere to go.
+    pub fn scrolls(&self, delta: i32) -> bool {
+        if delta > 0 {
+            self.scroll > 0.0
+        } else {
+            self.scroll < self.limit()
+        }
+    }
+
     pub fn wheel(&mut self, ctx: &Ctx, delta: i32) {
         let wanted = self.scroll - delta as f32 / WHEEL_DELTA * ctx.px(STEP);
         if let Err(err) = self.scroll_to(ctx, wanted, true) {
@@ -412,7 +479,7 @@ impl Grown {
                 left.is_some_and(|left| x >= left && x < left + width)
             };
             return if x < padding + button {
-                Some(Hit::Back)
+                sheet.back.then_some(Hit::Back)
             } else if on(places.switch, ctx.px(SWITCH.0)) {
                 Some(Hit::Switch)
             } else if on(places.refresh, button) {
@@ -457,7 +524,23 @@ impl Grown {
                 let end = ctx.px(t.size.expanded.width) - padding;
                 (x >= end - ctx.px(BUTTON) - ctx.px(INSET)).then_some(Hit::Submit)
             }
-            Row::Section(_) | Row::Note(_) => None,
+            Row::Tools(tools) => {
+                let (left, width) = tool_places(ctx, tools.len());
+                let column = ((x - left) / width).floor();
+                (column >= 0.0)
+                    .then(|| tools.get(column as usize))
+                    .flatten()
+                    .map(|tool| Hit::Row(tool.key.to_owned()))
+            }
+            Row::Pills(pills) => {
+                let drawn = placed.drawn.as_ref()?;
+                let at = drawn
+                    .buttons
+                    .iter()
+                    .position(|(left, width, _)| x >= *left && x < left + width)?;
+                pills.get(at).map(|(key, _)| Hit::Row(key.clone()))
+            }
+            Row::Section(_) | Row::Note(_) | Row::Words { .. } => None,
         }
     }
 
@@ -595,10 +678,121 @@ fn draw_cells(ctx: &Ctx, cells: &[Cell]) -> Result<Drawn> {
     })
 }
 
+/// The left edge of a line of tools and the width of each.
+fn tool_places(ctx: &Ctx, tools: usize) -> (f32, f32) {
+    let width = (row_width(ctx) / tools.max(1) as f32).floor();
+    (ctx.px(ctx.tokens.island.padding), width)
+}
+
+/// A tile under a button or a text.
+fn tile(ctx: &Ctx, width: f32, height: f32, radius: f32) -> Result<Panel> {
+    let tile = &ctx.tokens.color.tile;
+    let (color, opacity) = (tile.color, tile.hover_opacity);
+    Panel::new(ctx.compositor, width, height, radius, color, opacity)
+}
+
+fn draw_tools(ctx: &Ctx, tools: &[Tool]) -> Result<Drawn> {
+    let t = &ctx.tokens;
+    let (left, width) = tool_places(ctx, tools.len());
+    let height = ctx.px(TOOL);
+    let root = container(ctx.compositor, ctx.px(t.size.expanded.width), height)?;
+    let children = root.Children()?;
+    let tight = ctx.px(t.space[0]);
+    for (index, tool) in tools.iter().enumerate() {
+        let x = left + index as f32 * width;
+        let back = tile(ctx, width - tight, height, ctx.px(t.radius.control))?;
+        place(&back.visual, x + tight / 2.0, 0.0)?;
+        children.InsertAtTop(&back.visual)?;
+        let picture = glyph(ctx, tool.icon, TypeToken::IconMediaControls, ctx.primary())?;
+        place(
+            picture.visual(),
+            x + (width - picture.size().0) / 2.0,
+            ctx.px(TOOL_TOP),
+        )?;
+        children.InsertAtTop(picture.visual())?;
+        let room = (width - 3.0 * tight) / ctx.scale;
+        let label = ctx.label(tool.label, TypeToken::Caption, ctx.secondary(), Some(room))?;
+        place(
+            label.visual(),
+            x + (width - label.size().0) / 2.0,
+            height - label.size().1 - ctx.px(t.space[1]),
+        )?;
+        children.InsertAtTop(label.visual())?;
+    }
+    Ok(Drawn {
+        root,
+        back: None,
+        buttons: Vec::new(),
+    })
+}
+
+fn draw_pills(ctx: &Ctx, pills: &[(String, String)]) -> Result<Drawn> {
+    let t = &ctx.tokens;
+    let (padding, tall) = (ctx.px(t.island.padding), ctx.px(PILL));
+    let root = container(ctx.compositor, ctx.px(t.size.expanded.width), ctx.px(PILLS))?;
+    let children = root.Children()?;
+    let end = padding + row_width(ctx);
+    let inside = ctx.px(t.space[2]);
+    let mut x = padding;
+    let mut buttons = Vec::new();
+    for (_, words) in pills {
+        let label = ctx.label(words, TypeToken::Compact, ctx.primary(), None)?;
+        let width = label.size().0 + 2.0 * inside;
+        if x + width > end {
+            break;
+        }
+        let back = tile(ctx, width, tall, tall / 2.0)?;
+        place(&back.visual, x, 0.0)?;
+        children.InsertAtTop(&back.visual)?;
+        place(label.visual(), x + inside, (tall - label.size().1) / 2.0)?;
+        children.InsertAtTop(label.visual())?;
+        buttons.push((x, width, ' '));
+        x += width + ctx.px(t.space[1]);
+    }
+    Ok(Drawn {
+        root,
+        back: None,
+        buttons,
+    })
+}
+
+fn draw_words(ctx: &Ctx, text: &str, own: bool) -> Result<Drawn> {
+    let t = &ctx.tokens;
+    let (inset, above) = (ctx.px(INSET), ctx.px(WORDS_PADDING));
+    let words = ctx.paragraph(
+        text,
+        TypeToken::Body,
+        ctx.primary(),
+        words_width(ctx),
+        WORDS_LINES,
+    )?;
+    let width = words.size().0 + 2.0 * inset;
+    let height = words.size().1 + 2.0 * above;
+    let root = container(ctx.compositor, ctx.px(t.size.expanded.width), height)?;
+    let left = ctx.px(t.island.padding) + if own { row_width(ctx) - width } else { 0.0 };
+    let back = tile(ctx, width, height, ctx.px(t.radius.control))?;
+    if own {
+        back.fill_with(&ctx.accents.soft)?;
+    }
+    place(&back.visual, left, 0.0)?;
+    place(words.visual(), left + inset, above)?;
+    root.Children()?.InsertAtTop(&back.visual)?;
+    root.Children()?.InsertAtTop(words.visual())?;
+    Ok(Drawn {
+        root,
+        back: None,
+        buttons: Vec::new(),
+    })
+}
+
 /// A row, from the top left corner of its own container.
 fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
-    if let Row::Cells(cells) = row {
-        return draw_cells(ctx, cells);
+    match row {
+        Row::Cells(cells) => return draw_cells(ctx, cells),
+        Row::Tools(tools) => return draw_tools(ctx, tools),
+        Row::Pills(pills) => return draw_pills(ctx, pills),
+        Row::Words { text, own } => return draw_words(ctx, text, *own),
+        _ => {}
     }
     let t = &ctx.tokens;
     let padding = ctx.px(t.island.padding);
@@ -761,7 +955,8 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
             )?;
             children.InsertAtTop(send.visual())?;
         }
-        Row::Section(_) | Row::Note(_) | Row::Cells(_) => {}
+        // Drawn above.
+        _ => {}
     }
     Ok(Drawn {
         root,

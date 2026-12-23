@@ -123,7 +123,8 @@ fn is_private() -> bool {
     let there = |format| unsafe { IsClipboardFormatAvailable(format) }.is_ok();
     PRIVATE.into_iter().any(|name| there(id(name)))
         || ALLOWED.into_iter().map(id).any(|format| {
-            there(format) && with(format, |bytes| bytes.iter().take(4).all(|b| *b == 0)) == Some(true)
+            there(format)
+                && with(format, |bytes| bytes.iter().take(4).all(|b| *b == 0)) == Some(true)
         })
 }
 

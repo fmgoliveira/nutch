@@ -1,6 +1,6 @@
 //! The activity layer: one layout per kind of payload.
 
-use nutch_core::activity::{Activity, Kind, Payload};
+use nutch_core::activity::{Activity, DropTo, Kind, Payload};
 use nutch_core::power;
 use nutch_core::text::TypeToken;
 use nutch_render::draw::{Panel, Ring};
@@ -18,6 +18,8 @@ const LOCKED: char = '\u{E72E}';
 const UNLOCKED: char = '\u{E785}';
 const BELL: char = '\u{EA8F}';
 const DROP: char = '\u{E896}';
+/// The icon of files that go to the phone.
+const PHONE: char = '\u{E8EA}';
 /// `docs/DESIGN.md#components`: the diameter of a meter ring.
 const RING: f32 = 14.0;
 
@@ -97,7 +99,7 @@ impl ActivityView {
         self.root.Children()?.RemoveAll()?;
         let padding = ctx.px(ctx.tokens.island.padding);
         match &activity.payload {
-            Payload::Drop { files, over } => {
+            Payload::Drop { files, over, to } => {
                 let t = &ctx.tokens;
                 if *over {
                     let tile = &t.color.tile;
@@ -115,12 +117,19 @@ impl ActivityView {
                     self.root.Children()?.InsertAtTop(&back.visual)?;
                 }
                 let gap = ctx.px(t.island.gap);
-                let picture = glyph(ctx, DROP, TypeToken::IconToggle, ctx.primary())?;
+                let files = nutch_core::shelf::count(*files);
+                let (icon, text) = match to {
+                    DropTo::Shelf => (DROP, files),
+                    DropTo::Phone(name) => (PHONE, format!("{files} to {name}")),
+                    DropTo::Away(name) => (DROP, format!("{name} is away: to the shelf")),
+                };
+                let picture = glyph(ctx, icon, TypeToken::IconToggle, ctx.primary())?;
+                let room = size.X - 2.0 * padding - picture.size().0 - gap;
                 let words = ctx.label(
-                    &nutch_core::shelf::count(*files),
+                    &text,
                     TypeToken::Body,
                     ctx.primary(),
-                    None,
+                    Some(room / ctx.scale),
                 )?;
                 let (icon, tall) = picture.size();
                 let (width, height) = words.size();

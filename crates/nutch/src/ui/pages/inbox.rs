@@ -14,6 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use nutch_core::action::Action;
 use nutch_core::hit::Button;
 use nutch_core::notifications::{Inbox as Notes, Notification, ago, grouped};
+use nutch_core::phone;
 use nutch_core::store::Pixels;
 use nutch_core::text::TypeToken;
 use nutch_core::updates::{Package, Source};
@@ -707,6 +708,10 @@ impl Page for Inbox {
                 // The cross is at the right of the title's line.
                 Button::Left if on_button(ctx, x) && on_title(ctx, notification, down) => {
                     Some(Action::Dismiss(vec![notification.id]))
+                }
+                Button::Left if phone::is_phone_app(&notification.app) => {
+                    let open = phone::Command::Read(Some(notification.id));
+                    Some(Action::Phone(open))
                 }
                 Button::Left => (!notification.app.is_empty())
                     .then(|| Action::OpenApp(notification.app.clone())),

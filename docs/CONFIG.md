@@ -13,9 +13,9 @@
 
 Each monitor takes the profile named for its device (`\.\DISPLAY2`), else `primary` if it is the primary monitor, else `*`. Names that no widget or view answers to are ignored. Saving the file re-lays every island.
 
-Compact widget names: `workspaces`, `media`, `active_window`, `clock`, `wifi`, `bluetooth`, `language`, `battery`, and the optional stat rings `cpu` and `ram` (the widget's icon and a ring). CPU and memory are sampled every `widgets.stats.cpu_interval` and `ram_interval` while the System view is open or a ring is on screen. With a System view in some profile they, and the network, are otherwise sampled every 5 s so the sparklines are already full; nothing is redrawn meanwhile. Sparklines keep the last `widgets.stats.history` samples. The System view's GPU tiles are read every `widgets.stats.gpu_interval`, only while that view is open. Their order is `widgets.stats.gpus`, a list of parts of adapter names (such as `[RTX, 6700]`, case ignored): an adapter whose name holds an earlier entry comes first, and adapters that match none come after them in vendor order. With the list empty (the default), that vendor order is all: the Intel adapter first, then the NVIDIA one, then any other. The network tile reads every `widgets.traffic.interval` while open, and the disk tile (`widgets.stats.disk_volumes`, every 60 s; an empty list leaves the tile out).
+Compact widget names: `workspaces`, `media`, `active_window`, `clock`, `wifi`, `bluetooth`, `language`, `battery`, the optional `phone_battery` and `phone_badge` (see Phone), and the optional stat rings `cpu` and `ram` (the widget's icon and a ring). CPU and memory are sampled every `widgets.stats.cpu_interval` and `ram_interval` while the System view is open or a ring is on screen. With a System view in some profile they, and the network, are otherwise sampled every 5 s so the sparklines are already full; nothing is redrawn meanwhile. Sparklines keep the last `widgets.stats.history` samples. The System view's GPU tiles are read every `widgets.stats.gpu_interval`, only while that view is open. Their order is `widgets.stats.gpus`, a list of parts of adapter names (such as `[RTX, 6700]`, case ignored): an adapter whose name holds an earlier entry comes first, and adapters that match none come after them in vendor order. With the list empty (the default), that vendor order is all: the Intel adapter first, then the NVIDIA one, then any other. The network tile reads every `widgets.traffic.interval` while open, and the disk tile (`widgets.stats.disk_volumes`, every 60 s; an empty list leaves the tile out).
 
-The `call`, `shelf` and `claude` views come on their own while there is a call, a parked file or a session, whether or not a profile lists them; listing one places it, and `hidden_views: [call, shelf, claude]` in a profile leaves it out there. The settings app's Layout page does both. On the closed island, `widgets.hidden` takes `shelf` (the glyph), `call` (the timer) and `claude` (the ring).
+The `call`, `phone`, `shelf` and `claude` views come on their own while there is a call, a linked phone, a parked file or a session, whether or not a profile lists them; listing one places it, and `hidden_views: [call, phone, shelf, claude]` in a profile leaves it out there. The settings app's Layout page does both. On the closed island, `widgets.hidden` takes `shelf` (the glyph), `call` (the timer) and `claude` (the ring).
 
 ## Weather
 
@@ -135,6 +135,21 @@ activities:
 
 The `shelf`, `claude` and `call` views exist only while the shelf holds files, a Claude Code session is known, or a call is on; a profile lists them in `views` to place them.
 
+## Phone
+
+Nutch links with an Android phone or an iPhone through the free KDE Connect app on it (D46). "Link a phone" in the tray menu or on the settings app's Phone page lets phones on the same network in for five minutes; both sides then show the same 8-character code. From then on the phone links by itself whenever it is in reach. The keys and the pairings are in `%LOCALAPPDATA%\nutch`. Windows may ask once to let Nutch through the firewall (UDP 1716, TCP 1716 to 1764); allow it on private networks. The KDE Connect program for Windows answers on the same port, so close it.
+
+With no phone linked nothing of this runs. With one, `widgets.phone` says what comes over:
+
+- `notifications`: in the Inbox beside Windows' own, and as `phone.notification` popups, which Do not disturb holds back. A click opens one in the Phone view, with its buttons and, where the app takes one, a reply. Dismissing one here dismisses it there.
+- `clipboard`: copied text goes over both ways. What a password manager marks as private does not. Newer Androids do not let an app read the clipboard in the background, so from the phone it can take a tap on KDE Connect's own notification.
+- `files`: dropped on the island with the key of `drag.phone` held, or picked in the Phone view, they go to the phone; those from the phone go to `downloads` and onto the shelf. `drag.shelf` is the key for the shelf. The prompt says which it will be; with the phone out of reach, and for folders, it is the shelf.
+- `music`: what the phone plays, with its buttons.
+- `texts`: the last SMS and MMS conversations, read and answered in the Phone view, and asked for only while it is open. Android only.
+- `calls`: `phone.call` says who calls, and the Phone view can silence the ringing.
+
+`phone.low` warns at the levels of `at`. "Join hotspot" looks for the Wi-Fi network named `hotspot`, or else named like the phone, and joins it; the hotspot has to be on, and the first time Windows asks for its password. The closed island can show `phone_battery` (the level) and `phone_badge` (how many notifications); neither is in a built-in profile.
+
 ## App rules
 
 While a listed executable is in front: `hide` hides the island on that monitor; `normal` keeps it even when the app is fullscreen; `strip` shrinks it to a 4 px pill (`size.strip`) with only a line in the accent color, which follows the playing media's progress, and keeps it even when the app is fullscreen. The strip lets the mouse through: hovering and clicking do not open it, only a push against the top edge for `behavior.reveal_delay` (needs `edge_reveal`) or the open hotkey. Popups still come out and it goes back to the strip after them.
@@ -209,6 +224,10 @@ activities:            # per activity kind: enabled, duration, priority
   power.low:           { enabled: true, duration: 4.0s, priority: 5, at: [20, 10] }
   claude.threshold:    { enabled: true, duration: 3.0s, priority: 4, at: [80, 95] }
   notification:        { enabled: true, duration: 4.0s, priority: 4 }
+  phone.notification:  { enabled: true, duration: 4.0s, priority: 4 }   # what the linked phone shows
+  phone.low:           { enabled: true, duration: 4.0s, priority: 5, at: [20] }
+  phone.call:          { enabled: true, duration: 10s, priority: 5 }
+  phone.info:          { enabled: true, duration: 3.0s, priority: 2 }   # pairing, files, shared text and links
   updates.available:   { enabled: true, duration: 4.0s, priority: 1 }
   language.changed:    { enabled: true, duration: 1.2s, priority: 1 }
   keyboard.lock_keys:  { enabled: true, duration: 2.0s, priority: 3 }
@@ -254,6 +273,18 @@ widgets:               # per-widget options; each widget issue defines its block
     toggles: [wifi, bluetooth, dnd, mic_mute]
     sliders: [volume, brightness, mic]
     power: [lock, sleep, restart, shutdown]
+  phone:                         # the linked phone, see "Phone"
+    enabled: true                # nothing runs until a phone is linked
+    name: ""                     # this PC on the phone; empty = the computer's name
+    notifications: true
+    clipboard: true
+    files: true
+    music: true
+    texts: true
+    calls: true
+    downloads: ""                # where files from the phone go; empty = Downloads
+    hotspot: ""                  # Wi-Fi name of the phone's hotspot; empty = the phone's name
+    drag: { shelf: none, phone: ctrl }   # the key held while dropping files: none | ctrl | shift, not the same twice
   tray: { hook: true }           # false: the Tray view opens Windows' own overflow
   apps: { group_by_workspace: true, other_monitors: true, untiled_row: true, show_minimized: true, middle_click_closes: true, right_click_menu: true }
 

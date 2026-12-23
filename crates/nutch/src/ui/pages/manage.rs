@@ -202,6 +202,8 @@ impl Manage {
             }
         }
         Sheet {
+            view: false,
+            back: true,
             icon: WIFI,
             title: "Wi-Fi".to_owned(),
             switch: on,
@@ -308,6 +310,8 @@ impl Manage {
             }
         }
         Sheet {
+            view: false,
+            back: true,
             icon: BLUETOOTH,
             title: "Bluetooth".to_owned(),
             switch: on,
@@ -532,6 +536,8 @@ fn ethernet(ctx: &Ctx) -> Sheet {
         None => vec![Row::Note("Not connected".to_owned())],
     };
     Sheet {
+        view: false,
+        back: true,
         icon: ETHERNET,
         title: "Ethernet".to_owned(),
         switch: None,
@@ -564,6 +570,8 @@ fn devices(ctx: &Ctx, slider: Slider) -> Sheet {
         })
         .collect();
     Sheet {
+        view: false,
+        back: true,
         icon,
         title: title.to_owned(),
         switch: None,
@@ -591,6 +599,8 @@ fn tray(ctx: &Ctx) -> Sheet {
         grid(cells)
     };
     Sheet {
+        view: false,
+        back: true,
         icon: TRAY,
         title: "Tray".to_owned(),
         switch: None,

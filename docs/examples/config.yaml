@@ -66,6 +66,10 @@ activities:            # per activity kind: enabled, duration, priority
   power.low:           { enabled: true, duration: 4.0s, priority: 5, at: [20, 10] }
   claude.threshold:    { enabled: true, duration: 3.0s, priority: 4, at: [80, 95] }
   notification:        { enabled: true, duration: 4.0s, priority: 4 }
+  phone.notification:  { enabled: true, duration: 4.0s, priority: 4 }   # what the linked phone shows
+  phone.low:           { enabled: true, duration: 4.0s, priority: 5, at: [20] }
+  phone.call:          { enabled: true, duration: 10s, priority: 5 }
+  phone.info:          { enabled: true, duration: 3.0s, priority: 2 }   # pairing, files, shared text and links
   updates.available:   { enabled: true, duration: 4.0s, priority: 1 }
   language.changed:    { enabled: true, duration: 1.2s, priority: 1 }
   keyboard.lock_keys:  { enabled: true, duration: 2.0s, priority: 3 }
@@ -109,6 +113,18 @@ widgets:               # per-widget options; each widget issue defines its block
     toggles: [wifi, bluetooth, dnd, mic_mute]
     sliders: [volume, brightness, mic]
     power: [lock, sleep, restart, shutdown]
+  phone:                         # the linked phone, see "Phone"
+    enabled: true                # nothing runs until a phone is linked
+    name: ""                     # this PC on the phone; empty = the computer's name
+    notifications: true
+    clipboard: true
+    files: true
+    music: true
+    texts: true
+    calls: true
+    downloads: ""                # where files from the phone go; empty = Downloads
+    hotspot: ""                  # Wi-Fi name of the phone's hotspot; empty = the phone's name
+    drag: { shelf: none, phone: ctrl }   # the key held while dropping files: none | ctrl | shift, not the same twice
   tray: { hook: true }           # false: the Tray view opens Windows' own overflow
   apps: { group_by_workspace: true, other_monitors: true, untiled_row: true, show_minimized: true, middle_click_closes: true, right_click_menu: true }   # the Apps view, when a profile lists it
 

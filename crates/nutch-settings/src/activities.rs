@@ -12,7 +12,7 @@ use crate::theme::palette;
 type Field = fn(&mut Activities) -> &mut ActivityOverride;
 
 /// Kind, its setting, name, key and icon.
-const KINDS: [(Kind, Field, &str, &str, char); 25] = [
+const KINDS: [(Kind, Field, &str, &str, char); 29] = [
     (
         Kind::MediaTrackChanged,
         |a| &mut a.media_track_changed,
@@ -103,6 +103,34 @@ const KINDS: [(Kind, Field, &str, &str, char); 25] = [
         "Files shelved",
         "shelf.added",
         '\u{E7B8}',
+    ),
+    (
+        Kind::PhoneNotification,
+        |a| &mut a.phone_notification,
+        "Phone notifications",
+        "phone.notification",
+        '\u{E8EA}',
+    ),
+    (
+        Kind::PhoneLow,
+        |a| &mut a.phone_low,
+        "Phone battery low",
+        "phone.low",
+        '\u{E851}',
+    ),
+    (
+        Kind::PhoneCall,
+        |a| &mut a.phone_call,
+        "Phone calls",
+        "phone.call",
+        '\u{E717}',
+    ),
+    (
+        Kind::PhoneInfo,
+        |a| &mut a.phone_info,
+        "Phone files and linking",
+        "phone.info",
+        '\u{E724}',
     ),
     (
         Kind::Notification,
@@ -200,6 +228,7 @@ fn defaults(kind: Kind, field: Field) -> (u8, u64) {
 
 pub fn page(ui: &mut Ui, config: &mut Config) {
     let low = vec![20, 10];
+    let phone_low = vec![20];
     let claude = config.widgets.claude.thresholds.clone();
     for (kind, field, name, key, icon) in KINDS {
         let (priority, duration) = defaults(kind, field);
@@ -233,6 +262,7 @@ pub fn page(ui: &mut Ui, config: &mut Config) {
                 });
                 let at_default = match kind {
                     Kind::PowerLow => Some(&low),
+                    Kind::PhoneLow => Some(&phone_low),
                     Kind::ClaudeThreshold => Some(&claude),
                     _ => None,
                 };

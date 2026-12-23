@@ -11,6 +11,7 @@ use crate::activities;
 use crate::document::Document;
 use crate::layout;
 use crate::pages;
+use crate::phone;
 use crate::system::{self, Monitor, Sampler, Usage};
 use crate::theme;
 use crate::widgets;
@@ -21,13 +22,14 @@ enum Page {
     Behavior,
     Layout,
     Widgets,
+    Phone,
     Activities,
     Monitors,
     About,
 }
 
 /// Page, name, icon and the line under the title.
-const PAGES: [(Page, &str, char, &str); 7] = [
+const PAGES: [(Page, &str, char, &str); 8] = [
     (
         Page::Appearance,
         "Appearance",
@@ -51,6 +53,12 @@ const PAGES: [(Page, &str, char, &str); 7] = [
         "Widgets",
         '\u{E71D}',
         "Each widget's own settings",
+    ),
+    (
+        Page::Phone,
+        "Phone",
+        '\u{E8EA}',
+        "What a linked phone shares with this PC",
     ),
     (
         Page::Activities,
@@ -95,6 +103,7 @@ pub struct Settings {
     warned: bool,
     layout: layout::State,
     widgets: widgets::State,
+    phone: phone::State,
 }
 
 /// One entry of the page list: a pill with an accent mark when selected.
@@ -195,6 +204,7 @@ impl Settings {
             warned: false,
             layout: Default::default(),
             widgets: Default::default(),
+            phone: Default::default(),
         }
     }
 
@@ -255,6 +265,7 @@ impl Settings {
             }
             Page::Layout => layout::page(ui, config, &mut self.layout),
             Page::Widgets => widgets::page(ui, config, &mut self.widgets),
+            Page::Phone => phone::page(ui, config, &mut self.phone),
             Page::Activities => activities::page(ui, config),
             Page::Monitors => pages::monitors(ui, config, &self.monitors),
             Page::About => pages::about(ui, self.usage),

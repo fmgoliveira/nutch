@@ -223,6 +223,8 @@ pub struct Phones {
     pub names: BTreeMap<String, String>,
     /// The conversation that is open, and its texts, the oldest first.
     pub conversation: Option<(i64, Vec<Arc<Text>>)>,
+    /// The notification that is open, by its number.
+    pub reading: Option<u32>,
     /// The last number given to a notification.
     pub last_number: u32,
 }
@@ -322,6 +324,8 @@ pub fn number_key(number: &str) -> String {
 pub enum Command {
     /// The Phone view came on screen, or went.
     Look(bool),
+    /// Look for phones again.
+    Seek,
     /// Let phones in to pair, or stop that.
     Pairing(bool),
     Pair(String),
@@ -343,12 +347,16 @@ pub enum Command {
         name: String,
     },
     Player(PlayerAction),
+    /// Open a notification, or with `None` close it.
+    Read(Option<u32>),
     /// Show the texts with these people, or with `None` stop.
     Conversation(Option<i64>),
     /// Answer in the conversation that is open.
     SendText(String),
     /// Stop the ringing.
     Silence,
+    /// Let the user pick files to send.
+    PickFiles,
     Files(Vec<String>),
     /// Join the phone's hotspot.
     Hotspot,
@@ -381,6 +389,8 @@ pub enum News {
     Copied,
     /// A web address that the phone shared.
     Link(String),
+    /// The link cannot run.
+    Broken,
 }
 
 /// The network of the phone's hotspot among those in range: the one named in

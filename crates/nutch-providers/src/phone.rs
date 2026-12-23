@@ -13,7 +13,7 @@ use std::thread;
 
 use nutch_core::config;
 use nutch_core::msg::Msg;
-use nutch_core::phone::{Command, Phones};
+use nutch_core::phone::{Command, News, Phones};
 use nutch_core::provider::Result;
 use nutch_phone::plugins::Request;
 use nutch_phone::service::Options;
@@ -78,13 +78,12 @@ impl Link {
             let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             if let Err(err) = run(settings, levels, icon, folder, &tx, sender, &waiting) {
                 log::warn!("phone: {err}");
+                let _ = tx.send(Msg::PhoneNews(News::Broken));
             }
             if com.is_ok() {
                 // SAFETY: undoes the call above.
                 unsafe { CoUninitialize() };
             }
-            // The UI thread may have gone first.
-            let _ = tx.send(Msg::Phone(Arc::default()));
         })?;
         Ok(Self { jobs })
     }
@@ -230,10 +229,9 @@ fn own_name(settings: &config::Phone) -> String {
     }
 }
 
-struct Worker<'a> {
+struct Worker {
     service: Service,
     state: State,
-    tx: &'a Sender<Msg>,
     jobs: Sender<Job>,
     clipboard: bool,
     watch: Option<phone_clipboard::Watch>,
@@ -263,7 +261,6 @@ fn run(
     let mut worker = Worker {
         state: State::new(settings.clone(), levels, service.paired()),
         service,
-        tx,
         jobs,
         clipboard: settings.clipboard,
         watch: None,
@@ -305,8 +302,8 @@ fn run(
     }
 }
 
-impl Worker<'_> {
-    fn take(&mut self, job: Job, news: &mut Vec<nutch_core::phone::News>) {
+impl Worker {
+    fn take(&mut self, job: Job, news: &mut Vec<News>) {
         let steps = match job {
             Job::Event(Event::Icon { hash, png }) => {
                 if !self.state.wants_icon(&hash) {
@@ -346,6 +343,7 @@ impl Worker<'_> {
                     }
                 }
                 Step::SendClipboard => self.send_clipboard(true),
+                Step::Look => self.service.look(),
                 Step::Open(open) => self.service.set_open(open),
                 Step::Pair(id) => self.service.pair(&id),
                 Step::Answer(id, yes) => self.service.answer(&id, yes),

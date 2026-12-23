@@ -13,7 +13,7 @@ use windows::Win32::System::Ole::{
     CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_NONE, IDropTarget,
     IDropTarget_Impl, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop,
 };
-use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
+use windows::Win32::System::SystemServices::{MK_CONTROL, MK_SHIFT, MODIFIERKEYS_FLAGS};
 use windows::Win32::UI::Shell::{
     CFSTR_FILECONTENTS, CFSTR_FILEDESCRIPTORW, DragQueryFileW, FD_ATTRIBUTES, FD_FILESIZE,
     FILEDESCRIPTORW, HDROP,
@@ -38,6 +38,26 @@ pub struct Virtual {
 pub enum Contents {
     Bytes(Vec<u8>),
     Stream(IStream),
+}
+
+/// Where a drag is on the screen, and the keys held with it.
+#[derive(Clone, Copy)]
+pub struct Drag {
+    pub x: i32,
+    pub y: i32,
+    pub ctrl: bool,
+    pub shift: bool,
+}
+
+impl Drag {
+    fn new(point: &POINTL, keys: MODIFIERKEYS_FLAGS) -> Self {
+        Self {
+            x: point.x,
+            y: point.y,
+            ctrl: keys.contains(MK_CONTROL),
+            shift: keys.contains(MK_SHIFT),
+        }
+    }
 }
 
 /// What was dropped.
@@ -239,12 +259,12 @@ impl IDropTarget_Impl for Target_Impl {
     fn DragEnter(
         &self,
         data: Ref<IDataObject>,
-        _keys: MODIFIERKEYS_FLAGS,
+        keys: MODIFIERKEYS_FLAGS,
         point: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> Result<()> {
         let files = data.as_ref().map_or(0, count);
-        let taken = app::file_drag_enter(self.island, files, (point.x, point.y));
+        let taken = app::file_drag_enter(self.island, files, Drag::new(point, keys));
         self.files.set(if taken { files } else { 0 });
         answer(effect, self.files.get());
         Ok(())
@@ -252,12 +272,12 @@ impl IDropTarget_Impl for Target_Impl {
 
     fn DragOver(
         &self,
-        _keys: MODIFIERKEYS_FLAGS,
+        keys: MODIFIERKEYS_FLAGS,
         point: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> Result<()> {
         if self.files.get() > 0 {
-            app::file_drag_over(self.island, (point.x, point.y));
+            app::file_drag_over(self.island, Drag::new(point, keys));
         }
         answer(effect, self.files.get());
         Ok(())
@@ -273,15 +293,15 @@ impl IDropTarget_Impl for Target_Impl {
     fn Drop(
         &self,
         data: Ref<IDataObject>,
-        _keys: MODIFIERKEYS_FLAGS,
-        _point: &POINTL,
+        keys: MODIFIERKEYS_FLAGS,
+        point: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> Result<()> {
         let files = self.files.replace(0);
         answer(effect, files);
         if files > 0 {
             match data.as_ref().and_then(read) {
-                Some(dropped) => app::file_drop(self.island, dropped),
+                Some(dropped) => app::file_drop(self.island, dropped, Drag::new(point, keys)),
                 None => app::file_drag_leave(self.island),
             }
         }

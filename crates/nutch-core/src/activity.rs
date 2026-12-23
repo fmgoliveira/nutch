@@ -62,6 +62,17 @@ pub enum Kind {
     ConfigError,
 }
 
+/// Where a file drag would go.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum DropTo {
+    #[default]
+    Shelf,
+    /// The phone of this name.
+    Phone(String),
+    /// Meant for this phone, which is out of reach: the shelf takes it.
+    Away(String),
+}
+
 /// What an activity shows.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Payload {
@@ -89,6 +100,7 @@ pub enum Payload {
     Drop {
         files: usize,
         over: bool,
+        to: DropTo,
     },
     /// A lock key and whether it is now on.
     Lock {
@@ -145,12 +157,7 @@ pub fn rules(kind: Kind, config: &Config) -> Option<(u8, u64)> {
         Kind::CallEnded => (&a.call_ended, true, p.media, 3000),
         Kind::ShelfAdded => (&a.shelf_added, true, p.media, 1500),
         Kind::Notification => (&a.notification, true, p.notification, ms.notification),
-        Kind::PhoneNotification => (
-            &a.phone_notification,
-            true,
-            p.notification,
-            ms.notification,
-        ),
+        Kind::PhoneNotification => (&a.phone_notification, true, p.notification, ms.notification),
         Kind::PhoneLow => (&a.phone_low, true, p.warning, ms.notification),
         // Long enough to look for the phone.
         Kind::PhoneCall => (&a.phone_call, true, p.warning, 10_000),

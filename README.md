@@ -30,6 +30,7 @@ The island stays small while you work and grows when you rest the pointer on it.
 - **Controls.** Wi-Fi and Bluetooth managed in place (join, pair, forget), Do not disturb, mic mute, volume, brightness and mic sliders with device switching, the system tray, keyboard layouts and power actions.
 - **Inbox.** Windows' notification centre as cards grouped by app, plus pending winget, Scoop and Windows updates with "Update all".
 - **Calls.** In a Teams, Discord, WhatsApp or browser call the island shows a timer and a mute button that mutes the system mic.
+- **Your phone.** Links with an Android phone or an iPhone through the free KDE Connect app: its notifications in the Inbox with replies, low battery warnings, a shared clipboard, files both ways (Ctrl + drag onto the island), texts, who is calling, its music, ringing a lost phone and joining its hotspot.
 - **File shelf.** Drag files onto the island to park them, then drag them out somewhere else.
 - **Open apps.** An optional view of the open windows, as the taskbar would list them: your monitor by Komorebi workspace, the other monitors and untiled windows apart. Click to bring one up, middle-click to close it.
 - **Claude Code.** Usage rings for the 5-hour and weekly limits and, through Claude Code hooks, a live list of sessions that are working or waiting for you.

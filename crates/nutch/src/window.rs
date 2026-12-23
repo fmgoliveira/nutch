@@ -62,6 +62,9 @@ pub const WM_APP_TRAY_MENU: u32 = WM_APP + 11;
 pub const WM_APP_TRAY: u32 = WM_APP + 8;
 /// Posted by a second launch, which then exits.
 pub const WM_APP_SECOND_LAUNCH: u32 = WM_APP + 9;
+/// Posted by the settings app: link a phone. The number is in its `system.rs`
+/// too.
+pub const WM_APP_LINK_PHONE: u32 = WM_APP + 13;
 /// Posted to the controller when the taskbar was recreated.
 pub const WM_APP_TASKBAR: u32 = WM_APP + 10;
 

@@ -6,7 +6,7 @@ use eframe::CreationContext;
 use nutch_core::tokens::Rgb;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ALREADY_EXISTS, FILETIME, GetLastError, HANDLE, HWND, LPARAM, RECT,
+    CloseHandle, ERROR_ALREADY_EXISTS, FILETIME, GetLastError, HANDLE, HWND, LPARAM, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Dwm::{
     DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -26,13 +26,27 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LWIN, VK_RWIN};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetWindowThreadProcessId, MONITORINFOF_PRIMARY, SW_RESTORE, SetForegroundWindow,
-    ShowWindow,
+    FindWindowW, GetWindowThreadProcessId, MONITORINFOF_PRIMARY, PostMessageW, SW_RESTORE,
+    SetForegroundWindow, ShowWindow, WM_APP,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const RUN_VALUE: PCWSTR = w!("Nutch");
+
+/// `WM_APP_LINK_PHONE` of the island.
+const LINK_PHONE: u32 = WM_APP + 13;
+
+/// Asks the island to link a phone. `false` if it is not running.
+pub fn link_phone() -> bool {
+    // SAFETY: static strings; the island may take the foreground, so that its
+    // view can be typed into.
+    unsafe {
+        FindWindowW(w!("NutchController"), None)
+            .and_then(|window| PostMessageW(Some(window), LINK_PHONE, WPARAM(0), LPARAM(0)))
+            .is_ok()
+    }
+}
 
 /// Held while this process is the settings window.
 pub struct Instance(HANDLE);

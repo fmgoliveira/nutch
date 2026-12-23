@@ -80,6 +80,8 @@ pub enum Msg {
     Phone(Arc<crate::phone::Phones>),
     /// Something of a phone's worth a popup.
     PhoneNews(crate::phone::News),
+    /// Files picked to go to the phone.
+    PhoneFiles(Vec<String>),
     /// From the fake provider of debug builds.
     Debug(String),
 }

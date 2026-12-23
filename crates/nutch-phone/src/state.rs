@@ -31,6 +31,7 @@ pub enum Step {
     Copy(String),
     /// Read the clipboard and send it.
     SendClipboard,
+    Look,
     Open(bool),
     Pair(String),
     Answer(String, bool),
@@ -371,6 +372,7 @@ impl State {
                 if looking {
                     return self.look();
                 }
+                self.phones.reading = None;
                 // Texts are not kept while nobody reads them.
                 self.phones.conversation = None;
                 for phone in &mut self.phones.phones {
@@ -393,6 +395,7 @@ impl State {
                 None => Vec::new(),
             },
             Command::Unpair(id) => vec![Step::Unpair(id)],
+            Command::Seek => vec![Step::Look],
             Command::Ring => of_phone(Request::Ring),
             Command::Silence => of_phone(Request::Silence),
             Command::SendClipboard => vec![Step::SendClipboard],
@@ -453,11 +456,18 @@ impl State {
                 })
             }
             Command::Files(files) => match near {
-                Some(id) => vec![Step::Files(id, files.into_iter().map(PathBuf::from).collect())],
+                Some(id) => vec![Step::Files(
+                    id,
+                    files.into_iter().map(PathBuf::from).collect(),
+                )],
                 None => Vec::new(),
             },
-            // Windows joins networks, not the phone.
-            Command::Hotspot => Vec::new(),
+            Command::Read(number) => {
+                self.phones.reading = number;
+                Vec::new()
+            }
+            // Windows does these, not the phone.
+            Command::Hotspot | Command::PickFiles => Vec::new(),
         }
     }
 
@@ -679,10 +689,7 @@ mod tests {
     fn pairs_and_unpairs() {
         let mut state = State::new(config::Phone::default(), Vec::new(), Vec::new());
         assert!(!state.phones.is_present());
-        assert_eq!(
-            state.command(Command::Pairing(true)),
-            [Step::Open(true)]
-        );
+        assert_eq!(state.command(Command::Pairing(true)), [Step::Open(true)]);
         assert!(state.phones.is_present());
         state.event(Event::Nearby {
             id: "s23".into(),

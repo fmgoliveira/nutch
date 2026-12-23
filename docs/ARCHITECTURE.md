@@ -24,6 +24,7 @@ nutch/
     nutch/                  bin: the island process (window, composition, input, scheduler)
     nutch-core/             lib: config types (serde + schemars), state store, messages, activity scheduler, pure logic. No Windows UI code; unit-testable.
     nutch-providers/        lib: one module per data source (wyndow, glazewm, komorebi, media, audio, power, network, bluetooth, language, stats, gpu, weather, claude, notifications, updates, tray, scripts, hooks)
+    nutch-phone/            lib: the link to a phone: KDE Connect's protocol, pairing, files, and what they add up to. No Windows code; tested on any system.
     nutch-render/           lib: composition helpers (island visual, springs, surfaces, text/icon drawing, acrylic brush)
     nutch-settings/         bin: settings app (eframe/egui), edits the YAML
   docs/                     specs (this folder)
@@ -163,6 +164,7 @@ The state machine is a pure function `(State, Event, Config) -> (State, Vec<Effe
 | Tray | A `WH_CALLWNDPROC` hook of our own on Explorer's taskbar thread copies `Shell_NotifyIcon` messages to a hidden window (D33); clicks go back through each icon's callback message | Push |
 | Open apps | `EnumWindows` filtered by the taskbar's rule (`nutch_core::apps::is_app`, as YASB's taskbar widget: cloaked windows kept, preloaded packaged apps on no virtual desktop left out), monitor by `MonitorFromWindow`, icon by the window's `System.AppUserModel.ID` or executable, kept between visits for windows still open; listed again 60 ms after the shell hook (`RegisterShellHookWindow`) or a `SetWinEventHook` event (show/hide, cloak/uncloak, minimize) on a top-level window; komorebi's state gives the workspace of each tiled window | Push, only while the Apps view is on screen; leaving it asks the thread to end without waiting for it |
 | File shelf | OLE `IDropTarget` on `NutchHit` (region grown to the catch zone only during a drag); drag out with `SHCreateDataObject` + `SHDoDragDrop`; tiles via `IShellItemImageFactory` | Push (drag events) |
+| Phone | KDE Connect's protocol: UDP 1716 to be found, TCP 1716 to 1764 with TLS on both ends' own certificates, files over connections of their own (`nutch-phone`); `NotifyUnicastIpAddressChange` to look again when the network changes; `AddClipboardFormatListener` only while a phone is in reach | Push. Blocking threads, no timers but TCP keep-alive while linked; nothing runs until a phone is paired |
 | Claude Code sessions | Claude Code hooks → `POST /claude` on the hook endpoint; client pid via `GetExtendedTcpTable` | Push |
 | Calls | `IAudioSessionManager2::RegisterSessionNotification` + `IAudioSessionEvents` per active capture endpoint; pid → exe (walking up from `msedgewebview2.exe`) | Push |
 | Default audio device | `IMMDeviceEnumerator`; switching via `IPolicyConfig` (D29) | Push + command |

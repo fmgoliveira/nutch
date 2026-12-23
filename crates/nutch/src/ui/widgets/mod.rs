@@ -8,6 +8,7 @@ mod claude;
 mod clock;
 mod glyph;
 mod media;
+mod phone;
 mod script;
 mod shelf;
 mod stat;
@@ -76,6 +77,8 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
         "active_window" => Some(boxed(active_window::Window::new(ctx))),
         "clock" => Some(boxed(clock::Clock::new(ctx))),
         "notifications_badge" => Some(boxed(badge::Badge::new(ctx, badge::Kind::Notifications))),
+        "phone_battery" => Some(boxed(phone::PhoneItem::new(ctx, phone::Kind::Battery))),
+        "phone_badge" => Some(boxed(phone::PhoneItem::new(ctx, phone::Kind::Unread))),
         "updates_badge" => Some(boxed(badge::Badge::new(ctx, badge::Kind::Updates))),
         "workspaces" => Some(boxed(workspaces::Workspaces::new(ctx))),
         _ => ctx

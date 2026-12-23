@@ -35,6 +35,15 @@ Laid out like Windows 11 Settings: a page list with icons on the left, then a ti
 - **Compact:** a shelf glyph with the count in the right slot while the shelf holds files.
 - **Shelf view:** a grid of 48 px tiles (thumbnail or file icon, r10) with the file name as a one-line `caption` under it, 5 per row, then a clear tile. Hover shows a remove glyph in the tile's corner. The view exists only while the shelf holds files.
 
+## Phone
+
+- **Phone view:** a sheet like the grown Wi-Fi card, without a surface of its own: the phone (name in `body`; battery and signal in `caption`; a bin that asks for a second click), a line of equal tiles with an icon over a `caption` (Ring, Send clipboard, Send files, Join hotspot), the call with a silence button, files on their way with their percent, the music with its buttons, and the last 5 texts. It exists only while a phone is linked or being linked.
+- **Opened over it:** a conversation (own messages at the right on `accent.soft`, the others at the left on a tile, up to 80% wide) or a notification (its text, its buttons as pills, a reply line). The back button returns.
+- **Linking:** three steps as notes, then the phones found, then the 8-character code as the title of a card with yes and no.
+- **Prompt:** the file drag's prompt says `2 files to <phone>` with the phone glyph while the phone's key is held, and `<phone> is away: to the shelf` when it cannot go.
+- **Compact:** `phone_battery` is the phone glyph with the percent (`state.*` when low, `state.good` while charging); `phone_badge` a message glyph with the count. Both are gone while the phone is out of reach.
+- **Popups:** a notification as Windows' own; the battery as one line in `state.warn` or `state.crit`; calls, pairing and files as cards of two lines.
+
 ## Claude view
 
 - **Compact:** the `claude` ring sweeps (a short arc rotating, Composition keyframes) while any session works; a 6 px `state.warn` dot sits on it while one needs you.

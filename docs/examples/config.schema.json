@@ -131,6 +131,10 @@
         "call.started": {},
         "call.ended": {},
         "notification": {},
+        "phone.notification": {},
+        "phone.low": {},
+        "phone.call": {},
+        "phone.info": {},
         "updates.available": {},
         "language.changed": {},
         "keyboard.lock_keys": {},
@@ -213,6 +217,22 @@
           "remove_on_drag_out": "moved",
           "max_items": 50,
           "max_saved_mb": 1024
+        },
+        "phone": {
+          "enabled": true,
+          "name": "",
+          "notifications": true,
+          "clipboard": true,
+          "files": true,
+          "music": true,
+          "texts": true,
+          "calls": true,
+          "downloads": "",
+          "hotspot": "",
+          "drag": {
+            "shelf": "none",
+            "phone": "ctrl"
+          }
         },
         "weather": {
           "units": "metric",
@@ -597,7 +617,7 @@
           "default": []
         },
         "hidden_views": {
-          "description": "Views never shown here, for those that come on their own: `call`,\n`shelf` and `claude`.",
+          "description": "Views never shown here, for those that come on their own: `call`,\n`phone`, `shelf` and `claude`.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/View"
@@ -665,6 +685,11 @@
           "description": "The open app windows, as the taskbar would list them.",
           "type": "string",
           "const": "apps"
+        },
+        {
+          "description": "The linked phone.",
+          "type": "string",
+          "const": "phone"
         }
       ]
     },
@@ -724,6 +749,22 @@
           "default": {}
         },
         "notification": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "phone.notification": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "phone.low": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "phone.call": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "phone.info": {
           "$ref": "#/$defs/ActivityOverride",
           "default": {}
         },
@@ -919,6 +960,25 @@
             "remove_on_drag_out": "moved",
             "max_items": 50,
             "max_saved_mb": 1024
+          }
+        },
+        "phone": {
+          "$ref": "#/$defs/Phone",
+          "default": {
+            "enabled": true,
+            "name": "",
+            "notifications": true,
+            "clipboard": true,
+            "files": true,
+            "music": true,
+            "texts": true,
+            "calls": true,
+            "downloads": "",
+            "hotspot": "",
+            "drag": {
+              "shelf": "none",
+              "phone": "ctrl"
+            }
           }
         },
         "weather": {
@@ -1377,6 +1437,87 @@
         "moved",
         "always",
         "never"
+      ]
+    },
+    "Phone": {
+      "description": "The linked phone (D46). Nothing of it runs until one is paired.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "name": {
+          "description": "How the phone shows this computer; empty for the computer's name.",
+          "type": "string",
+          "default": ""
+        },
+        "notifications": {
+          "type": "boolean",
+          "default": true
+        },
+        "clipboard": {
+          "type": "boolean",
+          "default": true
+        },
+        "files": {
+          "type": "boolean",
+          "default": true
+        },
+        "music": {
+          "type": "boolean",
+          "default": true
+        },
+        "texts": {
+          "type": "boolean",
+          "default": true
+        },
+        "calls": {
+          "type": "boolean",
+          "default": true
+        },
+        "downloads": {
+          "description": "Where files from the phone go; empty for the Downloads folder.",
+          "type": "string",
+          "default": ""
+        },
+        "hotspot": {
+          "description": "The Wi-Fi name of the phone's hotspot; empty for the phone's own name.",
+          "type": "string",
+          "default": ""
+        },
+        "drag": {
+          "$ref": "#/$defs/PhoneDrag",
+          "default": {
+            "shelf": "none",
+            "phone": "ctrl"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "PhoneDrag": {
+      "description": "Which key sends a dragged file where. Not the same for both.",
+      "type": "object",
+      "properties": {
+        "shelf": {
+          "$ref": "#/$defs/DragKey",
+          "default": "none"
+        },
+        "phone": {
+          "$ref": "#/$defs/DragKey",
+          "default": "ctrl"
+        }
+      },
+      "additionalProperties": false
+    },
+    "DragKey": {
+      "description": "The key held during a file drag. Alt is not among them: it makes the island\nsee-through.",
+      "type": "string",
+      "enum": [
+        "none",
+        "ctrl",
+        "shift"
       ]
     },
     "Weather": {
