@@ -22,7 +22,7 @@ pub mod komorebi;
 pub mod media;
 pub mod network;
 pub mod notifications;
-pub mod nvml;
+mod nvml;
 pub mod phone;
 mod phone_clipboard;
 mod policy;

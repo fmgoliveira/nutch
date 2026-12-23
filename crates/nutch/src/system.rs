@@ -9,13 +9,21 @@ use windows::Win32::Globalization::{
     GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_RETURN_NUMBER,
 };
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Device4};
+use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
 use windows::Win32::System::Power::{
     HPOWERNOTIFY, RegisterPowerSettingNotification, UnregisterPowerSettingNotification,
 };
+use windows::Win32::System::ProcessStatus::{
+    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
-use windows::Win32::System::SystemServices::GUID_POWER_SAVING_STATUS;
+use windows::Win32::System::SystemServices::{
+    GUID_POWER_SAVING_STATUS, HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION,
+    HEAP_OPTIMIZE_RESOURCES_INFORMATION,
+};
 use windows::Win32::System::Threading::{
-    CreateEventW, INFINITE, RegisterWaitForSingleObject, UnregisterWaitEx, WT_EXECUTEONLYONCE,
+    CreateEventW, GetCurrentProcess, INFINITE, RegisterWaitForSingleObject, UnregisterWaitEx,
+    WT_EXECUTEONLYONCE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_B,
@@ -192,6 +200,48 @@ impl Drop for PowerWatch {
             log::warn!("UnregisterPowerSettingNotification failed: {err}");
         }
     }
+}
+
+/// Asks every heap to hand the memory it holds but no longer uses back to
+/// Windows, and says in the log what that did.
+pub fn trim_heaps() {
+    let before = private_bytes();
+    let information = HEAP_OPTIMIZE_RESOURCES_INFORMATION {
+        Version: HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION,
+        Flags: 0,
+    };
+    // SAFETY: no heap means all of them; the structure is passed with its
+    // size.
+    let trimmed = unsafe {
+        HeapSetInformation(
+            None,
+            HeapOptimizeResources,
+            Some((&raw const information).cast()),
+            size_of_val(&information),
+        )
+    };
+    match trimmed {
+        Ok(()) => log::info!(
+            "memory: {:.1} MB, {:.1} after trimming",
+            before,
+            private_bytes()
+        ),
+        Err(err) => log::warn!("cannot trim the heaps: {err}"),
+    }
+}
+
+/// The private memory of this process, in megabytes.
+fn private_bytes() -> f64 {
+    let mut memory = PROCESS_MEMORY_COUNTERS_EX::default();
+    // SAFETY: the structure is passed with its size. A failure leaves zero.
+    let _ = unsafe {
+        GetProcessMemoryInfo(
+            GetCurrentProcess(),
+            (&raw mut memory).cast::<PROCESS_MEMORY_COUNTERS>(),
+            size_of_val(&memory) as u32,
+        )
+    };
+    memory.PrivateUsage as f64 / 1_048_576.0
 }
 
 /// Requests a rebuild when the Direct3D device is removed (GPU reset, driver

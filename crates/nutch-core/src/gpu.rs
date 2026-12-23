@@ -2,17 +2,19 @@
 
 use std::collections::HashMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::stats::History;
 
 /// A DXGI adapter's locally unique id, as PDH writes it in instance names.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Luid {
     pub high: u32,
     pub low: u32,
 }
 
 /// One adapter now.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sample {
     pub luid: Luid,
     pub name: String,
@@ -34,7 +36,7 @@ pub struct Sample {
 }
 
 /// A fan's speed, as the driver gives it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Fan {
     /// Percent of full speed.
     Percent(u32),

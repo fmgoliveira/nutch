@@ -56,6 +56,11 @@ fn provider(name: &str) -> Option<Box<dyn Provider>> {
 }
 
 fn main() {
+    // The GPU provider starts this program as its helper.
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some(gpu::HELPER_ARG) {
+        return gpu::run_helper(args);
+    }
     let name = std::env::args().nth(1).unwrap_or_default();
     // Without it the multithreaded apartment ends with a provider's last
     // thread; `bare` as a second argument shows what that does.

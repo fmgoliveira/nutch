@@ -41,7 +41,7 @@ mod update_all;
 mod window;
 mod winevents;
 
-use nutch_providers::{nvml, updates};
+use nutch_providers::{gpu, updates};
 
 fn main() {
     if std::env::args().skip(1).any(|a| a == "--version") {
@@ -61,11 +61,10 @@ fn main() {
         return;
     }
 
-    // And to read NVIDIA's library from outside its own process; see `nutch_providers::nvml`.
+    // And to read the GPUs; see `nutch_providers::gpu`.
     let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some(nvml::HELPER_ARG) {
-        let interval = args.next().and_then(|ms| ms.parse().ok()).unwrap_or(2000);
-        nvml::run_helper(std::time::Duration::from_millis(interval));
+    if args.next().as_deref() == Some(gpu::HELPER_ARG) {
+        gpu::run_helper(args);
         return;
     }
 

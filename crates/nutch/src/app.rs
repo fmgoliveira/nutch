@@ -126,6 +126,10 @@ const THEME_TIMER: usize = 10;
 const WARNING: char = '\u{E7BA}';
 /// One-shot controller timer for the next Claude Code session to go stale.
 const SESSION_TIMER: usize = 11;
+/// One-shot controller timer that hands unused memory back to Windows, some
+/// time after the islands closed or were rebuilt.
+const TRIM_TIMER: usize = 14;
+const TRIM_DELAY_MS: u32 = 5000;
 
 /// The islands of the theme before, kept while they fade out. The islands go
 /// first, since they draw with the paint.
@@ -357,6 +361,7 @@ impl App {
         if let Some((islands, paint)) = old {
             self.cross_fade_from(islands, paint);
         }
+        self.arm(TRIM_TIMER, TRIM_DELAY_MS);
     }
 
     fn cross_fade_from(&mut self, islands: Vec<IslandWindow>, paint: Option<Paint>) {
@@ -1677,8 +1682,8 @@ impl App {
         let wanted = self.islands.iter().any(IslandWindow::expanded);
         if wanted && self.expanded_input.is_none() {
             self.expanded_input = Some(ExpandedInput::new(self.controller.hwnd()));
-        } else if !wanted {
-            self.expanded_input = None;
+        } else if !wanted && self.expanded_input.take().is_some() {
+            self.arm(TRIM_TIMER, TRIM_DELAY_MS);
         }
     }
 
@@ -2751,6 +2756,14 @@ impl App {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, LANGUAGE_TIMER) };
                 self.update_language(false);
+            }
+            TRIM_TIMER => {
+                // SAFETY: this countdown fires once.
+                let _ = unsafe { KillTimer(controller, TRIM_TIMER) };
+                // An island opened meanwhile arms it again when it closes.
+                if self.expanded_input.is_none() {
+                    system::trim_heaps();
+                }
             }
             SESSION_TIMER => {
                 // SAFETY: this countdown fires once; watching arms it again.
