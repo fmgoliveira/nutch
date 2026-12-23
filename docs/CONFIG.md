@@ -112,7 +112,7 @@ A dot on the closed island while an app uses the camera (green) or the microphon
 
 The microphone of the call that is on has no dot, since the call timer stands for it; its camera has one, and so does any other app that listens meanwhile. `privacy.started` pops up the app's name when it takes a device, except a call app's microphone (`call.started` says that) and one that had the device less than 10 s ago. `ignore` lists executables that are not shown, such as a noise filter that always holds the microphone.
 
-What is shown is what Windows records for the signed-in user (Settings > Privacy & security). Services running as the system are not covered.
+A program counts for the camera while it gets pictures, not while it only has it open, and for the microphone while it records from any input device. Exclusive low-level drivers (ASIO) do not go through Windows and are not seen.
 
 ## File shelf
 

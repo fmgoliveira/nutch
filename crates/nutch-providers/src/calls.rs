@@ -91,6 +91,7 @@ struct Session {
     events: IAudioSessionEvents,
     /// `None` for a process that is not a call app.
     app: Option<App>,
+    process: u32,
 }
 
 impl Drop for Session {
@@ -340,6 +341,7 @@ impl Watch {
                             control,
                             events,
                             app,
+                            process,
                         },
                     );
                 }
@@ -360,6 +362,24 @@ impl Watch {
                 })
             })
             .collect()
+    }
+
+    /// Every process capturing now, call app or not.
+    pub fn processes(&self) -> Vec<u32> {
+        let mut found: Vec<u32> = self
+            .endpoints
+            .values()
+            .flat_map(|endpoint| endpoint.sessions.values())
+            .filter(|session| {
+                // SAFETY: a plain COM call on a live interface.
+                unsafe { session.control.GetState() }
+                    .is_ok_and(|state| state == AudioSessionStateActive)
+            })
+            .map(|session| session.process)
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found
     }
 
     fn muted(&self, id: &str) -> bool {

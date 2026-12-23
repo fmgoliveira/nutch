@@ -1,5 +1,5 @@
-//! Which apps use the camera and the microphone (D46): reading what Windows
-//! records, what the dots show and what is worth a popup. Pure.
+//! Which apps use the camera and the microphone (D46): who is behind a
+//! process, what the dots show and what is worth a popup. Pure.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -10,12 +10,10 @@ use crate::store::Pixels;
 /// An app that stops and takes a device again within this long is not news:
 /// calls reopen the microphone and camera as they are joined.
 const SETTLED: Duration = Duration::from_secs(10);
-/// Web views capture for the app around them, which only call mode knows.
+/// What is reported this soon after the start was on before it.
+const STARTING: Duration = Duration::from_secs(2);
+/// Web views capture for the app around them.
 const WEB_VIEW: &str = "msedgewebview2.exe";
-/// 100 ns units in a millisecond.
-const TICKS: u64 = 10_000;
-/// How far the start of Windows, worked out from the clock, may be off.
-const SLACK: u64 = 60_000 * TICKS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sensor {
@@ -23,18 +21,22 @@ pub enum Sensor {
     Microphone,
 }
 
-/// One app and what it uses right now.
+/// An app that uses a device.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Use {
-    /// What Windows records it under.
-    pub key: String,
-    /// The app's name as it gives it.
+pub struct App {
+    /// Its name as it gives it.
     pub name: String,
-    /// The executable of a desktop app, the folder of a packaged one.
+    /// Its executable.
     pub path: String,
     pub icon: Option<Arc<Pixels>>,
     /// Its microphone use is what call mode shows.
     pub call_app: bool,
+}
+
+/// One app and what it uses right now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Use {
+    pub app: App,
     pub camera: bool,
     pub microphone: bool,
 }
@@ -47,14 +49,38 @@ impl Use {
         }
     }
 
+    fn set(&mut self, sensor: Sensor, on: bool) {
+        match sensor {
+            Sensor::Camera => self.camera = on,
+            Sensor::Microphone => self.microphone = on,
+        }
+    }
+
     /// Whether the chip of `call` already stands for its microphone use.
     fn in_call(&self, call: &Call) -> bool {
-        let (own, other) = (self.path.to_lowercase(), call.path.to_lowercase());
-        let inside = other
-            .strip_prefix(&own)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'));
-        (!own.is_empty() && inside) || file_name(&own) == WEB_VIEW
+        self.app.path.eq_ignore_ascii_case(&call.path)
     }
+}
+
+/// `uses` once `apps` are the ones using `sensor`.
+pub fn merge(uses: &[Use], sensor: Sensor, apps: Vec<App>) -> Vec<Use> {
+    let mut merged = uses.to_vec();
+    merged.iter_mut().for_each(|one| one.set(sensor, false));
+    for app in apps {
+        let known = merged
+            .iter_mut()
+            .find(|one| one.app.path.eq_ignore_ascii_case(&app.path));
+        match known {
+            Some(one) => one.set(sensor, true),
+            None => merged.push(Use {
+                app,
+                camera: sensor == Sensor::Camera,
+                microphone: sensor == Sensor::Microphone,
+            }),
+        }
+    }
+    merged.retain(|one| one.camera || one.microphone);
+    merged
 }
 
 /// The last part of a Windows path.
@@ -62,18 +88,22 @@ pub fn file_name(path: &str) -> &str {
     path.rsplit('\\').next().unwrap_or(path)
 }
 
-/// Whether a record says the device is in use: Windows writes the time it was
-/// taken and, once let go, the time of that, 0 until then. A record from
-/// before Windows started was left by a crash. Times are in 100 ns units.
-pub fn in_use(taken: u64, released: u64, now: u64, uptime_ms: u64) -> bool {
-    let booted = now.saturating_sub(uptime_ms.saturating_mul(TICKS));
-    taken != 0 && released == 0 && taken.saturating_add(SLACK) >= booted
+/// Which of `lineage`, the executable names of a process and then its
+/// ancestors, is the app to name: the first that is not a web view, which
+/// works for the app around it.
+pub fn host(lineage: &[String]) -> usize {
+    lineage
+        .iter()
+        .position(|name| !name.eq_ignore_ascii_case(WEB_VIEW))
+        .unwrap_or(0)
 }
 
-/// Whether the executable at `path` is the desktop app recorded as `key`,
-/// which is its path with `#` for each `\`.
-pub fn is_recorded_as(path: &str, key: &str) -> bool {
-    path.replace('\\', "#").to_lowercase() == key.to_lowercase()
+/// The full name of the package an executable is in, if it is in one.
+pub fn package_of(path: &str) -> Option<&str> {
+    let mut parts = path.split('\\');
+    parts.find(|part| part.eq_ignore_ascii_case("WindowsApps"))?;
+    // An alias in the user's own WindowsApps folder has no version.
+    parts.next().filter(|name| name.matches('_').count() >= 4)
 }
 
 /// Which dots show: camera, microphone. The microphone of the call that is on
@@ -87,29 +117,36 @@ pub fn dots(uses: &[Use], call: Option<&Call>) -> (bool, bool) {
 }
 
 /// Tells new uses from ones already known.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Tracker {
-    /// When each app was last seen with each device; `None` before the first
-    /// report, which is not news.
-    seen: Option<Vec<(String, Sensor, Instant)>>,
+    started: Instant,
+    /// When each app was last seen with each device.
+    seen: Vec<(String, Sensor, Instant)>,
 }
 
 impl Tracker {
+    pub fn new(now: Instant) -> Self {
+        Self {
+            started: now,
+            seen: Vec::new(),
+        }
+    }
+
     /// The apps to tell about, with all that they use.
     pub fn update(&mut self, now: Instant, before: &[Use], after: &[Use]) -> Vec<Use> {
-        let first = self.seen.is_none();
-        let seen = self.seen.get_or_insert_default();
+        let first = now.saturating_duration_since(self.started) < STARTING;
+        let seen = &mut self.seen;
         // Marks one as seen now, and tells whether that is after a while.
         let mut see = |one: &Use, sensor: Sensor| {
             let known = seen
                 .iter_mut()
-                .find(|(key, other, _)| *key == one.key && *other == sensor);
+                .find(|(path, other, _)| *path == one.app.path && *other == sensor);
             match known {
                 Some((_, _, at)) => {
                     now.saturating_duration_since(std::mem::replace(at, now)) >= SETTLED
                 }
                 None => {
-                    seen.push((one.key.clone(), sensor, now));
+                    seen.push((one.app.path.clone(), sensor, now));
                     true
                 }
             }
@@ -126,7 +163,7 @@ impl Tracker {
             let mut fresh = false;
             for sensor in sensors.into_iter().filter(|&sensor| one.has(sensor)) {
                 // Call mode has a popup for its own microphone use.
-                let told = sensor == Sensor::Microphone && one.call_app;
+                let told = sensor == Sensor::Microphone && one.app.call_app;
                 fresh |= see(one, sensor) && !told;
             }
             if fresh && !first {
@@ -151,13 +188,13 @@ pub fn summary(uses: &[Use]) -> Option<(String, String)> {
     let names = |sensor| {
         uses.iter()
             .filter(|one| one.has(sensor))
-            .map(|one| one.name.as_str())
+            .map(|one| one.app.name.as_str())
             .collect::<Vec<_>>()
             .join(", ")
     };
     match uses {
         [] => None,
-        [one] => Some((one.name.clone(), devices(one).to_owned())),
+        [one] => Some((one.app.name.clone(), devices(one).to_owned())),
         _ => Some(match (names(Sensor::Camera), names(Sensor::Microphone)) {
             (camera, none) if none.is_empty() => (camera, "Camera".to_owned()),
             (none, microphone) if none.is_empty() => (microphone, "Microphone".to_owned()),
@@ -175,11 +212,12 @@ mod tests {
 
     fn using(path: &str, camera: bool, microphone: bool) -> Use {
         Use {
-            key: path.replace('\\', "#"),
-            name: file_name(path).trim_end_matches(".exe").to_owned(),
-            path: path.to_owned(),
-            icon: None,
-            call_app: false,
+            app: App {
+                name: file_name(path).trim_end_matches(".exe").to_owned(),
+                path: path.to_owned(),
+                icon: None,
+                call_app: false,
+            },
             camera,
             microphone,
         }
@@ -195,52 +233,56 @@ mod tests {
     }
 
     #[test]
-    fn a_record_without_an_end_is_a_use_unless_older_than_windows() {
-        let hour = 3_600_000 * TICKS;
-        let (now, up) = (1000 * hour, 3_600_000);
-        assert!(in_use(now - hour / 2, 0, now, up));
-        assert!(!in_use(now - hour / 2, now - hour / 4, now, up));
-        assert!(!in_use(now - 2 * hour, 0, now, up));
-        assert!(!in_use(0, 0, now, up));
+    fn the_two_devices_of_an_app_are_one_use() {
+        let zoom = using(r"C:\Zoom.exe", true, false);
+        let mut other = zoom.app.clone();
+        other.path = r"c:\zoom.EXE".to_owned();
+        let both = merge(std::slice::from_ref(&zoom), Sensor::Microphone, vec![other]);
+        assert_eq!(both, [using(r"C:\Zoom.exe", true, true)]);
+        assert_eq!(merge(&both, Sensor::Microphone, Vec::new()), [zoom]);
+        assert!(
+            merge(
+                &merge(&both, Sensor::Camera, vec![]),
+                Sensor::Microphone,
+                vec![]
+            )
+            .is_empty()
+        );
     }
 
     #[test]
-    fn a_path_with_a_hash_still_matches_its_record() {
-        let key = "C:#C##app.exe";
-        assert!(is_recorded_as(r"C:\C#\App.exe", key));
-        assert!(!is_recorded_as(r"C:\C#\other.exe", key));
+    fn a_web_view_works_for_the_app_around_it() {
+        let names = |list: &[&str]| -> Vec<String> { list.iter().map(|&n| n.into()).collect() };
+        let teams = names(&["msedgewebview2.exe", "MSEdgeWebView2.exe", "ms-teams.exe"]);
+        assert_eq!(host(&teams), 2);
+        assert_eq!(host(&names(&["obs64.exe", "steam.exe"])), 0);
+        assert_eq!(host(&names(&["msedgewebview2.exe"])), 0);
+    }
+
+    #[test]
+    fn a_packaged_app_is_known_by_its_folder() {
+        let name = "Microsoft.WindowsCamera_2026.2610.4.0_x64__8wekyb3d8bbwe";
+        let path = format!(r"C:\Program Files\WindowsApps\{name}\WindowsCamera.exe");
+        assert_eq!(package_of(&path), Some(name));
+        assert_eq!(package_of(r"C:\Users\a\WindowsApps\python.exe"), None);
+        assert_eq!(package_of(r"C:\OBS\obs64.exe"), None);
     }
 
     #[test]
     fn the_call_chip_stands_for_the_microphone_of_the_call_only() {
         let chrome = using(r"C:\Chrome\chrome.exe", true, true);
-        let teams = using(r"C:\WindowsApps\MSTeams_1", false, true);
         let obs = using(r"C:\OBS\obs64.exe", false, true);
-        let on = |uses: &[Use], path| dots(uses, Some(&call(path)));
+        let on = |uses: &[Use]| dots(uses, Some(&call(r"c:\chrome\Chrome.exe")));
         assert_eq!(dots(std::slice::from_ref(&chrome), None), (true, true));
-        assert_eq!(
-            on(std::slice::from_ref(&chrome), r"c:\chrome\Chrome.exe"),
-            (true, false)
-        );
-        let inside = r"C:\WindowsApps\MSTeams_1\ms-teams.exe";
-        assert_eq!(on(std::slice::from_ref(&teams), inside), (false, false));
-        assert_eq!(
-            on(
-                std::slice::from_ref(&teams),
-                r"C:\WindowsApps\MSTeams_12\ms-teams.exe"
-            ),
-            (false, true)
-        );
-        assert_eq!(on(&[teams, obs], inside), (false, true));
-        let web = using(r"C:\Edge\msedgewebview2.exe", false, true);
-        assert_eq!(on(&[web], inside), (false, false));
+        assert_eq!(on(std::slice::from_ref(&chrome)), (true, false));
+        assert_eq!(on(&[chrome, obs]), (true, true));
     }
 
     #[test]
     fn only_new_uses_are_news() {
         let at = Instant::now();
         let after = |s| at + Duration::from_secs(s);
-        let mut tracker = Tracker::default();
+        let mut tracker = Tracker::new(at);
         let obs = [using("obs.exe", false, true)];
         let both = [using("obs.exe", true, true)];
         // What was on when Nutch started is not.
@@ -257,10 +299,10 @@ mod tests {
     #[test]
     fn a_call_app_is_told_for_its_camera_only() {
         let at = Instant::now();
-        let mut tracker = Tracker::default();
-        tracker.update(at, &[], &[]);
+        let mut tracker = Tracker::new(at);
+        let at = at + Duration::from_secs(5);
         let mut teams = using("teams.exe", false, true);
-        teams.call_app = true;
+        teams.app.call_app = true;
         let quiet = [teams.clone()];
         assert!(tracker.update(at, &[], &quiet).is_empty());
         teams.camera = true;

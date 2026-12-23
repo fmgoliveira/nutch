@@ -165,7 +165,7 @@ The state machine is a pure function `(State, Event, Config) -> (State, Vec<Effe
 | File shelf | OLE `IDropTarget` on `NutchHit` (region grown to the catch zone only during a drag); drag out with `SHCreateDataObject` + `SHDoDragDrop`; tiles via `IShellItemImageFactory` | Push (drag events) |
 | Claude Code sessions | Claude Code hooks → `POST /claude` on the hook endpoint; client pid via `GetExtendedTcpTable` | Push |
 | Calls | `IAudioSessionManager2::RegisterSessionNotification` + `IAudioSessionEvents` per active capture endpoint; pid → exe (walking up from `msedgewebview2.exe`) | Push |
-| Camera and microphone use | `HKCU\…\CapabilityAccessManager\ConsentStore\{webcam,microphone}`: a record whose `LastUsedTimeStop` is 0, newer than the start of Windows, of an app that runs; `RegNotifyChangeKeyValue` on both keys | Push |
+| Camera and microphone use | Camera: `MFCreateSensorActivityMonitor` (needs `MFStartup`), processes whose streaming state is on; microphone: the active capture sessions of the Calls row; pid → exe (walking up from `msedgewebview2.exe`) → package name and logo | Push |
 | Default audio device | `IMMDeviceEnumerator`; switching via `IPolicyConfig` (D29) | Push + command |
 
 All timers pause when the session is locked or the display is off (`WTSRegisterSessionNotification`, `GUID_CONSOLE_DISPLAY_STATE`).

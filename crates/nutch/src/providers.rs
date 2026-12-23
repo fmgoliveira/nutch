@@ -203,16 +203,17 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
     let activities = &config.activities;
     if controls
         || config.widgets.call.enabled
+        || config.widgets.privacy.microphone
         || activities.audio_volume.enabled.unwrap_or(true)
         || activities.audio_mic_mute.enabled.unwrap_or(true)
     {
-        let (provider, handle) = audio::AudioProvider::new();
+        let (provider, handle) = audio::AudioProvider::new((inbox::ICON * scale).round() as u32);
         start(host, Box::new(provider), tx, config);
         commands.audio = Some(handle);
     }
-    if config.widgets.privacy.camera || config.widgets.privacy.microphone {
+    if config.widgets.privacy.camera {
         let side = (inbox::ICON * scale).round() as u32;
-        let provider = privacy::PrivacyProvider::new(side);
+        let provider = privacy::CameraProvider::new(side);
         start(host, Box::new(provider), tx, config);
     }
     if controls || activities.display_brightness.enabled.unwrap_or(true) {

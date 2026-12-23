@@ -24,7 +24,7 @@ use nutch_core::media::Media;
 use nutch_core::msg::Msg;
 use nutch_core::notifications;
 use nutch_core::power::{self, Battery};
-use nutch_core::privacy::Use;
+use nutch_core::privacy::{self, Sensor, Use};
 use nutch_core::provider::{Demand, Host};
 use nutch_core::sessions;
 #[cfg(debug_assertions)]
@@ -212,7 +212,7 @@ struct App {
     started: Instant,
     store: Store,
     /// Which uses of the camera and microphone are new.
-    privacy: nutch_core::privacy::Tracker,
+    privacy: privacy::Tracker,
     /// The accent in use: the album's while something plays (D31), else
     /// `own_accent`.
     accent: Rgb,
@@ -1108,7 +1108,8 @@ impl App {
         );
     }
 
-    fn on_privacy(&mut self, uses: Vec<Use>) {
+    fn on_privacy(&mut self, sensor: Sensor, apps: Vec<privacy::App>) {
+        let uses = privacy::merge(&self.store.privacy, sensor, apps);
         let before = std::mem::replace(&mut self.store.privacy, uses);
         let news = self
             .privacy
@@ -1119,8 +1120,8 @@ impl App {
 
     /// Pops up which of `uses` has the camera and which the microphone.
     fn tell_privacy(&mut self, kind: Kind, uses: &[Use]) {
-        if let Some((title, body)) = nutch_core::privacy::summary(uses) {
-            let icon = uses.first().and_then(|one| one.icon.clone());
+        if let Some((title, body)) = privacy::summary(uses) {
+            let icon = uses.first().and_then(|one| one.app.icon.clone());
             self.activity(kind, Payload::Toast { icon, title, body });
         }
     }
@@ -1890,7 +1891,7 @@ impl App {
             }
             Msg::ClaudeSession(hook, processes) => self.on_session(hook, processes),
             Msg::Call(call) => self.on_call(call),
-            Msg::Privacy(uses) => self.on_privacy(uses),
+            Msg::Privacy(sensor, apps) => self.on_privacy(sensor, apps),
             Msg::ShelfSaved(saved) => self.on_shelf_saved(saved),
             Msg::ShelfThumbnail(id, pixels) => {
                 // Not one that closing has let go since.
@@ -2245,9 +2246,9 @@ impl App {
         }
         // The audio provider starts afresh and says if a call is on.
         self.store.call = None;
-        // So does the privacy one, and what is on then is not news.
+        // So do the sources of the privacy dots, and what is on is not news.
         self.store.privacy.clear();
-        self.privacy = Default::default();
+        self.privacy = privacy::Tracker::new(Instant::now());
         self.register_mute();
         self.watch_sessions();
         self.register_hotkeys();
@@ -2851,7 +2852,7 @@ pub fn run(config: Config) -> Result<()> {
         dismissed: BTreeSet::new(),
         menu: None,
         scheduler: Scheduler::default(),
-        privacy: Default::default(),
+        privacy: privacy::Tracker::new(Instant::now()),
         expanded_input: None,
         win_events: None,
         drag_watch: None,
