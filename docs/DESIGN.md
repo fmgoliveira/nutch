@@ -37,9 +37,9 @@ Laid out like Windows 11 Settings: a page list with icons on the left, then a ti
 
 ## Phone
 
-- **Phone view:** a sheet like the grown Wi-Fi card, without a surface of its own: the phone (name in `body`; battery and signal in `caption`; a bin that asks for a second click), a line of equal tiles with an icon over a `caption` (Ring, Send clipboard, Send files, Join hotspot), the call with a silence button, files on their way with their percent, the music with its buttons, and the last 5 texts. It exists only while a phone is linked or being linked.
+- **Phone view:** a sheet like the grown Wi-Fi card, without a surface of its own: the phone (name in `body`; battery and signal in `caption`), a line of equal tiles with an icon over a `caption` (Ring, Send clipboard, Send files, Join hotspot), the call with a silence button, files on their way with their percent, the music with its buttons, and the last 5 texts. It exists only while a phone is linked.
 - **Opened over it:** a conversation (own messages at the right on `accent.soft`, the others at the left on a tile, up to 80% wide) or a notification (its text, its buttons as pills, a reply line). The back button returns.
-- **Linking:** three steps as notes, then the phones found, then the 8-character code as the title of a card with yes and no.
+- **Linking:** in the settings app, on its Phone page: the steps, then the phones found with a button each, then the 8-character code as the title of a row with yes and no. Linked phones are listed there and unlinked with a second click.
 - **Prompt:** the file drag's prompt says `2 files to <phone>` with the phone glyph while the phone's key is held, and `<phone> is away: to the shelf` when it cannot go.
 - **Compact:** `phone_battery` is the phone glyph with the percent (`state.*` when low, `state.good` while charging); `phone_badge` a message glyph with the count. Both are gone while the phone is out of reach.
 - **Popups:** a notification as Windows' own; the battery as one line in `state.warn` or `state.crit`; calls, pairing and files as cards of two lines.

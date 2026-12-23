@@ -257,6 +257,9 @@ impl Settings {
         if locked && self.page != Page::About {
             ui.disable();
         }
+        if self.page != Page::Phone {
+            self.phone = Default::default();
+        }
         let config = &mut self.document.config;
         match self.page {
             Page::Appearance => pages::appearance(ui, config),

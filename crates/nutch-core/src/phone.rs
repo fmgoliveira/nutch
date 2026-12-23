@@ -232,7 +232,7 @@ pub struct Phones {
 impl Phones {
     /// Whether the Phone view has something to show.
     pub fn is_present(&self) -> bool {
-        self.pairing || !self.phones.is_empty()
+        !self.phones.is_empty()
     }
 
     /// The one that the island shows: the first in reach.

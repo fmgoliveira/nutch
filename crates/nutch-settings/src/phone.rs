@@ -1,22 +1,142 @@
 //! The Phone page: linking one, and what it may bring over.
 
+use std::time::{Duration, Instant};
+
 use eframe::egui::{RichText, Ui};
 use nutch_core::config::Config;
+use nutch_core::phone_desk::{Desk, Order};
 
 use crate::controls::{choice, divider, row, section, toggle};
 use crate::fields::text;
-use crate::system;
+use crate::phone_link::Talk;
 use crate::theme::palette;
+
+/// How often an island that is not there is looked for.
+const LOOK: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub struct State {
-    /// The island is not running, so it cannot link a phone.
-    unanswered: bool,
+    talk: Option<Talk>,
+    tried: Option<Instant>,
+    /// What the island said last.
+    desk: Desk,
+    /// The phone whose unlinking waits for a second click.
+    armed: Option<String>,
 }
 
+impl State {
+    /// Keeps in touch with the island while this page is open.
+    fn follow(&mut self, ui: &Ui) {
+        if self.talk.as_ref().is_some_and(|talk| !talk.is_alive()) {
+            self.talk = None;
+        }
+        if self.talk.is_none() && self.tried.is_none_or(|at| at.elapsed() >= LOOK) {
+            self.desk = Desk::default();
+            self.talk = Talk::start(ui.ctx());
+            self.tried = Some(Instant::now());
+        }
+        if let Some(desk) = self.talk.as_ref().and_then(Talk::heard) {
+            self.desk = desk;
+        }
+        // Sees an island that came or went.
+        ui.ctx().request_repaint_after(LOOK);
+    }
+
+    fn say(&mut self, order: &Order) {
+        if self.talk.as_ref().is_some_and(|talk| !talk.say(order)) {
+            self.talk = None;
+        }
+    }
+}
+
+/// The linked phones, and linking one.
+fn phones(ui: &mut Ui, state: &mut State) {
+    let desk = state.desk.clone();
+    let mut order = None;
+    for phone in &desk.paired {
+        let level = phone.percent.map(|percent| format!(", battery {percent}%"));
+        let near = if phone.connected {
+            "Linked"
+        } else {
+            "Linked, out of reach"
+        };
+        let help = format!("{near}{}", level.unwrap_or_default());
+        row(ui, PHONE, &phone.name, &help, |ui| {
+            let armed = state.armed.as_ref() == Some(&phone.id);
+            let label = if armed { "Unlink for good?" } else { "Unlink" };
+            if ui.button(label).clicked() {
+                if armed {
+                    state.armed = None;
+                    order = Some(Order::Unpair(phone.id.clone()));
+                } else {
+                    state.armed = Some(phone.id.clone());
+                }
+            }
+        });
+        divider(ui);
+    }
+    if state.talk.is_none() {
+        let help = "Start Nutch, or update it, to link a phone";
+        row(ui, '\u{E7BA}', "Nutch does not answer", help, |_| {});
+    } else if let Some(prompt) = &desk.prompt {
+        let help = if prompt.asked {
+            format!("Does {} show the same code?", prompt.name)
+        } else {
+            format!("Accept on {} if it shows the same code", prompt.name)
+        };
+        row(ui, '\u{E72E}', &prompt.code, &help, |ui| {
+            // From the right.
+            if ui
+                .button(if prompt.asked { "No" } else { "Cancel" })
+                .clicked()
+            {
+                order = Some(Order::Answer(false));
+            }
+            if prompt.asked && ui.button("Yes").clicked() {
+                order = Some(Order::Answer(true));
+            }
+        });
+    } else if desk.pairing {
+        for (id, name) in &desk.nearby {
+            row(ui, PHONE, name, "Found on this network", |ui| {
+                if ui.button("Link").clicked() {
+                    order = Some(Order::Pair(id.clone()));
+                }
+            });
+            divider(ui);
+        }
+        let help = desk.failed.as_deref().unwrap_or("For five minutes");
+        row(ui, '\u{E721}', "Looking for phones\u{2026}", help, |ui| {
+            if ui.button("Stop").clicked() {
+                order = Some(Order::Pairing(false));
+            }
+        });
+        if desk.nearby.is_empty() {
+            for step in [
+                "1. Install KDE Connect on the phone (free) and open it.",
+                "2. Put the phone on the same Wi-Fi or network as this PC.",
+                "3. If Windows asks about Nutch, allow private networks.",
+            ] {
+                ui.label(RichText::new(step).color(palette().dim));
+            }
+        }
+    } else {
+        row(ui, '\u{E710}', "Link a phone", "", |ui| {
+            if ui.button("Link").clicked() {
+                order = Some(Order::Pairing(true));
+            }
+        });
+    }
+    if let Some(order) = order {
+        state.say(&order);
+    }
+}
+
+const PHONE: char = '\u{E8EA}';
 const PATH: f32 = 260.0;
 
 pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
+    state.follow(ui);
     let phone = &mut config.widgets.phone;
     section(ui, "", |ui| {
         toggle(
@@ -27,19 +147,6 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             &mut phone.enabled,
         );
         divider(ui);
-        let help = if state.unanswered {
-            "Nutch is not running"
-        } else {
-            "The island shows the steps"
-        };
-        row(ui, '\u{E710}', "Link a phone", help, |ui| {
-            ui.add_enabled_ui(phone.enabled, |ui| {
-                if ui.button("Link").clicked() {
-                    state.unanswered = !system::link_phone();
-                }
-            });
-        });
-        divider(ui);
         text(
             ui,
             '\u{E7F8}',
@@ -49,6 +156,9 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             PATH,
         );
     });
+    if phone.enabled {
+        section(ui, "Phones", |ui| phones(ui, state));
+    }
     section(ui, "What comes over", |ui| {
         let switches = [
             (

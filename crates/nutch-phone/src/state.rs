@@ -690,7 +690,7 @@ mod tests {
         let mut state = State::new(config::Phone::default(), Vec::new(), Vec::new());
         assert!(!state.phones.is_present());
         assert_eq!(state.command(Command::Pairing(true)), [Step::Open(true)]);
-        assert!(state.phones.is_present());
+        assert!(state.phones.pairing);
         state.event(Event::Nearby {
             id: "s23".into(),
             name: Some("S23".into()),

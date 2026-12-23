@@ -27,6 +27,7 @@ pub mod msg;
 pub mod network;
 pub mod notifications;
 pub mod phone;
+pub mod phone_desk;
 pub mod power;
 pub mod provider;
 pub mod script;

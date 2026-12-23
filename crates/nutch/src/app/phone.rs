@@ -10,19 +10,20 @@ use nutch_core::config::{self, View};
 use nutch_core::island::Event;
 use nutch_core::notifications::{self, Inbox};
 use nutch_core::phone::{self, CallState, Command, News, Phones};
+use nutch_core::phone_desk::{Desk, Order};
 use nutch_core::tokens;
 use nutch_core::wifi::{self, Security};
 use nutch_providers::phone::{self as provider, Link};
 use windows::Win32::UI::WindowsAndMessaging::KillTimer;
 
 use super::{App, WARNING, max_scale};
+use crate::phone_desk;
 use crate::pick_files;
 use crate::system;
 use crate::ui::pages::inbox;
 
 const PHONE: char = '\u{E8EA}';
 const CALL: char = '\u{E717}';
-const LOCK: char = '\u{E72E}';
 const PASTE: char = '\u{E77F}';
 const LINK: char = '\u{E71B}';
 const SENT: char = '\u{E898}';
@@ -65,6 +66,9 @@ pub struct Linked {
     /// The virtual files being written go on to the phone.
     pub sends_saved: bool,
     hotspot: Hotspot,
+    /// The window of the settings app that follows the linking, and what it
+    /// was told last.
+    desk: Option<(isize, Desk)>,
 }
 
 fn is_folder(path: &str) -> bool {
@@ -106,6 +110,43 @@ impl App {
             self.store.phone = Arc::default();
             self.show_inbox();
         }
+        self.tell_desk();
+    }
+
+    /// Does what the settings app asks, and keeps it told.
+    pub(super) fn order_phone(&mut self, window: isize, order: Order) {
+        match order {
+            Order::Watch => {
+                // Nothing said yet, so that it gets an answer in any case.
+                let desk = Desk::new(&self.store.phone);
+                self.phone.desk = phone_desk::tell(window, &desk).then_some((window, desk));
+            }
+            Order::Leave => {
+                self.phone.desk = None;
+                self.pairing_over();
+            }
+            Order::Pairing(on) => self.phone(Command::Pairing(on)),
+            Order::Pair(id) => self.phone(Command::Pair(id)),
+            Order::Answer(yes) => self.phone(Command::Answer(yes)),
+            Order::Unpair(id) => self.phone(Command::Unpair(id)),
+        }
+    }
+
+    fn tell_desk(&mut self) {
+        let Some((window, told)) = &mut self.phone.desk else {
+            return;
+        };
+        let desk = Desk::new(&self.store.phone);
+        if *told == desk {
+            return;
+        }
+        let there = phone_desk::tell(*window, &desk);
+        *told = desk;
+        if !there {
+            // It went without a word.
+            self.phone.desk = None;
+            self.pairing_over();
+        }
     }
 
     fn tell_phone(&self, command: Command) {
@@ -137,11 +178,13 @@ impl App {
                     );
                 }
                 self.phone.pairing = true;
-                self.phone.opens = true;
                 self.watch_phone();
                 self.arm(PAIRING_TIMER, PAIRING_MS);
             }
-            Command::Pairing(false) => self.phone.pairing = false,
+            Command::Pairing(false) => {
+                self.phone.pairing = false;
+                self.stop_timer(PAIRING_TIMER);
+            }
             Command::Read(Some(_)) => self.phone.opens = true,
             _ => {}
         }
@@ -181,8 +224,8 @@ impl App {
         } else {
             self.show_inbox();
         }
-        let ready = self.store.phone.pairing || self.store.phone.reading.is_some();
-        if self.phone.opens && ready {
+        self.tell_desk();
+        if self.phone.opens && self.store.phone.reading.is_some() {
             self.phone.opens = false;
             self.show_phone();
         }
@@ -270,10 +313,8 @@ impl App {
                     },
                 );
             }
-            News::PairAsked { name, code } => {
-                self.phone_card(LOCK, &format!("{name} wants to pair"), &code);
-                self.show_phone();
-            }
+            // The settings app, which let the phone in, asks.
+            News::PairAsked { .. } => {}
             News::Paired(name) => {
                 self.phone.pairing = false;
                 self.stop_timer(PAIRING_TIMER);

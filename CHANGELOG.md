@@ -6,7 +6,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ### Added
 
-- Phone linking, to replace Microsoft Phone Link (D46). Pair a phone that has the free KDE Connect app from the tray menu ("Link a phone") or the new Phone page in Settings, and it links by itself from then on:
+- Phone linking, to replace Microsoft Phone Link (D46). Pair a phone that has the free KDE Connect app on the new Phone page in Settings, and it links by itself from then on:
   - its notifications in the Inbox and as popups, with replies and buttons, dismissed on both ends;
   - low battery warnings (`phone.low`, at 20% by default);
   - the clipboard, both ways;

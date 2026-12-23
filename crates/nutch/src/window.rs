@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MA_NOACTIVATE, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW, RegisterShellHookWindow,
     RegisterWindowMessageW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE,
+    WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_COPYDATA, WM_DISPLAYCHANGE,
     WM_DPICHANGED, WM_MOUSEACTIVATE, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE,
     WM_TIMECHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
@@ -62,9 +62,6 @@ pub const WM_APP_TRAY_MENU: u32 = WM_APP + 11;
 pub const WM_APP_TRAY: u32 = WM_APP + 8;
 /// Posted by a second launch, which then exits.
 pub const WM_APP_SECOND_LAUNCH: u32 = WM_APP + 9;
-/// Posted by the settings app: link a phone. The number is in its `system.rs`
-/// too.
-pub const WM_APP_LINK_PHONE: u32 = WM_APP + 13;
 /// Posted to the controller when the taskbar was recreated.
 pub const WM_APP_TASKBAR: u32 = WM_APP + 10;
 
@@ -365,6 +362,15 @@ unsafe extern "system" fn controller_proc(
             post(hwnd, WM_APP_TRAY_MENU, 0);
         }
         return LRESULT(0);
+    }
+    if message == WM_COPYDATA {
+        // SAFETY: the message being handled is that one.
+        let order = unsafe { crate::phone_desk::read(lparam) };
+        let known = order.is_some();
+        if let Some(order) = order {
+            crate::app::order_phone(wparam.0 as isize, order);
+        }
+        return LRESULT(known.into());
     }
     if message == crate::tray::taskbar_created() {
         post(hwnd, WM_APP_TASKBAR, 0);

@@ -25,7 +25,6 @@ use nutch_core::layout_label;
 use nutch_core::media::Media;
 use nutch_core::msg::Msg;
 use nutch_core::notifications;
-use nutch_core::phone::Command as PhoneCommand;
 use nutch_core::power::{self, Battery};
 use nutch_core::provider::{Demand, Host};
 use nutch_core::sessions;
@@ -1741,7 +1740,6 @@ impl App {
             Command::CloseWindow(handle) => open_app::close_window(handle),
             Command::MinimizeWindow(handle) => open_app::minimize_window(handle),
             Command::Settings => open_settings(None),
-            Command::LinkPhone => self.act(Action::Phone(PhoneCommand::Pairing(true))),
             Command::TogglePause => {
                 self.hidden = !self.hidden;
                 self.rebuild();
@@ -2025,6 +2023,7 @@ impl App {
             Msg::Script(id, output) => self.on_script(id, output),
             Msg::Phone(phones) => self.on_phone(phones),
             Msg::PhoneNews(news) => self.on_phone_news(news),
+            Msg::PhoneOrder(window, order) => self.order_phone(window, order),
             Msg::PhoneFiles(paths) => self.send_to_phone(paths),
             Msg::Debug(text) => log::debug!("{text}"),
         }
@@ -2581,10 +2580,6 @@ impl App {
                     open_settings(None);
                     return true;
                 }
-                window::WM_APP_LINK_PHONE => {
-                    self.act(Action::Phone(PhoneCommand::Pairing(true)));
-                    return true;
-                }
                 window::WM_APP_TASKBAR => {
                     if let Some(tray) = &self.tray {
                         tray.add();
@@ -2763,6 +2758,11 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 fn deliver(msg: Msg) {
     PENDING.with_borrow_mut(|pending| pending.push_back(msg));
     drain();
+}
+
+/// The settings app wants something about linking a phone.
+pub fn order_phone(window: isize, order: nutch_core::phone_desk::Order) {
+    deliver(Msg::PhoneOrder(window, order));
 }
 
 /// Files came into the catch zone of an island. Returns whether it takes them.

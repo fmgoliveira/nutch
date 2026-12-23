@@ -1,22 +1,21 @@
 //! The Phone view (`docs/DESIGN.md#phone`): the linked phone with its battery
 //! and signal, what can be done with it, what it plays and the last texts. A
-//! text or a notification opens over it, to be answered. While a phone is
-//! being paired it shows how, and the code to compare.
+//! text or a notification opens over it, to be answered. Phones are linked and
+//! unlinked in the settings app.
 //!
 //! All of it is one [`Sheet`], drawn only while the island is open.
 
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use nutch_core::action::Action;
-use nutch_core::controls::confirmed;
 use nutch_core::hit::Button;
 use nutch_core::notifications::{ago, since_1601};
-use nutch_core::phone::{Battery, CallState, Command, Phone as Linked, Phones, PlayerAction};
+use nutch_core::phone::{Battery, CallState, Command, Phone as Linked, PlayerAction};
 use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::Result;
 
 use super::Page;
-use super::sheet::{self, Grown, Hit, NO, PAIR, REMOVE, Row, SILENCE, Sheet, Tool, YES};
+use super::sheet::{self, Grown, Hit, Row, SILENCE, Sheet, Tool};
 use crate::ui::{Ctx, container};
 
 const PHONE: char = '\u{E8EA}';
@@ -31,7 +30,6 @@ const PLAY: char = '\u{E768}';
 const PAUSE: char = '\u{E769}';
 const NEXT: char = '\u{E893}';
 const MESSAGE: char = '\u{E8BD}';
-const LOCK: char = '\u{E72E}';
 const UP: char = '\u{E898}';
 const DOWN: char = '\u{E896}';
 
@@ -52,8 +50,6 @@ pub struct Phone {
     grown: Option<Grown>,
     /// The answer being typed.
     entry: Option<(To, String)>,
-    /// The phone whose removal waits for a second click.
-    armed: Option<(String, Instant)>,
     /// What stood last in the conversation, to scroll when it grows.
     last: Option<(i64, usize)>,
     height: f32,
@@ -107,52 +103,142 @@ fn status(phone: &Linked) -> String {
     }
 }
 
-fn pairing(phones: &Phones) -> Vec<Row> {
-    if let Some(prompt) = &phones.prompt {
-        let caption = if prompt.asked {
-            format!("Does {} show this code?", prompt.name)
-        } else {
-            format!("Accept on {} if it shows this code", prompt.name)
-        };
-        return vec![Row::Item {
-            key: "prompt".to_owned(),
-            icon: LOCK,
-            title: prompt.code.clone(),
-            caption,
-            lit: true,
-            buttons: if prompt.asked {
-                vec![YES, NO]
-            } else {
-                vec![NO]
-            },
-        }];
-    }
+fn overview(ctx: &Ctx) -> Vec<Row> {
+    let phones = &ctx.store.phone;
+    let settings = &ctx.config.widgets.phone;
     let mut rows = Vec::new();
-    if let Some(why) = &phones.failed {
-        rows.push(Row::Note(format!("{why}. Try again.")));
+    let Some(phone) = phones.shown() else {
+        return rows;
+    };
+    rows.push(device(phone, true));
+    if phone.connected {
+        let mut tools = vec![Tool {
+            key: "ring",
+            icon: RING,
+            label: "Ring",
+        }];
+        if settings.clipboard {
+            tools.push(Tool {
+                key: "clipboard",
+                icon: PASTE,
+                label: "Send clipboard",
+            });
+        }
+        if settings.files {
+            tools.push(Tool {
+                key: "files",
+                icon: FILES,
+                label: "Send files",
+            });
+        }
+        tools.push(Tool {
+            key: "hotspot",
+            icon: HOTSPOT,
+            label: "Join hotspot",
+        });
+        rows.push(Row::Tools(tools));
+    } else {
+        // On its own hotspot the phone is out of reach until joined.
+        rows.push(Row::Tools(vec![
+            Tool {
+                key: "look",
+                icon: PHONE,
+                label: "Look again",
+            },
+            Tool {
+                key: "hotspot",
+                icon: HOTSPOT,
+                label: "Join hotspot",
+            },
+        ]));
     }
-    for (id, name) in &phones.nearby {
+    if let Some(call) = &phone.call {
+        let ringing = call.state == CallState::Ringing;
         rows.push(Row::Item {
-            key: format!("x:{id}"),
-            icon: PHONE,
-            title: name.clone(),
-            caption: "Click to pair".to_owned(),
-            lit: false,
-            buttons: vec![PAIR],
+            key: "call".to_owned(),
+            icon: CALL,
+            title: call.who.clone(),
+            caption: if ringing { "Calling" } else { "On the phone" }.to_owned(),
+            lit: ringing,
+            buttons: if ringing { vec![SILENCE] } else { Vec::new() },
         });
     }
-    if phones.nearby.is_empty() {
-        for step in [
-            "1. Install KDE Connect on the phone and open it",
-            "2. Put the phone on the same network as this PC",
-            "3. If Windows asks, allow Nutch on private networks",
-            "Looking for phones\u{2026}",
-        ] {
-            rows.push(Row::Note(step.to_owned()));
-        }
+    for transfer in &phones.transfers {
+        let icon = if transfer.sending { UP } else { DOWN };
+        let way = if transfer.sending {
+            "Sending"
+        } else {
+            "Receiving"
+        };
+        let caption = match transfer.percent {
+            Some(percent) => format!("{way} \u{b7} {percent}%"),
+            None => way.to_owned(),
+        };
+        rows.push(item(
+            format!("f:{}", transfer.id),
+            icon,
+            &transfer.name,
+            caption,
+        ));
     }
-    rows.push(Row::Pills(vec![("stop".to_owned(), "Cancel".to_owned())]));
+    if let Some(player) = &phone.player
+        && !(player.title.is_empty() && player.artist.is_empty())
+    {
+        let mut buttons = Vec::new();
+        if player.can_previous {
+            buttons.push(PREVIOUS);
+        }
+        buttons.push(if player.playing { PAUSE } else { PLAY });
+        if player.can_next {
+            buttons.push(NEXT);
+        }
+        rows.push(Row::Item {
+            key: "player".to_owned(),
+            icon: MUSIC,
+            title: player.title.clone(),
+            caption: if player.artist.is_empty() {
+                player.name.clone()
+            } else {
+                player.artist.clone()
+            },
+            lit: false,
+            buttons,
+        });
+    }
+    let mut texts: Vec<_> = phone.texts.values().collect();
+    texts.sort_by_key(|text| std::cmp::Reverse(text.time));
+    if !texts.is_empty() {
+        rows.push(Row::Section("Texts".to_owned()));
+    }
+    for text in texts.into_iter().take(TEXTS) {
+        let when = ago(since_1601(text.time), now());
+        let body = nutch_core::notifications::flat(&words(&text.body, text.attachments));
+        let body = if text.sent {
+            format!("{when} \u{b7} You: {body}")
+        } else {
+            format!("{when} \u{b7} {body}")
+        };
+        let key = format!("t:{}", text.thread);
+        rows.push(item(key, MESSAGE, &phones.people(text), body));
+    }
+    let others = phones.phones.iter().filter(|other| other.id != phone.id);
+    let others: Vec<Row> = others.map(|other| device(other, false)).collect();
+    if !others.is_empty() {
+        rows.push(Row::Section("Other phones".to_owned()));
+        rows.extend(others);
+    }
     rows
+}
+
+fn device(phone: &Linked, shown: bool) -> Row {
+    Row::Item {
+        key: format!("p:{}", phone.id),
+        icon: PHONE,
+        title: phone.name.clone(),
+        caption: status(phone),
+        lit: shown && phone.connected,
+        buttons: Vec::new(),
+    }
 }
 
 impl Phone {
@@ -163,19 +249,12 @@ impl Phone {
             root,
             grown: None,
             entry: None,
-            armed: None,
             last: None,
             height: size.min_height,
             open: false,
         };
         page.update(ctx)?;
         Ok(page)
-    }
-
-    fn is_armed(&self, id: &str) -> bool {
-        self.armed.as_ref().is_some_and(|(armed, since)| {
-            armed == id && confirmed(Some(0), since.elapsed().as_millis() as u64)
-        })
     }
 
     fn field(&self, to: To, hint: &str) -> Row {
@@ -225,17 +304,7 @@ impl Phone {
             (MESSAGE, people.unwrap_or_default(), rows)
         } else {
             back = false;
-            let rows = if phones.pairing {
-                pairing(phones)
-            } else {
-                self.overview(ctx)
-            };
-            let title = if phones.pairing {
-                "Link a phone"
-            } else {
-                "Phone"
-            };
-            (PHONE, title.to_owned(), rows)
+            (PHONE, "Phone".to_owned(), overview(ctx))
         };
         Sheet {
             view: true,
@@ -246,152 +315,6 @@ impl Phone {
             refresh: false,
             gear: !back,
             rows,
-        }
-    }
-
-    fn overview(&self, ctx: &Ctx) -> Vec<Row> {
-        let phones = &ctx.store.phone;
-        let settings = &ctx.config.widgets.phone;
-        let mut rows = Vec::new();
-        let Some(phone) = phones.shown() else {
-            return rows;
-        };
-        rows.push(self.device(phone, true));
-        if phone.connected {
-            let mut tools = vec![Tool {
-                key: "ring",
-                icon: RING,
-                label: "Ring",
-            }];
-            if settings.clipboard {
-                tools.push(Tool {
-                    key: "clipboard",
-                    icon: PASTE,
-                    label: "Send clipboard",
-                });
-            }
-            if settings.files {
-                tools.push(Tool {
-                    key: "files",
-                    icon: FILES,
-                    label: "Send files",
-                });
-            }
-            tools.push(Tool {
-                key: "hotspot",
-                icon: HOTSPOT,
-                label: "Join hotspot",
-            });
-            rows.push(Row::Tools(tools));
-        } else {
-            // On its own hotspot the phone is out of reach until joined.
-            rows.push(Row::Tools(vec![
-                Tool {
-                    key: "look",
-                    icon: PHONE,
-                    label: "Look again",
-                },
-                Tool {
-                    key: "hotspot",
-                    icon: HOTSPOT,
-                    label: "Join hotspot",
-                },
-            ]));
-        }
-        if let Some(call) = &phone.call {
-            let ringing = call.state == CallState::Ringing;
-            rows.push(Row::Item {
-                key: "call".to_owned(),
-                icon: CALL,
-                title: call.who.clone(),
-                caption: if ringing { "Calling" } else { "On the phone" }.to_owned(),
-                lit: ringing,
-                buttons: if ringing { vec![SILENCE] } else { Vec::new() },
-            });
-        }
-        for transfer in &phones.transfers {
-            let icon = if transfer.sending { UP } else { DOWN };
-            let way = if transfer.sending {
-                "Sending"
-            } else {
-                "Receiving"
-            };
-            let caption = match transfer.percent {
-                Some(percent) => format!("{way} \u{b7} {percent}%"),
-                None => way.to_owned(),
-            };
-            rows.push(item(
-                format!("f:{}", transfer.id),
-                icon,
-                &transfer.name,
-                caption,
-            ));
-        }
-        if let Some(player) = &phone.player
-            && !(player.title.is_empty() && player.artist.is_empty())
-        {
-            let mut buttons = Vec::new();
-            if player.can_previous {
-                buttons.push(PREVIOUS);
-            }
-            buttons.push(if player.playing { PAUSE } else { PLAY });
-            if player.can_next {
-                buttons.push(NEXT);
-            }
-            rows.push(Row::Item {
-                key: "player".to_owned(),
-                icon: MUSIC,
-                title: player.title.clone(),
-                caption: if player.artist.is_empty() {
-                    player.name.clone()
-                } else {
-                    player.artist.clone()
-                },
-                lit: false,
-                buttons,
-            });
-        }
-        let mut texts: Vec<_> = phone.texts.values().collect();
-        texts.sort_by_key(|text| std::cmp::Reverse(text.time));
-        if !texts.is_empty() {
-            rows.push(Row::Section("Texts".to_owned()));
-        }
-        for text in texts.into_iter().take(TEXTS) {
-            let when = ago(since_1601(text.time), now());
-            let body = nutch_core::notifications::flat(&words(&text.body, text.attachments));
-            let body = if text.sent {
-                format!("{when} \u{b7} You: {body}")
-            } else {
-                format!("{when} \u{b7} {body}")
-            };
-            let key = format!("t:{}", text.thread);
-            rows.push(item(key, MESSAGE, &phones.people(text), body));
-        }
-        let others = phones.phones.iter().filter(|other| other.id != phone.id);
-        let others: Vec<Row> = others.map(|other| self.device(other, false)).collect();
-        if !others.is_empty() {
-            rows.push(Row::Section("Other phones".to_owned()));
-            rows.extend(others);
-        }
-        rows.push(Row::Pills(vec![(
-            "pair".to_owned(),
-            "Link another phone".to_owned(),
-        )]));
-        rows
-    }
-
-    fn device(&self, phone: &Linked, shown: bool) -> Row {
-        Row::Item {
-            key: format!("p:{}", phone.id),
-            icon: PHONE,
-            title: phone.name.clone(),
-            caption: if self.is_armed(&phone.id) {
-                "Click the bin again to unlink it".to_owned()
-            } else {
-                status(phone)
-            },
-            lit: shown && phone.connected,
-            buttons: vec![REMOVE],
         }
     }
 
@@ -418,8 +341,6 @@ impl Phone {
         let phones = &ctx.store.phone;
         let ask = |command| Some(Action::Phone(command));
         match (key, button) {
-            ("prompt", Some(YES)) => return ask(Command::Answer(true)),
-            ("prompt", Some(NO)) => return ask(Command::Answer(false)),
             ("call", Some(SILENCE)) => return ask(Command::Silence),
             ("player", Some(button)) => {
                 return ask(Command::Player(match button {
@@ -433,8 +354,6 @@ impl Phone {
             ("files", _) => return ask(Command::PickFiles),
             ("hotspot", _) => return ask(Command::Hotspot),
             ("look", _) => return ask(Command::Seek),
-            ("pair", _) => return ask(Command::Pairing(true)),
-            ("stop", _) => return ask(Command::Pairing(false)),
             ("dismiss", _) => {
                 self.entry = None;
                 return ask(Command::Dismiss(phones.reading.into_iter().collect()));
@@ -451,21 +370,12 @@ impl Phone {
             _ => {}
         }
         let (kind, rest) = key.split_once(':')?;
-        match (kind, button) {
-            ("x", _) => ask(Command::Pair(rest.to_owned())),
-            ("t", _) => ask(Command::Conversation(rest.parse().ok())),
-            ("a", _) => ask(Command::Press {
+        match kind {
+            "t" => ask(Command::Conversation(rest.parse().ok())),
+            "a" => ask(Command::Press {
                 number: phones.reading?,
                 name: rest.to_owned(),
             }),
-            ("p", Some(REMOVE)) => {
-                if self.is_armed(rest) {
-                    self.armed = None;
-                    return ask(Command::Unpair(rest.to_owned()));
-                }
-                self.armed = Some((rest.to_owned(), Instant::now()));
-                Some(Action::Redraw)
-            }
             _ => None,
         }
     }
@@ -610,7 +520,6 @@ impl Page for Phone {
 
     fn rest(&mut self) {
         self.entry = None;
-        self.armed = None;
     }
 
     fn tiles(&self) -> Vec<Visual> {

@@ -49,7 +49,6 @@ pub enum Command {
     OpenConfigFolder,
     OpenLogs,
     ClearShelf,
-    LinkPhone,
     Quit,
     /// For a window of the Apps view, by its handle.
     CloseWindow(isize),
@@ -108,7 +107,6 @@ fn items(menu: Menu) -> Vec<Item> {
                     checked: paused,
                     ..item(Command::TogglePause, '\u{E769}', "Pause", 'p')
                 },
-                item(Command::LinkPhone, '\u{E8EA}', "Link a phone", 'k'),
                 item(Command::Reload, '\u{E72C}', "Reload config", 'r'),
                 item(
                     Command::OpenConfigFolder,

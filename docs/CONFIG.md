@@ -137,7 +137,7 @@ The `shelf`, `claude` and `call` views exist only while the shelf holds files, a
 
 ## Phone
 
-Nutch links with an Android phone or an iPhone through the free KDE Connect app on it (D46). "Link a phone" in the tray menu or on the settings app's Phone page lets phones on the same network in for five minutes; both sides then show the same 8-character code. From then on the phone links by itself whenever it is in reach. The keys and the pairings are in `%LOCALAPPDATA%\nutch`. Windows may ask once to let Nutch through the firewall (UDP 1716, TCP 1716 to 1764); allow it on private networks. The KDE Connect program for Windows answers on the same port, so close it.
+Nutch links with an Android phone or an iPhone through the free KDE Connect app on it (D46). "Link" on the settings app's Phone page lets phones on the same network in for five minutes, or until the page is left. Pick the phone there, or the PC on the phone; both sides then show the same 8-character code. The page also unlinks a phone. From then on the phone links by itself whenever it is in reach. The keys and the pairings are in `%LOCALAPPDATA%\nutch`. Windows may ask once to let Nutch through the firewall (UDP 1716, TCP 1716 to 1764); allow it on private networks. The KDE Connect program for Windows answers on the same port, so close it.
 
 With no phone linked nothing of this runs. With one, `widgets.phone` says what comes over:
 
