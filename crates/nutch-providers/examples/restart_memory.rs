@@ -57,6 +57,14 @@ fn provider(name: &str) -> Option<Box<dyn Provider>> {
 
 fn main() {
     let name = std::env::args().nth(1).unwrap_or_default();
+    // Without it the multithreaded apartment ends with a provider's last
+    // thread; `bare` as a second argument shows what that does.
+    if std::env::args().nth(2).as_deref() != Some("bare") {
+        // SAFETY: held until the process ends.
+        if let Err(err) = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() } {
+            println!("{err}");
+        }
+    }
     let (tx, rx) = mpsc::channel();
     // Nothing piles up here.
     std::thread::spawn(move || for _ in rx {});
