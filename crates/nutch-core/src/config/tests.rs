@@ -232,6 +232,7 @@ fn a_view_that_comes_on_its_own_can_be_hidden_and_shown_again() {
             View::Home,
             View::Tray,
             View::Controls,
+            View::Phone,
             View::Shelf,
             View::Claude
         ]
@@ -245,4 +246,37 @@ fn a_view_that_comes_on_its_own_can_be_hidden_and_shown_again() {
     // Another view is only left out of the list.
     profile.arrange_view(View::Home, None);
     assert!(profile.hidden_views.is_empty() && !profile.views.contains(&View::Home));
+}
+
+#[test]
+fn the_key_held_decides_where_a_drag_goes() {
+    let drag = PhoneDrag::default();
+    assert!(!drag.is_for_phone(false, false));
+    assert!(drag.is_for_phone(true, false));
+    assert!(!drag.is_for_phone(false, true));
+    let swapped = PhoneDrag {
+        shelf: DragKey::Shift,
+        phone: DragKey::None,
+    };
+    assert!(swapped.is_for_phone(false, false));
+    assert!(!swapped.is_for_phone(false, true));
+    // Neither is what was asked for, and the shelf is the harmless one.
+    assert!(!swapped.is_for_phone(true, false));
+    let same = "widgets:\n  phone:\n    drag: { shelf: ctrl, phone: ctrl }\n";
+    assert!(Config::parse(same).is_err());
+}
+
+#[test]
+fn the_phone_view_comes_with_a_phone() {
+    let views = [View::Home, View::Controls];
+    let present = |phone| Present {
+        phone,
+        media: true,
+        ..Present::default()
+    };
+    assert_eq!(shown_views(&views, &[], present(false)), views);
+    let shown = shown_views(&views, &[], present(true));
+    assert_eq!(shown, [View::Home, View::Controls, View::Phone]);
+    let hidden = shown_views(&views, &[View::Phone], present(true));
+    assert_eq!(hidden, views);
 }

@@ -151,6 +151,8 @@ pub struct Store {
     pub call: Option<crate::call::Call>,
     /// The icon of the app of the call.
     pub call_icon: Option<Arc<Pixels>>,
+    /// The linked phones.
+    pub phone: Arc<crate::phone::Phones>,
     /// Claude Code's sessions, as its hooks report them.
     pub sessions: crate::sessions::Sessions,
     /// The last thing each script widget said, by id.

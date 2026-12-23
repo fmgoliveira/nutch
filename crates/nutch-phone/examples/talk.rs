@@ -56,6 +56,7 @@ fn main() -> std::io::Result<()> {
     let options = Options {
         name: "Nutch talk".into(),
         downloads: folder.join("files"),
+            files: true,
         folder,
     };
     let service = Service::start(options, Print)?;

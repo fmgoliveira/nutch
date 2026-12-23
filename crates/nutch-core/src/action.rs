@@ -57,6 +57,8 @@ pub enum Action {
     RemoveFromShelf(u64),
     /// Open this one with its app.
     OpenShelved(u64),
+    /// Something for the linked phone.
+    Phone(crate::phone::Command),
     /// Bring up the window this Claude Code session runs in.
     FocusSession(String),
     /// Bring this window forward, restoring it if minimized.

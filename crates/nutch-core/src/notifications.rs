@@ -171,6 +171,12 @@ pub fn ago(created: i64, now: u64) -> String {
     }
 }
 
+/// Milliseconds since 1970 in the unit [`ago`] takes.
+pub fn since_1601(ms: i64) -> i64 {
+    ms.saturating_mul(10_000)
+        .saturating_add(EPOCH * 10_000_000)
+}
+
 /// The title and the body of a toast's text lines, each on one line.
 pub fn lines(texts: &[String]) -> (String, String) {
     let mut texts = texts
@@ -183,7 +189,7 @@ pub fn lines(texts: &[String]) -> (String, String) {
 }
 
 /// On one line.
-fn flat(text: &str) -> String {
+pub fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

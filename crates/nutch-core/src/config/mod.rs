@@ -303,6 +303,8 @@ pub enum View {
     Shelf,
     /// The open app windows, as the taskbar would list them.
     Apps,
+    /// The linked phone.
+    Phone,
 }
 
 /// What there is to show right now, which decides the views offered.
@@ -316,13 +318,15 @@ pub struct Present {
     pub call: bool,
     /// The shelf holds files.
     pub shelf: bool,
+    /// A phone is paired, or being paired.
+    pub phone: bool,
 }
 
 /// The views an island offers right now. While no player has anything loaded,
 /// Home shows the month, so the Calendar view beside it is left out. The
 /// Controls view holds the tray, so a Tray view beside it is left out too.
-/// The Shelf and Claude views exist only while there are files or a session,
-/// and then also in a profile that does not list them, after the others. So
+/// The Phone, Shelf and Claude views exist only while there is a linked phone,
+/// files or a session, and then also in a profile that does not list them, after the others. So
 /// does the Call view while a call is on, but before the others. A view in
 /// `hidden` is left out.
 pub fn shown_views(views: &[View], hidden: &[View], present: Present) -> Vec<View> {
@@ -336,7 +340,11 @@ pub fn shown_views(views: &[View], hidden: &[View], present: Present) -> Vec<Vie
         .filter(|&view| view != View::Claude || present.claude)
         .filter(|&view| view != View::Call || present.call)
         .filter(|&view| view != View::Shelf || present.shelf)
+        .filter(|&view| view != View::Phone || present.phone)
         .collect();
+    if present.phone && !shown.contains(&View::Phone) {
+        shown.push(View::Phone);
+    }
     if present.shelf && !shown.contains(&View::Shelf) {
         shown.push(View::Shelf);
     }
@@ -351,7 +359,7 @@ pub fn shown_views(views: &[View], hidden: &[View], present: Present) -> Vec<Vie
 }
 
 /// The views that come on their own while they have something to show.
-pub const OWN_VIEWS: [View; 3] = [View::Call, View::Shelf, View::Claude];
+pub const OWN_VIEWS: [View; 4] = [View::Call, View::Phone, View::Shelf, View::Claude];
 
 impl Profile {
     /// The views in the order they would show with everything present.
@@ -361,7 +369,7 @@ impl Profile {
         if !views.contains(&View::Call) {
             views.insert(0, View::Call);
         }
-        for view in [View::Shelf, View::Claude] {
+        for view in [View::Phone, View::Shelf, View::Claude] {
             if !views.contains(&view) {
                 views.push(view);
             }
@@ -391,7 +399,7 @@ pub struct Profile {
     pub compact: CompactSlots,
     pub views: Vec<View>,
     /// Views never shown here, for those that come on their own: `call`,
-    /// `shelf` and `claude`.
+    /// `phone`, `shelf` and `claude`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hidden_views: Vec<View>,
 }
@@ -476,6 +484,14 @@ pub struct Activities {
     #[serde(rename = "call.ended")]
     pub call_ended: ActivityOverride,
     pub notification: ActivityOverride,
+    #[serde(rename = "phone.notification")]
+    pub phone_notification: ActivityOverride,
+    #[serde(rename = "phone.low")]
+    pub phone_low: ActivityOverride,
+    #[serde(rename = "phone.call")]
+    pub phone_call: ActivityOverride,
+    #[serde(rename = "phone.info")]
+    pub phone_info: ActivityOverride,
     #[serde(rename = "updates.available")]
     pub updates_available: ActivityOverride,
     #[serde(rename = "language.changed")]
@@ -638,6 +654,85 @@ impl Default for Shelf {
             remove_on_drag_out: RemoveOnDragOut::Moved,
             max_items: 50,
             max_saved_mb: 1024,
+        }
+    }
+}
+
+/// The key held during a file drag. Alt is not among them: it makes the island
+/// see-through.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum DragKey {
+    #[default]
+    None,
+    Ctrl,
+    Shift,
+}
+
+/// Which key sends a dragged file where. Not the same for both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct PhoneDrag {
+    pub shelf: DragKey,
+    pub phone: DragKey,
+}
+
+impl Default for PhoneDrag {
+    fn default() -> Self {
+        PhoneDrag {
+            shelf: DragKey::None,
+            phone: DragKey::Ctrl,
+        }
+    }
+}
+
+impl PhoneDrag {
+    /// Whether a drag with these keys down is for the phone. A key that means
+    /// neither is the shelf.
+    pub fn is_for_phone(&self, ctrl: bool, shift: bool) -> bool {
+        let down = |key| match key {
+            DragKey::None => !ctrl && !shift,
+            DragKey::Ctrl => ctrl,
+            DragKey::Shift => shift,
+        };
+        down(self.phone) && !(down(self.shelf) && self.shelf != DragKey::None)
+    }
+}
+
+/// The linked phone (D46). Nothing of it runs until one is paired.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Phone {
+    pub enabled: bool,
+    /// How the phone shows this computer; empty for the computer's name.
+    pub name: String,
+    pub notifications: bool,
+    pub clipboard: bool,
+    pub files: bool,
+    pub music: bool,
+    pub texts: bool,
+    pub calls: bool,
+    /// Where files from the phone go; empty for the Downloads folder.
+    pub downloads: String,
+    /// The Wi-Fi name of the phone's hotspot; empty for the phone's own name.
+    pub hotspot: String,
+    pub drag: PhoneDrag,
+}
+
+impl Default for Phone {
+    fn default() -> Self {
+        Phone {
+            enabled: true,
+            name: String::new(),
+            notifications: true,
+            clipboard: true,
+            files: true,
+            music: true,
+            texts: true,
+            calls: true,
+            downloads: String::new(),
+            hotspot: String::new(),
+            drag: PhoneDrag::default(),
         }
     }
 }
@@ -1034,6 +1129,7 @@ pub struct Widgets {
     pub claude: Claude,
     pub call: Call,
     pub shelf: Shelf,
+    pub phone: Phone,
     pub weather: Weather,
     pub stats: Stats,
     pub traffic: Traffic,
@@ -1100,7 +1196,7 @@ fn script_interval() -> Dur {
 }
 
 /// The widget names that are Nutch's own, which a script cannot take.
-pub const WIDGET_NAMES: [&str; 14] = [
+pub const WIDGET_NAMES: [&str; 16] = [
     "workspaces",
     "media",
     "active_window",
@@ -1110,6 +1206,8 @@ pub const WIDGET_NAMES: [&str; 14] = [
     "language",
     "battery",
     "shelf",
+    "phone_battery",
+    "phone_badge",
     "claude",
     "cpu",
     "ram",
@@ -1237,6 +1335,12 @@ impl Config {
         }
         if !(1..=200).contains(&shelf.max_items) {
             return Err(ConfigError::new("widgets.shelf.max_items must be 1 to 200"));
+        }
+        let drag = &self.widgets.phone.drag;
+        if drag.shelf == drag.phone {
+            return Err(ConfigError::new(
+                "widgets.phone.drag: shelf and phone need different keys",
+            ));
         }
         Hotkey::parse(&self.widgets.call.mute_hotkey).map_err(ConfigError::new)?;
         let sessions = &self.widgets.claude.sessions;

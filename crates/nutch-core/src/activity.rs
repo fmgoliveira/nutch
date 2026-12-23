@@ -30,6 +30,14 @@ pub enum Kind {
     /// Files were parked on the shelf, or could not be.
     ShelfAdded,
     Notification,
+    /// A notification of the phone's.
+    PhoneNotification,
+    /// The phone's battery ran down to a level of `at`.
+    PhoneLow,
+    /// The phone rings, or a call was missed.
+    PhoneCall,
+    /// The phone paired, or sent or got something.
+    PhoneInfo,
     /// The daily word on pending updates.
     UpdatesAvailable,
     LanguageChanged,
@@ -137,6 +145,16 @@ pub fn rules(kind: Kind, config: &Config) -> Option<(u8, u64)> {
         Kind::CallEnded => (&a.call_ended, true, p.media, 3000),
         Kind::ShelfAdded => (&a.shelf_added, true, p.media, 1500),
         Kind::Notification => (&a.notification, true, p.notification, ms.notification),
+        Kind::PhoneNotification => (
+            &a.phone_notification,
+            true,
+            p.notification,
+            ms.notification,
+        ),
+        Kind::PhoneLow => (&a.phone_low, true, p.warning, ms.notification),
+        // Long enough to look for the phone.
+        Kind::PhoneCall => (&a.phone_call, true, p.warning, 10_000),
+        Kind::PhoneInfo => (&a.phone_info, true, p.media, 3000),
         Kind::UpdatesAvailable => (&a.updates_available, true, p.info, ms.notification),
         Kind::LanguageChanged => (&a.language_changed, true, p.info, ms.hud),
         Kind::LockKeys => (&a.keyboard_lock_keys, true, p.hud, 2000),

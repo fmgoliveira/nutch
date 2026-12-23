@@ -76,6 +76,10 @@ pub enum Msg {
     ClaudeSession(crate::sessions::Hook, Vec<u32>),
     /// What a script widget said, or, without an id, only an announcement.
     Script(Option<String>, crate::script::Output),
+    /// The linked phones and what they show.
+    Phone(Arc<crate::phone::Phones>),
+    /// Something of a phone's worth a popup.
+    PhoneNews(crate::phone::News),
     /// From the fake provider of debug builds.
     Debug(String),
 }

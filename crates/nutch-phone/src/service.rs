@@ -74,7 +74,8 @@ pub enum Event {
         id: String,
         message: Message,
     },
-    /// The picture that goes with a hash in a notification.
+    /// The picture that goes with a hash in a notification, or nothing if it
+    /// could not be had.
     Icon {
         hash: String,
         png: Vec<u8>,
@@ -90,6 +91,7 @@ pub enum Event {
     /// It arrived here, or, without a path, at the phone.
     FileDone {
         transfer: u64,
+        name: String,
         path: Option<PathBuf>,
     },
     FileFailed {
@@ -115,6 +117,8 @@ pub struct Options {
     pub folder: PathBuf,
     /// Where files from the phone go.
     pub downloads: PathBuf,
+    /// Whether files are taken at all.
+    pub files: bool,
 }
 
 /// A link and how far pairing is.
@@ -129,6 +133,7 @@ struct Shared {
     host: Box<dyn Host>,
     name: String,
     downloads: PathBuf,
+    files_wanted: bool,
     ours: Ours,
     id: String,
     /// The port phones call.
@@ -199,6 +204,7 @@ impl Service {
             host: Box::new(host),
             name: options.name,
             downloads: options.downloads,
+            files_wanted: options.files,
             ours: Ours {
                 certificate: store.kept.certificate.clone(),
                 key: store.kept.key.clone(),
@@ -656,14 +662,24 @@ impl Shared {
                 id: id.clone(),
                 message,
             });
-            if let (Some(hash), Some(payload)) = (hash, packet.payload) {
+            let Some(hash) = hash else { return };
+            let none = Event::Icon {
+                hash: hash.clone(),
+                png: Vec::new(),
+            };
+            let fetching = packet.payload.is_some_and(|payload| {
                 self.fetch(link, move |shared, link| {
                     let (ours, from) = (&shared.ours, link.address);
-                    match transfer::fetch(ours, from, payload, &link.certificate, MOST_ICON) {
-                        Ok(png) => shared.tell(Event::Icon { hash, png }),
-                        Err(err) => log::debug!("phone: an icon: {err}"),
-                    }
-                });
+                    let png = transfer::fetch(ours, from, payload, &link.certificate, MOST_ICON);
+                    let png = png.inspect_err(|err| log::debug!("phone: an icon: {err}"));
+                    shared.tell(Event::Icon {
+                        hash,
+                        png: png.unwrap_or_default(),
+                    });
+                })
+            });
+            if !fetching {
+                self.tell(none);
             }
         }
     }
@@ -694,7 +710,7 @@ impl Shared {
     }
 
     fn take_file(self: &Arc<Self>, link: &Arc<Link>, packet: &Packet) {
-        let Some(payload) = packet.payload else {
+        let Some(payload) = packet.payload.filter(|_| self.files_wanted) else {
             return;
         };
         let name = packet.text("filename").unwrap_or("file").to_owned();
@@ -730,6 +746,7 @@ impl Shared {
             shared.tell(match received {
                 Ok(path) => Event::FileDone {
                     transfer,
+                    name: name.clone(),
                     path: Some(path),
                 },
                 Err(err) => {
@@ -1036,6 +1053,7 @@ fn send_files(shared: &Weak<Shared>, waiting: &Receiver<Outgoing>) {
         shared.tell(match shared.give_file(&out) {
             Ok(()) => Event::FileDone {
                 transfer,
+                name: file_name(&out.file),
                 path: None,
             },
             Err(err) => {

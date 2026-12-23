@@ -26,6 +26,10 @@ const TEXT_THREADS: &str = "kdeconnect.sms.request_conversations";
 const TEXT_THREAD: &str = "kdeconnect.sms.request_conversation";
 const CALL: &str = "kdeconnect.telephony";
 const CALL_MUTE: &str = "kdeconnect.telephony.request_mute";
+const CONTACT_IDS: &str = "kdeconnect.contacts.response_uids_timestamps";
+const CONTACT_IDS_REQUEST: &str = "kdeconnect.contacts.request_all_uids_timestamps";
+const CONTACTS: &str = "kdeconnect.contacts.response_vcards";
+const CONTACTS_REQUEST: &str = "kdeconnect.contacts.request_vcards_by_uid";
 const PING: &str = "kdeconnect.ping";
 
 /// What this computer takes.
@@ -40,6 +44,8 @@ pub const INCOMING: &[&str] = &[
     PLAYER,
     TEXTS,
     CALL,
+    CONTACT_IDS,
+    CONTACTS,
     PING,
 ];
 
@@ -58,6 +64,8 @@ pub const OUTGOING: &[&str] = &[
     TEXT_THREADS,
     TEXT_THREAD,
     CALL_MUTE,
+    CONTACT_IDS_REQUEST,
+    CONTACTS_REQUEST,
     PING,
 ];
 
@@ -78,6 +86,9 @@ pub enum Message {
     Player(Player),
     Texts(Vec<Text>),
     Call(Call),
+    ContactIds(Vec<String>),
+    /// Names, each with its phone numbers.
+    Contacts(Vec<(String, Vec<String>)>),
     Ping(Option<String>),
 }
 
@@ -114,6 +125,8 @@ pub enum Request {
     },
     /// Silences the call that rings.
     Silence,
+    ContactIds,
+    Contacts(Vec<String>),
 }
 
 impl Request {
@@ -161,6 +174,8 @@ impl Request {
                 }
             }
             Self::Silence => Packet::new(CALL_MUTE),
+            Self::ContactIds => Packet::new(CONTACT_IDS_REQUEST),
+            Self::Contacts(ids) => Packet::new(CONTACTS_REQUEST).with("uids", ids.clone()),
         }
     }
 }
@@ -196,9 +211,7 @@ pub fn read(packet: &Packet) -> Option<Message> {
             _ => None,
         },
         PLAYER if packet.body.contains_key("playerList") => {
-            let names = packet.list("playerList").iter();
-            let names = names.filter_map(Value::as_str).map(str::to_owned);
-            Some(Message::Players(names.collect()))
+            Some(Message::Players(strings(packet, "playerList")))
         }
         PLAYER if !packet.flag("transferringAlbumArt") => Some(Message::Player(Player {
             name: packet.text("player")?.to_owned(),
@@ -213,6 +226,12 @@ pub fn read(packet: &Packet) -> Option<Message> {
             Some(Message::Texts(texts))
         }
         CALL => call(packet),
+        CONTACT_IDS => Some(Message::ContactIds(strings(packet, "uids"))),
+        CONTACTS => {
+            let ids = strings(packet, "uids");
+            let cards = ids.iter().filter_map(|id| contact(packet.text(id)?));
+            Some(Message::Contacts(cards.collect()))
+        }
         PING => Some(Message::Ping(packet.text("message").map(str::to_owned))),
         _ => None,
     }
@@ -220,6 +239,64 @@ pub fn read(packet: &Packet) -> Option<Message> {
 
 fn field(packet: &Packet, key: &str) -> String {
     packet.text(key).unwrap_or_default().to_owned()
+}
+
+fn strings(packet: &Packet, key: &str) -> Vec<String> {
+    let list = packet.list(key).iter();
+    list.filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+/// The name and the numbers of a vCard; its other lines, pictures among
+/// them, are left alone.
+fn contact(card: &str) -> Option<(String, Vec<String>)> {
+    let mut name = None;
+    let mut numbers = Vec::new();
+    for line in card.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let mut parts = key.split(';');
+        // A group can stand in front, as in `item1.TEL`.
+        let kind = parts.next().unwrap_or_default();
+        let kind = kind.rsplit('.').next().unwrap_or_default();
+        let quoted = parts.any(|part| part.to_ascii_uppercase().contains("QUOTED-PRINTABLE"));
+        if kind.eq_ignore_ascii_case("FN") {
+            let value = if quoted {
+                unquote(value)
+            } else {
+                value.to_owned()
+            };
+            name = Some(value.replace("\\,", ",").replace("\\;", ";"));
+        } else if kind.eq_ignore_ascii_case("TEL") {
+            numbers.push(value.trim_start_matches("tel:").to_owned());
+        }
+    }
+    let name = name.filter(|name| !name.trim().is_empty())?;
+    (!numbers.is_empty()).then_some((name, numbers))
+}
+
+/// Android writes names with accents as quoted-printable UTF-8.
+fn unquote(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&byte, after)) = rest.split_first() {
+        let code = after
+            .get(..2)
+            .filter(|_| byte == b'=')
+            .and_then(|code| std::str::from_utf8(code).ok())
+            .and_then(|code| u8::from_str_radix(code, 16).ok());
+        match code {
+            Some(code) => {
+                bytes.push(code);
+                rest = &after[2..];
+            }
+            None => {
+                bytes.push(byte);
+                rest = after;
+            }
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 pub fn is_web(url: &str) -> bool {
@@ -258,9 +335,9 @@ fn notification(packet: &Packet) -> Option<Message> {
     if title.is_empty() {
         title.clone_from(&app);
     }
-    let actions = packet.list("actions").iter();
     Some(Message::Notification(Notification {
         id,
+        number: 0,
         app,
         title,
         text,
@@ -271,10 +348,7 @@ fn notification(packet: &Packet) -> Option<Message> {
             .text("requestReplyId")
             .filter(|id| !id.is_empty())
             .map(str::to_owned),
-        actions: actions
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect(),
+        actions: strings(packet, "actions"),
         icon: packet.text("payloadHash").map(str::to_owned),
     }))
 }
@@ -429,5 +503,19 @@ mod tests {
             let kind = request.packet().kind;
             assert!(OUTGOING.contains(&kind.as_str()), "{kind}");
         }
+    }
+
+    #[test]
+    fn reads_contacts() {
+        let packet = Packet::new(CONTACTS)
+            .with("uids", vec!["1", "2", "3"])
+            .with(
+                "1",
+                "BEGIN:VCARD\r\nVERSION:2.1\r\nFN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Jo=C3=A3o\r\n\
+                 TEL;CELL:+351 912 345 678\r\nPHOTO;ENCODING=BASE64;JPEG:AAAA\r\nEND:VCARD",
+            )
+            .with("2", "FN:No number");
+        let expected = vec![("Jo\u{e3}o".to_owned(), vec!["+351 912 345 678".to_owned()])];
+        assert_eq!(read(&packet), Some(Message::Contacts(expected)));
     }
 }

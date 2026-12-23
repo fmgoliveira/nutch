@@ -35,6 +35,7 @@ impl One {
             name: name.into(),
             folder: folder.join(name),
             downloads: folder.join(name).join("files"),
+            files: true,
         };
         Self {
             service: Service::start_on(port, options, Ears(tx)).unwrap(),

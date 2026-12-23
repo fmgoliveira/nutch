@@ -90,6 +90,14 @@ impl Store {
     }
 }
 
+/// Whether a phone has been paired, without starting anything.
+pub fn has_phone(folder: &Path) -> bool {
+    fs::read(folder.join("phone.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Kept>(&bytes).ok())
+        .is_some_and(|kept| !kept.paired.is_empty())
+}
+
 fn new_id() -> io::Result<String> {
     let mut bytes = [0; 16];
     SystemRandom::new()

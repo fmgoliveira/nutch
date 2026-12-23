@@ -3,7 +3,8 @@
 //!
 //! Written from the protocol's documentation
 //! (<https://github.com/KDE/kdeconnect-meta/blob/master/protocol.md>) and from
-//! watching the apps; none of KDE's code is in here, which is GPL.
+//! how the apps behave, looked up in their source where the documentation is
+//! silent. That source is GPL, so none of it is copied here.
 //!
 //! Every thread waits on a socket. Nothing is polled while a phone is linked.
 
@@ -14,6 +15,7 @@ pub mod packet;
 pub mod pair;
 pub mod plugins;
 pub mod service;
+pub mod state;
 pub mod store;
 mod tls;
 mod transfer;

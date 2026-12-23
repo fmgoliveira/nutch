@@ -24,6 +24,8 @@ pub mod notifications;
 pub mod nvml;
 mod policy;
 mod poll;
+pub mod phone;
+mod phone_clipboard;
 pub mod power;
 pub mod processes;
 pub mod scripts;
