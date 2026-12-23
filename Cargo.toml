@@ -43,8 +43,20 @@ windows-core = "=0.62.2"
 windows = { version = "=0.62.2", default-features = false, features = ["std"] }
 
 [profile.release]
-opt-level = 3
+# Small over fast: what is heavy runs in DWM, in Windows' own codecs and in
+# `ring`, not in this code (budget < 6 MB, `docs/ARCHITECTURE.md`).
+opt-level = "s"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[profile.release.package.ring]
+opt-level = 3
+
+# The settings app draws on the processor; its size has no budget.
+[profile.release.package.egui]
+opt-level = 3
+
+[profile.release.package.epaint]
+opt-level = 3
