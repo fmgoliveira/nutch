@@ -28,16 +28,3 @@ windows-core.workspace = true
 log.workspace = true
 windows-numerics.workspace = true
 windows-collections.workspace = true
-
-[dev-dependencies]
-windows = { workspace = true, features = [
-    "System",
-    "UI_Composition_Desktop",
-    "Win32_Graphics_Dwm",
-    "Win32_Graphics_Gdi",
-    "Win32_System_LibraryLoader",
-    "Win32_System_ProcessStatus",
-    "Win32_System_Threading",
-    "Win32_System_WinRT",
-    "Win32_UI_WindowsAndMessaging",
-] }

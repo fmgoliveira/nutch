@@ -8,10 +8,11 @@ use std::ffi::c_void;
 use nutch_core::provider::Result;
 use windows::Win32::Devices::DeviceQuery::{
     DEV_OBJECT, DEV_QUERY_RESULT_ACTION_DATA, DEVPROP_FILTER_EXPRESSION, DEVPROP_OPERATOR,
-    DEVPROP_OPERATOR_EQUALS, DEVPROP_OPERATOR_OR_CLOSE, DEVPROP_OPERATOR_OR_OPEN,
-    DevCloseObjectQuery, DevCreateObjectQuery, DevObjectTypeAEP, DevQueryFlagUpdateResults,
-    DevQueryResultAdd, DevQueryResultRemove, DevQueryResultStateChange, DevQueryResultUpdate,
-    DevQueryStateAborted, DevQueryStateEnumCompleted, HDEVQUERY,
+    DEVPROP_OPERATOR_AND_CLOSE, DEVPROP_OPERATOR_AND_OPEN, DEVPROP_OPERATOR_EQUALS,
+    DEVPROP_OPERATOR_OR_CLOSE, DEVPROP_OPERATOR_OR_OPEN, DevCloseObjectQuery, DevCreateObjectQuery,
+    DevObjectTypeAEP, DevQueryFlagUpdateResults, DevQueryResultAdd, DevQueryResultRemove,
+    DevQueryResultStateChange, DevQueryResultUpdate, DevQueryStateAborted,
+    DevQueryStateEnumCompleted, HDEVQUERY,
 };
 use windows::Win32::Devices::Properties::{
     DEVPROP_BOOLEAN, DEVPROP_FALSE, DEVPROP_STORE_SYSTEM, DEVPROP_TRUE, DEVPROP_TYPE_BOOLEAN,
@@ -115,8 +116,10 @@ impl Connected {
         }
         let (yes, no) = (DEVPROP_TRUE, DEVPROP_FALSE);
         // What `GetDeviceSelectorFromConnectionStatus` says in words. The last
-        // part keeps the radio from searching for devices nearby.
+        // part keeps the radio from searching for devices nearby. A bracket
+        // beside a bare condition is refused, so one encloses everything.
         let filter = [
+            bracket(DEVPROP_OPERATOR_AND_OPEN),
             equals(
                 key(PKEY_Devices_Aep_ProtocolId),
                 DEVPROPERTY {
@@ -130,6 +133,7 @@ impl Connected {
             equals(key(PKEY_Devices_Aep_IsConnected), boolean(&yes)),
             equals(key(inquiry), boolean(&no)),
             bracket(DEVPROP_OPERATOR_OR_CLOSE),
+            bracket(DEVPROP_OPERATOR_AND_CLOSE),
         ];
         let wanted = [whole(key(PKEY_ItemNameDisplay)), whole(BATTERY)];
         let tell: *mut Tell = Box::into_raw(Box::new(Box::new(tell)));
@@ -247,7 +251,26 @@ fn percent(property: &DEVPROPERTY) -> Option<u8> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
     use super::*;
+
+    #[test]
+    #[ignore = "needs Bluetooth, which CI images lack"]
+    fn windows_takes_the_query_and_finishes_the_list() {
+        for protocol in PROTOCOLS {
+            let (tx, rx) = mpsc::channel();
+            let _query = Connected::new(protocol, move |change| {
+                let _ = tx.send(change);
+            })
+            .unwrap();
+            while !matches!(
+                rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+                Change::Listed
+            ) {}
+        }
+    }
 
     #[test]
     fn reads_only_properties_of_the_right_kind() {
