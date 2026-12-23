@@ -2,10 +2,14 @@
 //! agent, each on a thread of its own at its own interval. No process lives
 //! between checks. The last answer is kept in the cache, so that a restart
 //! does not ask again before its time.
+//!
+//! The Windows Update agent is a library that keeps its memory in the process
+//! that asked, so Nutch starts itself again as a helper that asks, prints the
+//! answer and ends.
 
 use std::io::Read;
 use std::os::windows::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -31,6 +35,9 @@ use windows::core::{BSTR, HSTRING};
 
 use crate::http::{cache_file, read_cache, unix_now, write_cache};
 use crate::job::Job;
+
+/// The argument that makes Nutch the helper that asks Windows Update.
+pub const HELPER_ARG: &str = "--windows-update-helper";
 
 /// A command that takes longer is ended.
 const LIMIT: Duration = Duration::from_secs(300);
@@ -208,7 +215,7 @@ impl Provider for UpdatesProvider {
 fn output(job: &Job, line: &str) -> Result<String> {
     // Through the command processor, which finds winget's app alias and
     // scoop's shim alike.
-    let mut child = Command::new("cmd.exe")
+    let child = Command::new("cmd.exe")
         .args(["/d", "/c"])
         .raw_arg(line)
         .stdin(Stdio::null())
@@ -216,6 +223,16 @@ fn output(job: &Job, line: &str) -> Result<String> {
         .stderr(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW.0)
         .spawn()?;
+    let (text, code) = finish(job, child)?;
+    // 9009: the command processor does not know the program.
+    if code == Some(9009) {
+        return Err("not installed".into());
+    }
+    Ok(text)
+}
+
+/// What a started process prints until it ends, and its exit code.
+fn finish(job: &Job, mut child: Child) -> Result<(String, Option<i32>)> {
     job.adopt(&child);
     let stdout = child.stdout.take().ok_or("no output")?;
     let (done, read) = mpsc::channel();
@@ -229,12 +246,7 @@ fn output(job: &Job, line: &str) -> Result<String> {
     let _ = child.kill();
     let status = child.wait()?;
     let bytes = bytes.map_err(|_| "it did not finish")?;
-    let text = String::from_utf8_lossy(&bytes).into_owned();
-    // 9009: the command processor does not know the program.
-    if status.code() == Some(9009) {
-        return Err("not installed".into());
-    }
-    Ok(text)
+    Ok((String::from_utf8_lossy(&bytes).into_owned(), status.code()))
 }
 
 fn winget(job: &Job) -> Result<Vec<Package>> {
@@ -257,9 +269,39 @@ fn scoop(job: &Job) -> Result<Vec<Package>> {
     Ok(parse_scoop(&output(job, "scoop status")?))
 }
 
-fn windows_update() -> windows::core::Result<Vec<Package>> {
-    // SAFETY: plain COM calls on a thread that initialized COM.
+/// Asks through the helper.
+fn windows_update(job: &Job) -> Result<Vec<Package>> {
+    let child = Command::new(std::env::current_exe()?)
+        .arg(HELPER_ARG)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .spawn()?;
+    let (text, _) = finish(job, child)?;
+    helper_answer(&text)
+}
+
+fn helper_answer(text: &str) -> Result<Vec<Package>> {
+    let answer: std::result::Result<Vec<Package>, String> =
+        serde_json::from_str(text).map_err(|_| "the helper gave no answer")?;
+    Ok(answer?)
+}
+
+/// The helper: prints the pending Windows updates, or why there is no answer,
+/// as one JSON value.
+pub fn run_helper() {
+    let answer = search_windows_update().map_err(|err| err.to_string());
+    if let Ok(json) = serde_json::to_string(&answer) {
+        println!("{json}");
+    }
+}
+
+fn search_windows_update() -> windows::core::Result<Vec<Package>> {
+    // SAFETY: plain COM calls, after initializing COM on this thread, whose
+    // process ends right after.
     unsafe {
+        CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
         let session: IUpdateSession = CoCreateInstance(&UpdateSession, None, CLSCTX_ALL)?;
         let searcher = session.CreateUpdateSearcher()?;
         let result = searcher.Search(&BSTR::from("IsInstalled=0 and Type='Software'"))?;
@@ -280,16 +322,11 @@ fn read(source: Source, job: &Job) -> Result<Vec<Package>> {
     match source {
         Source::Winget => winget(job),
         Source::Scoop => scoop(job),
-        Source::Windows => Ok(windows_update()?),
+        Source::Windows => windows_update(job),
     }
 }
 
 fn run(check: &Check, tx: &Sender<Msg>, job: &Job, receiver: &Receiver<Signal>) {
-    // SAFETY: once on this thread, which only uses the multithreaded apartment.
-    if let Err(err) = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() } {
-        log::warn!("updates: {err}");
-        return;
-    }
     let source = check.source;
     let cache = format!("updates_{}.json", source.name().replace(' ', "_"));
     let send = |packages: Vec<Package>| {
@@ -362,5 +399,19 @@ fn run(check: &Check, tx: &Sender<Msg>, job: &Job, receiver: &Receiver<Signal>) 
             Signal::Look => {}
             Signal::Stop => return,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_what_the_helper_says() {
+        let found = helper_answer("{\"Ok\":[{\"id\":\"\",\"name\":\"KB1\",\"version\":\"\"}]}\r\n");
+        assert_eq!(found.unwrap()[0].name, "KB1");
+        let refused = helper_answer("{\"Err\":\"no network\"}");
+        assert_eq!(refused.unwrap_err().to_string(), "no network");
+        assert!(helper_answer("").is_err());
     }
 }

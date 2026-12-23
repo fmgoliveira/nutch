@@ -41,7 +41,7 @@ mod update_all;
 mod window;
 mod winevents;
 
-use nutch_providers::nvml;
+use nutch_providers::{nvml, updates};
 
 fn main() {
     if std::env::args().skip(1).any(|a| a == "--version") {
@@ -55,8 +55,13 @@ fn main() {
         return;
     }
 
-    // The island starts itself again to read NVIDIA's library from outside
-    // its own process; see `nutch_providers::nvml`.
+    // The island starts itself again to ask Windows Update; see `nutch_providers::updates`.
+    if std::env::args().nth(1).as_deref() == Some(updates::HELPER_ARG) {
+        updates::run_helper();
+        return;
+    }
+
+    // And to read NVIDIA's library from outside its own process; see `nutch_providers::nvml`.
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some(nvml::HELPER_ARG) {
         let interval = args.next().and_then(|ms| ms.parse().ok()).unwrap_or(2000);
