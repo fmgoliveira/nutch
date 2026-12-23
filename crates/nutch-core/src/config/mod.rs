@@ -475,6 +475,8 @@ pub struct Activities {
     pub call_started: ActivityOverride,
     #[serde(rename = "call.ended")]
     pub call_ended: ActivityOverride,
+    #[serde(rename = "privacy.started")]
+    pub privacy_started: ActivityOverride,
     pub notification: ActivityOverride,
     #[serde(rename = "updates.available")]
     pub updates_available: ActivityOverride,
@@ -689,6 +691,29 @@ impl Default for Call {
             hotkey_scope: HotkeyScope::Call,
             show_timer: true,
             slot: Slot::Center,
+        }
+    }
+}
+
+/// The camera and microphone dots (D46). With both off nothing is watched.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Privacy {
+    pub camera: bool,
+    pub microphone: bool,
+    /// Executables whose use is not shown.
+    pub ignore: Vec<String>,
+    /// The compact slot the dots join, unless the profile places them.
+    pub slot: Slot,
+}
+
+impl Default for Privacy {
+    fn default() -> Self {
+        Privacy {
+            camera: true,
+            microphone: true,
+            ignore: Vec::new(),
+            slot: Slot::Right,
         }
     }
 }
@@ -1033,6 +1058,7 @@ pub struct Widgets {
     pub workspaces: Workspaces,
     pub claude: Claude,
     pub call: Call,
+    pub privacy: Privacy,
     pub shelf: Shelf,
     pub weather: Weather,
     pub stats: Stats,
@@ -1100,7 +1126,7 @@ fn script_interval() -> Dur {
 }
 
 /// The widget names that are Nutch's own, which a script cannot take.
-pub const WIDGET_NAMES: [&str; 14] = [
+pub const WIDGET_NAMES: [&str; 15] = [
     "workspaces",
     "media",
     "active_window",
@@ -1110,6 +1136,7 @@ pub const WIDGET_NAMES: [&str; 14] = [
     "language",
     "battery",
     "shelf",
+    "privacy",
     "claude",
     "cpu",
     "ram",

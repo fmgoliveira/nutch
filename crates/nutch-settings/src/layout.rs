@@ -52,6 +52,7 @@ fn label(name: &str) -> &str {
         "battery" => "Battery",
         "claude" => "Claude usage",
         "shelf" => "File shelf",
+        "privacy" => "Privacy dots",
         "cpu" => "CPU ring",
         "ram" => "RAM ring",
         "notifications_badge" => "Notifications",

@@ -25,6 +25,7 @@ pub mod nvml;
 mod policy;
 mod poll;
 pub mod power;
+pub mod privacy;
 pub mod processes;
 pub mod scripts;
 pub mod shell_icon;

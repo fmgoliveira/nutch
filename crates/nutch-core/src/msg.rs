@@ -70,6 +70,8 @@ pub enum Msg {
     Call(Option<crate::call::Call>),
     /// A call ended after lasting this long.
     CallEnded(crate::call::Call, std::time::Duration),
+    /// The apps using the camera or the microphone.
+    Privacy(Vec<crate::privacy::Use>),
     /// The default audio device could not be changed.
     AudioSwitchFailed,
     /// A Claude Code hook, and the processes its caller runs under.

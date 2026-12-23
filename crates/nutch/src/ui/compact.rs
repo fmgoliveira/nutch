@@ -113,6 +113,16 @@ impl Compact {
                 SlotName::Right => right.insert(0, call),
             }
         }
+        // So do the privacy dots, in the slot `widgets.privacy.slot` names.
+        let privacy = &ctx.config.widgets.privacy;
+        if (privacy.camera || privacy.microphone) && !listed("privacy") {
+            let dots = "privacy".to_owned();
+            match privacy.slot {
+                SlotName::Left => left.push(dots),
+                SlotName::Center => center.push(dots),
+                SlotName::Right => right.insert(0, dots),
+            }
+        }
         // The shelf glyph joins the right of every profile that does not
         // place it itself.
         if !listed("shelf") {

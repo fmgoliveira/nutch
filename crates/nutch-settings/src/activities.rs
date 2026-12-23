@@ -12,7 +12,7 @@ use crate::theme::palette;
 type Field = fn(&mut Activities) -> &mut ActivityOverride;
 
 /// Kind, its setting, name, key and icon.
-const KINDS: [(Kind, Field, &str, &str, char); 25] = [
+const KINDS: [(Kind, Field, &str, &str, char); 26] = [
     (
         Kind::MediaTrackChanged,
         |a| &mut a.media_track_changed,
@@ -96,6 +96,13 @@ const KINDS: [(Kind, Field, &str, &str, char); 25] = [
         "Call ended",
         "call.ended",
         '\u{E778}',
+    ),
+    (
+        Kind::PrivacyStarted,
+        |a| &mut a.privacy_started,
+        "Camera or microphone in use",
+        "privacy.started",
+        '\u{E722}',
     ),
     (
         Kind::ShelfAdded,

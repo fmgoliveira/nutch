@@ -15,7 +15,6 @@ use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use nutch_core::store::Pixels;
 use windows::Data::Xml::Dom::{IXmlNode, XmlElement};
 use windows::Foundation::{Size, TypedEventHandler};
-use windows::Storage::Streams::DataReader;
 use windows::UI::Notifications::Management::{
     UserNotificationListener, UserNotificationListenerAccessStatus,
 };
@@ -33,8 +32,6 @@ use crate::wnf::Subscription;
 const STATES: [u64; 2] = [0x0D83_063E_A3BC_1035, 0x0D83_063E_A3B8_D035];
 /// A burst of changes is read once.
 const SETTLE: Duration = Duration::from_millis(150);
-/// An app's logo is refused above this many bytes.
-const LARGEST_LOGO: u64 = 1 << 21;
 
 enum Signal {
     Changed,
@@ -110,15 +107,7 @@ fn logo(notification: &UserNotification, side: u32) -> Result<Pixels> {
         .GetLogo(wanted)?
         .OpenReadAsync()?
         .join()?;
-    let size = stream.Size()?;
-    if size == 0 || size > LARGEST_LOGO {
-        return Err("unusable logo size".into());
-    }
-    let reader = DataReader::CreateDataReader(&stream)?;
-    reader.LoadAsync(size as u32)?.join()?;
-    let mut encoded = vec![0; size as usize];
-    reader.ReadBytes(&mut encoded)?;
-    image::decode(&encoded, side)
+    image::read(&stream, side)
 }
 
 /// The text lines of the toast.

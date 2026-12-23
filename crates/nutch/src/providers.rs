@@ -10,7 +10,8 @@ use nutch_core::tokens;
 use crate::ui::pages::{inbox, tray as tray_view};
 use nutch_providers::{
     apps, audio, bluetooth, brightness, claude, disk, dnd, glazewm, gpu, hooks, komorebi, media,
-    network, notifications, power, scripts, stats, traffic, tray, updates, weather, wyndow,
+    network, notifications, power, privacy, scripts, stats, traffic, tray, updates, weather,
+    wyndow,
 };
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
@@ -208,6 +209,11 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         let (provider, handle) = audio::AudioProvider::new();
         start(host, Box::new(provider), tx, config);
         commands.audio = Some(handle);
+    }
+    if config.widgets.privacy.camera || config.widgets.privacy.microphone {
+        let side = (inbox::ICON * scale).round() as u32;
+        let provider = privacy::PrivacyProvider::new(side);
+        start(host, Box::new(provider), tx, config);
     }
     if controls || activities.display_brightness.enabled.unwrap_or(true) {
         let (provider, handle) = brightness::BrightnessProvider::new();

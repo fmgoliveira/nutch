@@ -8,6 +8,7 @@ mod claude;
 mod clock;
 mod glyph;
 mod media;
+mod privacy;
 mod script;
 mod shelf;
 mod stat;
@@ -69,6 +70,7 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
         "battery" => Some(boxed(battery::BatteryItem::new(ctx))),
         "media" => Some(boxed(media::Bars::new(ctx))),
         "call" => Some(boxed(call::Chip::new(ctx))),
+        "privacy" => Some(boxed(privacy::Dots::new(ctx))),
         "shelf" => Some(boxed(shelf::Parked::new(ctx))),
         "claude" => Some(boxed(claude::Claude::new(ctx))),
         "cpu" => Some(boxed(stat::Stat::new(ctx, stat::Kind::Cpu))),

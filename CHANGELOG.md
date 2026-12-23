@@ -6,6 +6,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ### Added
 
+- Privacy dots (`widgets.privacy`, D46): a green dot on the closed island while an app uses the camera and an amber one for the microphone, with a popup naming the app (`privacy.started`). A click says which apps; during a call the call timer stands for its microphone.
 - `widgets.workspaces.mark_occupied` (also in Settings, Widgets > Workspaces): draws the workspaces that hold windows brighter than the empty ones, as dots in secondary ink or as names at full secondary ink against half for the empty ones (off by default).
 
 ## [0.6.0] - 2026-12-01

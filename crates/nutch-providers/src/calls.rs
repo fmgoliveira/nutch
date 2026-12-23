@@ -126,7 +126,7 @@ impl Drop for Endpoint {
 }
 
 /// The executable of a process.
-fn path_of(process: u32) -> String {
+pub(crate) fn path_of(process: u32) -> String {
     // SAFETY: a buffer with its length; the handle is closed before return.
     unsafe {
         let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) else {
@@ -150,7 +150,7 @@ fn path_of(process: u32) -> String {
 
 /// The description in an executable's version resource, such as
 /// "Google Chrome".
-fn description(path: &str) -> Option<String> {
+pub(crate) fn description(path: &str) -> Option<String> {
     let path = HSTRING::from(path);
     // SAFETY: the block is as large as asked for, and the pointers into it
     // are read only while it lives, within the lengths given.
