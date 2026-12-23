@@ -4,13 +4,15 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
-### Fixed
-
-- The Never list of the privacy dots (`widgets.privacy.ignore`) also takes an app's name as the dots show it, such as `NVIDIA Container`, not only its executable.
+## [0.7.1] - 2026-12-23
 
 ### Changed
 
 - Nutch's memory no longer climbs with use: the Windows Update check, the GPU readings and the shell's app icons run in helper processes that end with their answer, and the connected Bluetooth devices are found without Windows Search's libraries.
+
+### Fixed
+
+- The Never list of the privacy dots (`widgets.privacy.ignore`) also takes an app's name as the dots show it, such as `NVIDIA Container`, not only its executable.
 
 ## [0.7.0] - 2026-12-23
 
@@ -162,7 +164,8 @@ The first public version.
 - `install.ps1` installs per user, registers the sparse package for notifications, adds Nutch to Installed apps and the Start menu, and starts it with Windows; `uninstall.ps1` removes it.
 - Tray icon and right-click menu in Nutch's own glass.
 
-[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/fmgoliveira/nutch/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/fmgoliveira/nutch/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/fmgoliveira/nutch/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/fmgoliveira/nutch/compare/v0.5.0...v0.6.0
