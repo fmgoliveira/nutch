@@ -2,6 +2,7 @@
 
 use nutch_core::provider::Result;
 use nutch_core::store::Pixels;
+use windows::Storage::Streams::{DataReader, IRandomAccessStreamWithContentType};
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
     WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
@@ -45,6 +46,22 @@ pub fn decode(encoded: &[u8], side: u32) -> Result<Pixels> {
             data,
         })
     }
+}
+
+/// An app's logo is refused above this many bytes.
+const LARGEST_LOGO: u64 = 1 << 21;
+
+/// An app's logo out of the stream Windows gives for it, as [`decode`] has it.
+pub fn read(stream: &IRandomAccessStreamWithContentType, side: u32) -> Result<Pixels> {
+    let size = stream.Size()?;
+    if size == 0 || size > LARGEST_LOGO {
+        return Err("unusable logo size".into());
+    }
+    let reader = DataReader::CreateDataReader(stream)?;
+    reader.LoadAsync(size as u32)?.join()?;
+    let mut encoded = vec![0; size as usize];
+    reader.ReadBytes(&mut encoded)?;
+    decode(&encoded, side)
 }
 
 /// Files above this are not read.

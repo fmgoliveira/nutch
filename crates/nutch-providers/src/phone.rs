@@ -1,4 +1,4 @@
-//! The linked phone (D46): runs the link of `nutch-phone` and does on Windows
+//! The linked phone (D47): runs the link of `nutch-phone` and does on Windows
 //! what comes of it. It is started once a phone is paired, or to pair one, and
 //! not with the other providers: a change of settings must not cut the link.
 //!

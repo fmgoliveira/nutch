@@ -56,6 +56,10 @@ Laid out like Windows 11 Settings: a page list with icons on the left, then a ti
 - **Call view:** left column, the timer in `display_lg` over a 96 px round mute tile (`tile`; `state.crit` fill when muted, mic-off glyph). Right column, two rows (output, input): icon, device name, chevron; the chevron opens the device list in place inside the tile. A slider under each. The call app's icon and name as a `caption` at the bottom.
 - **Popups:** `call.started` (app icon + name), `call.ended` (call length).
 
+## Privacy dots
+
+6 px dots, 5 px apart like the workspace dots, in one compact slot (`widgets.privacy.slot`, right by default, at the end nearest the centre): camera `state.good`, microphone `state.warn`, no words. During a call the call chip stands for the call's microphone, so only the camera's dot joins it. **Hover:** resting on the dots for `behavior.hover_delay` (or a click, at once) morphs the island (`spring.morph`) to the activity size with a row per dot: the dot, "Camera" or "Microphone" in `body`, and the apps in the secondary ink. It goes back when the pointer leaves the dots' place. **Popup** (`privacy.started`): app icon + name over "Camera", "Microphone" or "Camera and microphone"; with several apps, "Camera: …" over "Microphone: …".
+
 ## Menu
 
 The tray and right-click menu: a separate popup with the island's glass, radius `concentric`, 8 px padding, rows 32 px tall (Fluent icon 16 px, 12 px gap, label `body`), hover as `tile`, separators are 8 px of space. Opens with `spring.pop` from the corner nearest the pointer.

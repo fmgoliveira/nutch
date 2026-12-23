@@ -5,8 +5,9 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::Instant;
 
-use nutch_core::config::Call as CallSettings;
+use nutch_core::config::Config;
 use nutch_core::msg::Msg;
+use nutch_core::privacy::Sensor;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use nutch_core::store::{Audio, Device, Devices, Level};
 use windows::Win32::Foundation::PROPERTYKEY;
@@ -25,6 +26,7 @@ use windows::core::{GUID, PCWSTR, PWSTR, implement};
 
 use crate::calls;
 use crate::policy;
+use crate::privacy::Users;
 
 /// `PKEY_Device_FriendlyName`.
 const FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
@@ -117,14 +119,17 @@ impl IMMNotificationClient_Impl for DeviceCallback_Impl {
 pub struct AudioProvider {
     signals: Sender<Signal>,
     receiver: Option<Receiver<Signal>>,
+    /// The side of the icon of an app that captures, in pixels.
+    icon: u32,
 }
 
 impl AudioProvider {
-    pub fn new() -> (Self, Commands) {
+    pub fn new(icon: u32) -> (Self, Commands) {
         let (tx, rx) = mpsc::channel();
         let provider = Self {
             signals: tx.clone(),
             receiver: Some(rx),
+            icon,
         };
         (provider, Commands(tx))
     }
@@ -138,9 +143,9 @@ impl Provider for AudioProvider {
     fn start(&mut self, tx: Sender<Msg>, cfg: &ProviderConfig) -> Result<()> {
         let receiver = self.receiver.take().ok_or("already started")?;
         let signals = self.signals.clone();
-        let calls = cfg.widgets.call.clone();
+        let (cfg, side) = (cfg.clone(), self.icon);
         thread::Builder::new().name("audio".into()).spawn(move || {
-            if let Err(err) = run(&tx, &signals, &receiver, &calls) {
+            if let Err(err) = run(&tx, &signals, &receiver, &cfg, side) {
                 log::warn!("audio: {err}");
             }
         })?;
@@ -287,7 +292,8 @@ fn run(
     tx: &Sender<Msg>,
     signals: &Sender<Signal>,
     receiver: &Receiver<Signal>,
-    calls: &CallSettings,
+    cfg: &Config,
+    side: u32,
 ) -> Result<()> {
     // SAFETY: once on this thread, which only uses the multithreaded apartment.
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
@@ -307,9 +313,15 @@ fn run(
     let mut switched = true;
     // What arrived while a newer value of the same slider was already waiting.
     let mut queued = None;
-    let mut watch = calls
-        .enabled
-        .then(|| calls::Watch::new(calls, signals.clone()));
+    let mut calls = cfg.widgets.call.clone();
+    if !calls.enabled {
+        // The sessions are then watched for the privacy dots alone.
+        calls.apps.clear();
+    }
+    let microphone = cfg.widgets.privacy.microphone;
+    let mut users = microphone.then(|| Users::new(Sensor::Microphone, side));
+    let mut watch =
+        (calls.enabled || microphone).then(|| calls::Watch::new(&calls, signals.clone()));
     if let Some(watch) = &mut watch {
         watch.devices(&enumerator);
     }
@@ -327,6 +339,12 @@ fn run(
                 if tx.send(Msg::Call(call)).is_err() {
                     break;
                 }
+            }
+            if let Some(users) = &mut users
+                && let Some(msg) = users.update(&watch.processes(), cfg)
+                && tx.send(msg).is_err()
+            {
+                break;
             }
         }
         if switched {

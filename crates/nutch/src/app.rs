@@ -26,6 +26,7 @@ use nutch_core::media::Media;
 use nutch_core::msg::Msg;
 use nutch_core::notifications;
 use nutch_core::power::{self, Battery};
+use nutch_core::privacy::{self, Sensor};
 use nutch_core::provider::{Demand, Host};
 use nutch_core::sessions;
 #[cfg(debug_assertions)]
@@ -214,6 +215,8 @@ struct App {
     checking: bool,
     started: Instant,
     store: Store,
+    /// Which uses of the camera and microphone are new.
+    privacy: privacy::Tracker,
     /// The accent in use: the album's while something plays (D31), else
     /// `own_accent`.
     accent: Rgb,
@@ -586,6 +589,10 @@ impl App {
                 update_all::run(source, packages);
             }
             Action::Handled => {}
+            Action::ShowPrivacy => {
+                // Only the island whose dots the pointer is on takes it.
+                self.broadcast(Event::Explain);
+            }
             Action::Open(address) => system::open(&address),
             Action::AllowNotifications => {
                 self.broadcast(Event::Escape);
@@ -1111,6 +1118,26 @@ impl App {
         );
     }
 
+    fn on_privacy(&mut self, sensor: Sensor, apps: Vec<privacy::App>) {
+        let uses = privacy::merge(&self.store.privacy, sensor, apps);
+        let before = std::mem::replace(&mut self.store.privacy, uses);
+        let news = self
+            .privacy
+            .update(Instant::now(), &before, &self.store.privacy);
+        self.refresh();
+        if privacy::dots(&self.store.privacy, self.store.call.as_ref()).is_empty() {
+            // Nothing is left to explain.
+            self.broadcast(Event::OverDots(false));
+        }
+        if let Some((title, body)) = privacy::summary(&news) {
+            let icon = news.first().and_then(|one| {
+                let own = one.app.icon.clone();
+                own.or_else(|| icon::of_exe(&one.app.path).map(Arc::new))
+            });
+            self.activity(Kind::PrivacyStarted, Payload::Toast { icon, title, body });
+        }
+    }
+
     fn audio(&self, command: audio::Command) {
         if let Some(audio) = &self.commands.audio {
             audio.run(command);
@@ -1192,8 +1219,17 @@ impl App {
         if event == Event::PointerLeave && window.typing() {
             return;
         }
+        let on_dots = window.state.over_dots();
         for effect in window.handle(event, &self.config) {
             self.effect(island, effect);
+        }
+        // What the dots mean is drawn where popups are, which are back after.
+        if self
+            .islands
+            .get(island)
+            .is_some_and(|window| window.state.over_dots() != on_dots)
+        {
+            self.refresh();
         }
         // A view that waits to be looked at is drawn now.
         if !was_open && self.islands.get(island).is_some_and(IslandWindow::expanded) {
@@ -1882,6 +1918,7 @@ impl App {
             }
             Msg::ClaudeSession(hook, processes) => self.on_session(hook, processes),
             Msg::Call(call) => self.on_call(call),
+            Msg::Privacy(sensor, apps) => self.on_privacy(sensor, apps),
             Msg::ShelfSaved(saved) => self.on_shelf_saved(saved),
             Msg::ShelfThumbnail(id, pixels) => {
                 // Not one that closing has let go since.
@@ -2241,6 +2278,9 @@ impl App {
         }
         // The audio provider starts afresh and says if a call is on.
         self.store.call = None;
+        // So do the sources of the privacy dots, and what is on is not news.
+        self.store.privacy.clear();
+        self.privacy = privacy::Tracker::new(Instant::now());
         self.register_mute();
         self.watch_sessions();
         self.register_hotkeys();
@@ -2468,6 +2508,8 @@ impl App {
                     }
                 }
                 self.islands[island].hover(true);
+                let on_dots = self.islands[island].over_dots();
+                self.event(island, Event::OverDots(on_dots));
                 let over = self.islands[island].over_control();
                 Event::OverControl(over)
             }
@@ -2853,6 +2895,7 @@ pub fn run(config: Config) -> Result<()> {
         dismissed: BTreeSet::new(),
         menu: None,
         scheduler: Scheduler::default(),
+        privacy: privacy::Tracker::new(Instant::now()),
         expanded_input: None,
         win_events: None,
         drag_watch: None,

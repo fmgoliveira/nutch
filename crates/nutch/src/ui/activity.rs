@@ -2,6 +2,7 @@
 
 use nutch_core::activity::{Activity, DropTo, Kind, Payload};
 use nutch_core::power;
+use nutch_core::privacy::Sensor;
 use nutch_core::text::TypeToken;
 use nutch_render::draw::{Panel, Ring};
 use nutch_render::text::TextVisual;
@@ -22,6 +23,8 @@ const DROP: char = '\u{E896}';
 const PHONE: char = '\u{E8EA}';
 /// `docs/DESIGN.md#components`: the diameter of a meter ring.
 const RING: f32 = 14.0;
+/// `docs/DESIGN.md#privacy-dots`: the diameter of a dot.
+const DOT: f32 = 6.0;
 
 pub struct ActivityView {
     root: ContainerVisual,
@@ -61,6 +64,7 @@ impl ActivityView {
             | Payload::Note { body: Some(_), .. }
             | Payload::Card { body: Some(_), .. }
             | Payload::Toast { .. } => size.height_double,
+            Payload::Uses(ref rows) if rows.len() > 1 => size.height_double,
             _ => size.height_single,
         }
     }
@@ -378,6 +382,46 @@ impl ActivityView {
                 if let Some(body) = body {
                     place(body.visual(), x, y + title.size().1 + tight)?;
                     children.InsertAtTop(body.visual())?;
+                }
+            }
+            Payload::Uses(rows) => {
+                let state = &ctx.tokens.color.state;
+                let (dot, gap) = (ctx.px(DOT), ctx.px(ctx.tokens.space[1]));
+                let names: Vec<TextVisual> = rows
+                    .iter()
+                    .map(|(sensor, _)| {
+                        ctx.label(sensor.name(), TypeToken::Body, ctx.primary(), None)
+                    })
+                    .collect::<Result<_>>()?;
+                // The apps stand in a column of their own.
+                let column = names.iter().map(|name| name.size().0).fold(0.0, f32::max);
+                let lead = dot + gap + column + ctx.px(ctx.tokens.island.gap);
+                let room = (size.X - 2.0 * padding - lead) / ctx.scale;
+                let apps: Vec<TextVisual> = rows
+                    .iter()
+                    .map(|(_, apps)| ctx.label(apps, TypeToken::Body, ctx.secondary(), Some(room)))
+                    .collect::<Result<_>>()?;
+                let widest = apps.iter().map(|app| app.size().0).fold(0.0, f32::max);
+                let left = ((size.X - lead - widest) / 2.0).round();
+                let tight = ctx.px(ctx.tokens.space[0]);
+                let line = names.iter().map(|name| name.size().1).fold(0.0, f32::max);
+                let count = rows.len() as f32;
+                let tall = count * line + (count - 1.0) * tight;
+                let mut y = ((size.Y - tall) / 2.0).round();
+                let children = self.root.Children()?;
+                for (((sensor, _), name), app) in rows.iter().zip(&names).zip(&apps) {
+                    let color = match sensor {
+                        Sensor::Camera => state.good,
+                        Sensor::Microphone => state.warn,
+                    };
+                    let mark = Panel::new(ctx.compositor, dot, dot, dot / 2.0, color, 1.0)?;
+                    place(&mark.visual, left, y + ((line - dot) / 2.0).round())?;
+                    place(name.visual(), left + dot + gap, y)?;
+                    place(app.visual(), left + lead, y)?;
+                    children.InsertAtTop(&mark.visual)?;
+                    children.InsertAtTop(name.visual())?;
+                    children.InsertAtTop(app.visual())?;
+                    y += line + tight;
                 }
             }
             Payload::Note { title, body } => {

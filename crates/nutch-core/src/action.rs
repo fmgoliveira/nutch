@@ -19,6 +19,8 @@ pub enum Action {
     ToggleMicMute,
     /// Mute or unmute the call's microphones; the default one without a call.
     ToggleCallMute,
+    /// Say which apps use the camera and the microphone.
+    ShowPrivacy,
     /// Output volume, 0 to 100.
     Volume(u8),
     /// Microphone level, 0 to 100.

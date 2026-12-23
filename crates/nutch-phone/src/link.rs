@@ -84,6 +84,13 @@ fn greet(
     while tls.is_handshaking() {
         tls.complete_io(&mut &socket)?;
     }
+    let mut lines = Lines::default();
+    // The end of the handshake can arrive together with the first line, which
+    // is then decrypted already and will not come from the socket again.
+    let early = tls.process_new_packets().map_err(io::Error::other)?;
+    let mut plain = vec![0; early.plaintext_bytes_to_read()];
+    tls.reader().read_exact(&mut plain)?;
+    lines.push(&plain);
     let certificate = tls
         .peer_certificates()
         .and_then(|chain| chain.first())
@@ -96,7 +103,6 @@ fn greet(
         certificate,
         address,
     };
-    let mut lines = Lines::default();
     // From version 8 on, who it is gets said again where nobody can change it.
     if link.peer.version >= 8 {
         link.send(greeting)?;

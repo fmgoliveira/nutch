@@ -8,6 +8,7 @@ use nutch_core::config::{Config, Present, Profile, View, shown_views};
 use nutch_core::geometry::{Rect, scale_for_dpi, window_rect};
 use nutch_core::hit::{Button, HitShape, Morph, held_bottom, hit_shape};
 use nutch_core::island::{Direction, Effect, Event, State, Visible, spring_for, step};
+use nutch_core::privacy;
 use nutch_core::shape::{Target, Variant};
 use nutch_core::tokens::{self, Rgb, Spring};
 use nutch_render::anim;
@@ -150,6 +151,11 @@ pub struct IslandWindow {
     expanded_height: f32,
     /// The height the current activity needs.
     activity_height: f32,
+    /// The height that what the privacy dots mean needs.
+    explain_height: f32,
+    /// From where to where the dots are, in window pixels, while the pointer is
+    /// on them.
+    dots: Option<(f32, f32)>,
     /// Watches the top edge while the island is hidden or stashed.
     edge: Option<Window>,
     /// The top edge brought the island back; the gap above it counts as it.
@@ -240,6 +246,8 @@ impl IslandWindow {
             muted: false,
             expanded_height: tokens::get().size.expanded.min_height,
             activity_height: tokens::get().size.activity.height_single,
+            explain_height: tokens::get().size.activity.height_single,
+            dots: None,
             edge: None,
             from_edge: false,
             fullscreen: None,
@@ -655,6 +663,15 @@ impl IslandWindow {
                 compact.height + t.size.peek_grow,
             ),
             Visible::Activity(_) => Target::new(t.size.activity.width, self.activity_height),
+            // Never narrower than what the pointer was on, or it would be off
+            // the island at once.
+            Visible::Explain => Target::new(
+                t.size
+                    .activity
+                    .width
+                    .max(compact.width + 2.0 * t.size.peek_grow),
+                self.explain_height,
+            ),
             Visible::DropTarget => {
                 Target::new(t.size.activity.max_width, t.size.activity.height_double)
             }
@@ -701,7 +718,22 @@ impl IslandWindow {
         let mut grown = false;
         // The drop prompt has the popup layer while it shows.
         let prompting = self.state.visible() == Visible::DropTarget;
-        if let Some(activity) = activity.filter(|_| !prompting) {
+        let explaining = self.state.over_dots();
+        if explaining {
+            let rows = privacy::dots(&ctx.store.privacy, ctx.store.call.as_ref());
+            let meaning = Activity {
+                kind: Kind::PrivacyStarted,
+                priority: 0,
+                duration_ms: 0,
+                payload: Payload::Uses(rows),
+            };
+            if let Err(err) = content.activity.update(&ctx, &meaning) {
+                log::warn!("privacy dots: {err}");
+            }
+            let height = ActivityView::height(&ctx, &meaning);
+            grown = height != self.explain_height;
+            self.explain_height = height;
+        } else if let Some(activity) = activity.filter(|_| !prompting) {
             if let Err(err) = content.activity.update(&ctx, activity) {
                 log::warn!("activity: {err}");
             }
@@ -732,7 +764,7 @@ impl IslandWindow {
         resize &= matches!(visible, Visible::Compact | Visible::Peek);
         if resize
             || taller && matches!(visible, Visible::Expanded(_))
-            || grown && matches!(visible, Visible::Activity(_))
+            || grown && matches!(visible, Visible::Activity(_) | Visible::Explain)
         {
             let target = self.target_for(visible, shared.config);
             let keep = shared.config.behavior.keep_open_on_shrink;
@@ -839,8 +871,33 @@ impl IslandWindow {
         true
     }
 
+    /// Whether the pointer rests on the privacy dots, or, once they are
+    /// explained, where they were.
+    pub fn over_dots(&mut self) -> bool {
+        let (x, _) = self.hit.pointer();
+        match self.state.visible() {
+            Visible::Explain => {}
+            Visible::Compact | Visible::Peek => {
+                let shape = self.hit_shape();
+                let width = (shape.right - shape.left) as f32;
+                self.dots = self.content.as_mut().and_then(|content| {
+                    let (left, right) =
+                        content.compact.explained((x - shape.left) as f32, width)?;
+                    let edge = shape.left as f32;
+                    Some((edge + left, edge + right))
+                });
+            }
+            _ => self.dots = None,
+        }
+        self.dots
+            .is_some_and(|(left, right)| (left..=right).contains(&(x as f32)))
+    }
+
     /// Whether the pointer rests on a compact control.
     pub fn over_control(&mut self) -> bool {
+        if self.state.visible() == Visible::Explain {
+            return true;
+        }
         if !matches!(self.state.visible(), Visible::Compact | Visible::Peek) {
             return false;
         }
@@ -916,6 +973,9 @@ impl IslandWindow {
         let shape = self.hit_shape();
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
         let content = self.content.as_mut()?;
+        if visible == Visible::Explain {
+            return content.compact.click_explained(&ctx, button);
+        }
         match layer_for(visible) {
             LayerKind::Compact => content.compact.click(
                 &ctx,

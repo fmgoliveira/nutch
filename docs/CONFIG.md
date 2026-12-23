@@ -15,7 +15,7 @@ Each monitor takes the profile named for its device (`\.\DISPLAY2`), else `prima
 
 Compact widget names: `workspaces`, `media`, `active_window`, `clock`, `wifi`, `bluetooth`, `language`, `battery`, the optional `phone_battery` and `phone_badge` (see Phone), and the optional stat rings `cpu` and `ram` (the widget's icon and a ring). CPU and memory are sampled every `widgets.stats.cpu_interval` and `ram_interval` while the System view is open or a ring is on screen. With a System view in some profile they, and the network, are otherwise sampled every 5 s so the sparklines are already full; nothing is redrawn meanwhile. Sparklines keep the last `widgets.stats.history` samples. The System view's GPU tiles are read every `widgets.stats.gpu_interval`, only while that view is open. Their order is `widgets.stats.gpus`, a list of parts of adapter names (such as `[RTX, 6700]`, case ignored): an adapter whose name holds an earlier entry comes first, and adapters that match none come after them in vendor order. With the list empty (the default), that vendor order is all: the Intel adapter first, then the NVIDIA one, then any other. The network tile reads every `widgets.traffic.interval` while open, and the disk tile (`widgets.stats.disk_volumes`, every 60 s; an empty list leaves the tile out).
 
-The `call`, `phone`, `shelf` and `claude` views come on their own while there is a call, a linked phone, a parked file or a session, whether or not a profile lists them; listing one places it, and `hidden_views: [call, phone, shelf, claude]` in a profile leaves it out there. The settings app's Layout page does both. On the closed island, `widgets.hidden` takes `shelf` (the glyph), `call` (the timer) and `claude` (the ring).
+The `call`, `phone`, `shelf` and `claude` views come on their own while there is a call, a linked phone, a parked file or a session, whether or not a profile lists them; listing one places it, and `hidden_views: [call, phone, shelf, claude]` in a profile leaves it out there. The settings app's Layout page does both. On the closed island, `widgets.hidden` takes `shelf` (the glyph), `call` (the timer), `privacy` (the dots) and `claude` (the ring).
 
 ## Weather
 
@@ -106,6 +106,14 @@ With `hooks.enabled` and `widgets.claude.sessions.enabled`, what Claude Code's h
 
 With `widgets.call.enabled`, a call is on while a program of `apps` (itself or the first of its parents that is listed), and not of `ignore`, uses a microphone for `start_after`; it ends `end_after` after the last such use stops. During a call the closed island shows the microphone and the timer (`show_timer`) next to the clock, in the `slot` the chip joins (`center` by default, after the clock; `left` or `right` on the side nearest the centre; a profile that lists `call` places it itself), a click on it mutes, and so does `mute_hotkey`, which Nutch holds only during a call (`hotkey_scope: call`) or all the time (`always`; without a call it mutes the default microphone). Mute is the system mute of the microphones the call uses; the stroke of the island turns red meanwhile. When the call ends, Nutch unmutes what it muted itself. The `call` view (first while a call is on, also in a profile that does not list it) has a mute tile, and the default output and input with their volumes and the devices to switch to; where Windows cannot be asked to switch, a click opens Sound settings. Popups: `call.started`, `call.ended` (the length), and mute changes as `audio.mic_mute`.
 
+## Privacy dots
+
+A dot on the closed island while an app uses the camera (green) or the microphone (amber), switched by `widgets.privacy.camera` and `microphone`; with both off nothing is watched. They join the `slot` (`right` by default, on the side nearest the centre; `left` or `center`), unless a profile that lists `privacy` places them (drag them on the settings app's Layout page), and `widgets.hidden: [privacy]` leaves the dots off but keeps the popup. Resting the pointer on the dots says what each means and which apps are behind it (a left click does so at once); a middle click opens Windows' privacy page for the device.
+
+The microphone of the call that is on has no dot, since the call timer stands for it; its camera has one, and so does any other app that listens meanwhile. `privacy.started` pops up the app's name when it takes a device, except a call app's microphone (`call.started` says that) and one that had the device less than 10 s ago. `ignore` lists executables that are not shown, such as a noise filter that always holds the microphone.
+
+A program counts for the camera while it gets pictures, not while it only has it open, and for the microphone while it records from any input device. Exclusive low-level drivers (ASIO) do not go through Windows and are not seen.
+
 ## File shelf
 
 A file drag within `widgets.shelf.radius` (0 to 100 px; 0 is only over the island) turns the island into a drop prompt; dropping parks the files. Real files are only referred to. Virtual ones (an image out of a browser, a mail attachment) are copied to `%LOCALAPPDATA%\nutch\shelf\`, at most `max_saved_mb` in all, and deleted when they leave. The shelf holds `max_items` (1 to 200); past that the oldest leave. With `persist` it is saved to `shelf.json` beside it. While it holds files, the right of the closed island shows a glyph with the count (place it with the `shelf` widget, or list it in `widgets.hidden`), and the `shelf` view exists (also in a profile that does not list it). Dragging the glyph drags every file, dragging a tile that file; `remove_on_drag_out` says whether it then leaves: `moved` (default), `always` or `never`.
@@ -137,7 +145,7 @@ The `shelf`, `claude` and `call` views exist only while the shelf holds files, a
 
 ## Phone
 
-Nutch links with an Android phone or an iPhone through the free KDE Connect app on it (D46). "Link" on the settings app's Phone page lets phones on the same network in for five minutes, or until the page is left. Pick the phone there, or the PC on the phone; both sides then show the same 8-character code. The page also unlinks a phone. From then on the phone links by itself whenever it is in reach. The keys and the pairings are in `%LOCALAPPDATA%\nutch`. Windows may ask once to let Nutch through the firewall (UDP 1716, TCP 1716 to 1764); allow it on private networks. The KDE Connect program for Windows answers on the same port, so close it.
+Nutch links with an Android phone or an iPhone through the free KDE Connect app on it (D47). "Link" on the settings app's Phone page lets phones on the same network in for five minutes, or until the page is left. Pick the phone there, or the PC on the phone; both sides then show the same 8-character code. The page also unlinks a phone. From then on the phone links by itself whenever it is in reach. The keys and the pairings are in `%LOCALAPPDATA%\nutch`. Windows may ask once to let Nutch through the firewall (UDP 1716, TCP 1716 to 1764); allow it on private networks. The KDE Connect program for Windows answers on the same port, so close it.
 
 With no phone linked nothing of this runs. With one, `widgets.phone` says what comes over:
 
@@ -231,6 +239,7 @@ activities:            # per activity kind: enabled, duration, priority
   updates.available:   { enabled: true, duration: 4.0s, priority: 1 }
   language.changed:    { enabled: true, duration: 1.2s, priority: 1 }
   keyboard.lock_keys:  { enabled: true, duration: 2.0s, priority: 3 }
+  privacy.started:     { enabled: true, duration: 2s, priority: 3 }   # an app takes the camera or the microphone
   # Window manager popups follow the workspaces widget or the compact wheel.
   # With neither in use, set `enabled: true` on the ones wanted.
   workspace.changed:   { enabled: false }   # a monitor shows another workspace
@@ -259,6 +268,7 @@ widgets:               # per-widget options; each widget issue defines its block
   traffic: { interval: 1s }
   updates: { winget: { interval: 4h, exclude: [Microsoft.Edge] }, scoop: { interval: 4h }, windows_update: { interval: 24h } }
   bluetooth: { aliases: { "DOQAUS LIFE 4": headphones, "Buds": headphones }, only_connected: true }
+  privacy: { camera: true, microphone: true, ignore: [], slot: right }   # dots while an app uses either; slot: left | center | right
   hidden: []                     # widgets left off the closed island, e.g. [wifi]
   battery: { style: ring, green: true }   # ring | percent; green above the low thresholds
   language:

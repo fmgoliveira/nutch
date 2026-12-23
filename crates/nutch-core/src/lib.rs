@@ -29,6 +29,7 @@ pub mod notifications;
 pub mod phone;
 pub mod phone_desk;
 pub mod power;
+pub mod privacy;
 pub mod provider;
 pub mod script;
 pub mod secret;

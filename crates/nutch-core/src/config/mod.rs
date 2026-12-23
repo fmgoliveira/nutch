@@ -404,6 +404,28 @@ pub struct Profile {
     pub hidden_views: Vec<View>,
 }
 
+impl CompactSlots {
+    pub fn lists(&self, widget: &str) -> bool {
+        [&self.left, &self.center, &self.right]
+            .into_iter()
+            .any(|slot| slot.iter().any(|name| name == widget))
+    }
+
+    /// With the privacy dots where they join by themselves, on the side
+    /// nearest the centre, unless the profile places them.
+    pub fn with_privacy(mut self, privacy: &Privacy) -> Self {
+        if (privacy.camera || privacy.microphone) && !self.lists("privacy") {
+            let dots = "privacy".to_owned();
+            match privacy.slot {
+                Slot::Left => self.left.push(dots),
+                Slot::Center => self.center.push(dots),
+                Slot::Right => self.right.insert(0, dots),
+            }
+        }
+        self
+    }
+}
+
 fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|name| (*name).to_owned()).collect()
 }
@@ -483,6 +505,8 @@ pub struct Activities {
     pub call_started: ActivityOverride,
     #[serde(rename = "call.ended")]
     pub call_ended: ActivityOverride,
+    #[serde(rename = "privacy.started")]
+    pub privacy_started: ActivityOverride,
     pub notification: ActivityOverride,
     #[serde(rename = "phone.notification")]
     pub phone_notification: ActivityOverride,
@@ -699,7 +723,7 @@ impl PhoneDrag {
     }
 }
 
-/// The linked phone (D46). Nothing of it runs until one is paired.
+/// The linked phone (D47). Nothing of it runs until one is paired.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Phone {
@@ -784,6 +808,29 @@ impl Default for Call {
             hotkey_scope: HotkeyScope::Call,
             show_timer: true,
             slot: Slot::Center,
+        }
+    }
+}
+
+/// The camera and microphone dots (D46). With both off nothing is watched.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Privacy {
+    pub camera: bool,
+    pub microphone: bool,
+    /// Executables whose use is not shown.
+    pub ignore: Vec<String>,
+    /// The compact slot the dots join, unless the profile places them.
+    pub slot: Slot,
+}
+
+impl Default for Privacy {
+    fn default() -> Self {
+        Privacy {
+            camera: true,
+            microphone: true,
+            ignore: Vec::new(),
+            slot: Slot::Right,
         }
     }
 }
@@ -1128,6 +1175,7 @@ pub struct Widgets {
     pub workspaces: Workspaces,
     pub claude: Claude,
     pub call: Call,
+    pub privacy: Privacy,
     pub shelf: Shelf,
     pub phone: Phone,
     pub weather: Weather,
@@ -1196,7 +1244,7 @@ fn script_interval() -> Dur {
 }
 
 /// The widget names that are Nutch's own, which a script cannot take.
-pub const WIDGET_NAMES: [&str; 16] = [
+pub const WIDGET_NAMES: [&str; 17] = [
     "workspaces",
     "media",
     "active_window",
@@ -1208,6 +1256,7 @@ pub const WIDGET_NAMES: [&str; 16] = [
     "shelf",
     "phone_battery",
     "phone_badge",
+    "privacy",
     "claude",
     "cpu",
     "ram",

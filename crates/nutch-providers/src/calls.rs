@@ -91,6 +91,7 @@ struct Session {
     events: IAudioSessionEvents,
     /// `None` for a process that is not a call app.
     app: Option<App>,
+    process: u32,
 }
 
 impl Drop for Session {
@@ -126,7 +127,7 @@ impl Drop for Endpoint {
 }
 
 /// The executable of a process.
-fn path_of(process: u32) -> String {
+pub(crate) fn path_of(process: u32) -> String {
     // SAFETY: a buffer with its length; the handle is closed before return.
     unsafe {
         let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) else {
@@ -150,7 +151,7 @@ fn path_of(process: u32) -> String {
 
 /// The description in an executable's version resource, such as
 /// "Google Chrome".
-fn description(path: &str) -> Option<String> {
+pub(crate) fn description(path: &str) -> Option<String> {
     let path = HSTRING::from(path);
     // SAFETY: the block is as large as asked for, and the pointers into it
     // are read only while it lives, within the lengths given.
@@ -340,6 +341,7 @@ impl Watch {
                             control,
                             events,
                             app,
+                            process,
                         },
                     );
                 }
@@ -360,6 +362,24 @@ impl Watch {
                 })
             })
             .collect()
+    }
+
+    /// Every process capturing now, call app or not.
+    pub fn processes(&self) -> Vec<u32> {
+        let mut found: Vec<u32> = self
+            .endpoints
+            .values()
+            .flat_map(|endpoint| endpoint.sessions.values())
+            .filter(|session| {
+                // SAFETY: a plain COM call on a live interface.
+                unsafe { session.control.GetState() }
+                    .is_ok_and(|state| state == AudioSessionStateActive)
+            })
+            .map(|session| session.process)
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found
     }
 
     fn muted(&self, id: &str) -> bool {

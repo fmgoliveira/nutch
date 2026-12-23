@@ -9,6 +9,7 @@ mod clock;
 mod glyph;
 mod media;
 mod phone;
+mod privacy;
 mod script;
 mod shelf;
 mod stat;
@@ -46,6 +47,11 @@ pub trait Item {
         false
     }
 
+    /// Whether resting on it tells what it shows, as the privacy dots do.
+    fn explains(&self) -> bool {
+        false
+    }
+
     /// Whether pressing and moving it drags something out.
     fn drags(&self) -> bool {
         false
@@ -70,6 +76,7 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
         "battery" => Some(boxed(battery::BatteryItem::new(ctx))),
         "media" => Some(boxed(media::Bars::new(ctx))),
         "call" => Some(boxed(call::Chip::new(ctx))),
+        "privacy" => Some(boxed(privacy::Dots::new(ctx))),
         "shelf" => Some(boxed(shelf::Parked::new(ctx))),
         "claude" => Some(boxed(claude::Claude::new(ctx))),
         "cpu" => Some(boxed(stat::Stat::new(ctx, stat::Kind::Cpu))),

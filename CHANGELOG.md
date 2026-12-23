@@ -6,7 +6,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ### Added
 
-- Phone linking, to replace Microsoft Phone Link (D46). Pair a phone that has the free KDE Connect app on the new Phone page in Settings, and it links by itself from then on:
+- Phone linking, to replace Microsoft Phone Link (D47). Pair a phone that has the free KDE Connect app on the new Phone page in Settings, and it links by itself from then on:
   - its notifications in the Inbox and as popups, with replies and buttons, dismissed on both ends;
   - low battery warnings (`phone.low`, at 20% by default);
   - the clipboard, both ways;
@@ -15,6 +15,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
   - who is calling, with a button to silence the phone;
   - optional closed-island icons `phone_battery` and `phone_badge` (Settings, Layout).
   Every part has its own switch, and nothing runs until a phone is paired.
+- Privacy dots (`widgets.privacy`, D46): a green dot on the closed island while an app uses the camera and an amber one for the microphone, with a popup naming the app (`privacy.started`). Resting on the dots says what each means and which apps are behind it; during a call the call timer stands for its microphone.
 - `widgets.workspaces.mark_occupied` (also in Settings, Widgets > Workspaces): draws the workspaces that hold windows brighter than the empty ones, as dots in secondary ink or as names at full secondary ink against half for the empty ones (off by default).
 
 ## [0.6.0] - 2026-12-01

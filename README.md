@@ -9,7 +9,7 @@ One glass island at the top of the screen that takes the place of a status bar: 
 
 Native Rust on the Windows compositor. Idle, it uses about 20 MB of memory and almost no CPU.
 
-https://github.com/user-attachments/assets/2ade7a8f-b075-4dd1-97f2-4129d739cc64
+https://github.com/user-attachments/assets/5683d721-610f-4397-bc48-f0a220007b60
 
 </div>
 
@@ -31,6 +31,7 @@ The island stays small while you work and grows when you rest the pointer on it.
 - **Inbox.** Windows' notification centre as cards grouped by app, plus pending winget, Scoop and Windows updates with "Update all".
 - **Calls.** In a Teams, Discord, WhatsApp or browser call the island shows a timer and a mute button that mutes the system mic.
 - **Your phone.** Links with an Android phone or an iPhone through the free KDE Connect app: its notifications in the Inbox with replies, low battery warnings, a shared clipboard, files both ways (Ctrl + drag onto the island), texts, who is calling, its music, ringing a lost phone and joining its hotspot.
+- **Privacy dots.** A dot while an app uses the camera or the microphone, and a popup with the app's name.
 - **File shelf.** Drag files onto the island to park them, then drag them out somewhere else.
 - **Open apps.** An optional view of the open windows, as the taskbar would list them: your monitor by Komorebi workspace, the other monitors and untiled windows apart. Click to bring one up, middle-click to close it.
 - **Claude Code.** Usage rings for the 5-hour and weekly limits and, through Claude Code hooks, a live list of sessions that are working or waiting for you.

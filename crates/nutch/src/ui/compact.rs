@@ -118,6 +118,17 @@ impl Compact {
         if !listed("shelf") {
             right.push("shelf".to_owned());
         }
+        // So do the privacy dots, in the slot `widgets.privacy.slot` names.
+        let CompactSlots {
+            left,
+            center,
+            right,
+        } = CompactSlots {
+            left,
+            center,
+            right,
+        }
+        .with_privacy(&ctx.config.widgets.privacy);
         let slots = [
             build(&left, Side::Left)?,
             build(&center, Side::Center)?,
@@ -241,6 +252,29 @@ impl Compact {
     /// click.
     pub fn holds_open(&mut self, x: f32, width: f32) -> bool {
         self.at(x, width).is_some_and(|(item, _)| item.holds_open())
+    }
+
+    /// The span, in pixels from the left, of the widget at `x` if resting on
+    /// it explains it.
+    pub fn explained(&mut self, x: f32, width: f32) -> Option<(f32, f32)> {
+        let gap = self.gap;
+        let (item, inside) = self.at(x, width)?;
+        if !item.explains() {
+            return None;
+        }
+        // Wider than what it takes to get there, so that a small move stays.
+        let own = item.visual().Size().ok()?.X;
+        let left = x - inside;
+        Some((left - gap, left + own + gap))
+    }
+
+    /// A button released on the explanation, which stands for the widget.
+    pub fn click_explained(&mut self, ctx: &Ctx, button: Button) -> Option<Action> {
+        self.slots
+            .iter_mut()
+            .flat_map(|slot| &mut slot.items)
+            .find(|placed| placed.item.explains())
+            .and_then(|placed| placed.item.click(ctx, button, 0.0))
     }
 
     /// Whether `x` pixels from the left is on a widget that can be dragged

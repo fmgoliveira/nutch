@@ -130,6 +130,7 @@
         "shelf.added": {},
         "call.started": {},
         "call.ended": {},
+        "privacy.started": {},
         "notification": {},
         "phone.notification": {},
         "phone.low": {},
@@ -210,6 +211,12 @@
           "hotkey_scope": "call",
           "show_timer": true,
           "slot": "center"
+        },
+        "privacy": {
+          "camera": true,
+          "microphone": true,
+          "ignore": [],
+          "slot": "right"
         },
         "shelf": {
           "radius": 60.0,
@@ -748,6 +755,10 @@
           "$ref": "#/$defs/ActivityOverride",
           "default": {}
         },
+        "privacy.started": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
         "notification": {
           "$ref": "#/$defs/ActivityOverride",
           "default": {}
@@ -950,6 +961,15 @@
             "hotkey_scope": "call",
             "show_timer": true,
             "slot": "center"
+          }
+        },
+        "privacy": {
+          "$ref": "#/$defs/Privacy",
+          "default": {
+            "camera": true,
+            "microphone": true,
+            "ignore": [],
+            "slot": "right"
           }
         },
         "shelf": {
@@ -1395,6 +1415,34 @@
         "right"
       ]
     },
+    "Privacy": {
+      "description": "The camera and microphone dots (D46). With both off nothing is watched.",
+      "type": "object",
+      "properties": {
+        "camera": {
+          "type": "boolean",
+          "default": true
+        },
+        "microphone": {
+          "type": "boolean",
+          "default": true
+        },
+        "ignore": {
+          "description": "Executables whose use is not shown.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "slot": {
+          "description": "The compact slot the dots join, unless the profile places them.",
+          "$ref": "#/$defs/Slot",
+          "default": "right"
+        }
+      },
+      "additionalProperties": false
+    },
     "Shelf": {
       "description": "The file shelf (D26).",
       "type": "object",
@@ -1440,7 +1488,7 @@
       ]
     },
     "Phone": {
-      "description": "The linked phone (D46). Nothing of it runs until one is paired.",
+      "description": "The linked phone (D47). Nothing of it runs until one is paired.",
       "type": "object",
       "properties": {
         "enabled": {

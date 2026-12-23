@@ -15,8 +15,9 @@ use crate::fields::{duration, levels, list, note, split, text, typed};
 use crate::theme;
 
 /// The widgets that can be left off the closed island.
-const HIDEABLE: [(&str, &str, char); 12] = [
+const HIDEABLE: [(&str, &str, char); 13] = [
     ("call", "Call timer", '\u{E717}'),
+    ("privacy", "Privacy dots", '\u{E722}'),
     ("shelf", "File shelf", '\u{E7B8}'),
     ("workspaces", "Workspaces", '\u{E8A9}'),
     ("media", "Media bars", '\u{E8D6}'),
@@ -158,6 +159,38 @@ fn call(ui: &mut Ui, widgets: &mut Widgets) {
         "Position",
         "Where the chip sits in the closed island",
         &mut call.slot,
+    );
+}
+
+/// The camera and microphone dots.
+fn privacy(ui: &mut Ui, widgets: &mut Widgets) {
+    let privacy = &mut widgets.privacy;
+    toggle(
+        ui,
+        '\u{E722}',
+        "Camera",
+        "A green dot while an app uses it",
+        &mut privacy.camera,
+    );
+    divider(ui);
+    toggle(
+        ui,
+        '\u{E720}',
+        "Microphone",
+        "An amber dot while an app uses it; in a call, the call timer stands for it",
+        &mut privacy.microphone,
+    );
+    divider(ui);
+    row(ui, '\u{E711}', "Never", "Programs, with commas", |ui| {
+        list(ui, "privacy ignore", &mut privacy.ignore, 300.0);
+    });
+    divider(ui);
+    choice(
+        ui,
+        '\u{E8A9}',
+        "Position",
+        "Unless the Layout page places them",
+        &mut privacy.slot,
     );
 }
 
@@ -869,6 +902,7 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
     });
     section(ui, "Claude Code", |ui| sessions(ui, config, state));
     section(ui, "Calls", |ui| call(ui, &mut config.widgets));
+    section(ui, "Privacy dots", |ui| privacy(ui, &mut config.widgets));
     section(ui, "File shelf", |ui| shelf(ui, &mut config.widgets));
     scripts(ui, config);
 }

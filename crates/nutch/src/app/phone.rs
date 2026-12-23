@@ -1,4 +1,4 @@
-//! The linked phone on the UI thread (D46): when its link runs, what its news
+//! The linked phone on the UI thread (D47): when its link runs, what its news
 //! looks like, its share of the Inbox, and the files and the network that go
 //! between it and Windows.
 

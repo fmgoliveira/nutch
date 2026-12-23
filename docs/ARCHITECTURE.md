@@ -104,13 +104,15 @@ DesktopWindowTarget.Root (ContainerVisual)
 
 ## Island state machine (`nutch-core`, pure)
 
-States: `Hidden`, `Compact`, `Peek`, `DropTarget`, `Activity(kind)`, `Expanded(view_index)`, `Ghost`, `Stashed`.
+States: `Hidden`, `Compact`, `Peek`, `Explain`, `DropTarget`, `Activity(kind)`, `Expanded(view_index)`, `Ghost`, `Stashed`.
 
 | From | Event | To |
 |---|---|---|
 | Compact | pointer enter | Peek (start `hover_delay` timer) |
 | Peek | timer fires | Expanded(last view) |
 | Peek | pointer leave | Compact |
+| Peek | timer fires, or a click, on the privacy dots | Explain |
+| Explain | pointer leaves the dots' place / the island | Peek (start `hover_delay` timer) / Compact |
 | Compact / Peek | click, open hotkey | Expanded |
 | Expanded | pointer leave | (start `collapse_delay`) → Compact |
 | Expanded | pointer re-enter before delay | stays Expanded |
@@ -167,6 +169,7 @@ The state machine is a pure function `(State, Event, Config) -> (State, Vec<Effe
 | Phone | KDE Connect's protocol: UDP 1716 to be found, TCP 1716 to 1764 with TLS on both ends' own certificates, files over connections of their own (`nutch-phone`); `NotifyUnicastIpAddressChange` to look again when the network changes; `AddClipboardFormatListener` only while a phone is in reach. The settings app links phones through the island: JSON in `WM_COPYDATA` both ways (`nutch_core::phone_desk`) | Push. Blocking threads, no timers but TCP keep-alive while linked; nothing runs until a phone is paired |
 | Claude Code sessions | Claude Code hooks → `POST /claude` on the hook endpoint; client pid via `GetExtendedTcpTable` | Push |
 | Calls | `IAudioSessionManager2::RegisterSessionNotification` + `IAudioSessionEvents` per active capture endpoint; pid → exe (walking up from `msedgewebview2.exe`) | Push |
+| Camera and microphone use | Camera: `MFCreateSensorActivityMonitor` (needs `MFStartup`), processes whose streaming state is on; microphone: the active capture sessions of the Calls row; pid → exe (walking up from `msedgewebview2.exe`) → package name and logo | Push |
 | Default audio device | `IMMDeviceEnumerator`; switching via `IPolicyConfig` (D29) | Push + command |
 
 All timers pause when the session is locked or the display is off (`WTSRegisterSessionNotification`, `GUID_CONSOLE_DISPLAY_STATE`).
