@@ -24,7 +24,7 @@ use nutch_core::media::Media;
 use nutch_core::msg::Msg;
 use nutch_core::notifications;
 use nutch_core::power::{self, Battery};
-use nutch_core::privacy::{self, Sensor, Use};
+use nutch_core::privacy::{self, Sensor};
 use nutch_core::provider::{Demand, Host};
 use nutch_core::sessions;
 #[cfg(debug_assertions)]
@@ -586,8 +586,8 @@ impl App {
             }
             Action::Handled => {}
             Action::ShowPrivacy => {
-                let uses = self.store.privacy.clone();
-                self.tell_privacy(Kind::PrivacyAsked, &uses);
+                // Only the island whose dots the pointer is on takes it.
+                self.broadcast(Event::Explain);
             }
             Action::Open(address) => system::open(&address),
             Action::AllowNotifications => {
@@ -1115,14 +1115,13 @@ impl App {
             .privacy
             .update(Instant::now(), &before, &self.store.privacy);
         self.refresh();
-        self.tell_privacy(Kind::PrivacyStarted, &news);
-    }
-
-    /// Pops up which of `uses` has the camera and which the microphone.
-    fn tell_privacy(&mut self, kind: Kind, uses: &[Use]) {
-        if let Some((title, body)) = privacy::summary(uses) {
-            let icon = uses.first().and_then(|one| one.app.icon.clone());
-            self.activity(kind, Payload::Toast { icon, title, body });
+        if privacy::dots(&self.store.privacy, self.store.call.as_ref()).is_empty() {
+            // Nothing is left to explain.
+            self.broadcast(Event::OverDots(false));
+        }
+        if let Some((title, body)) = privacy::summary(&news) {
+            let icon = news.first().and_then(|one| one.app.icon.clone());
+            self.activity(Kind::PrivacyStarted, Payload::Toast { icon, title, body });
         }
     }
 
@@ -1207,8 +1206,17 @@ impl App {
         if event == Event::PointerLeave && window.typing() {
             return;
         }
+        let on_dots = window.state.over_dots();
         for effect in window.handle(event, &self.config) {
             self.effect(island, effect);
+        }
+        // What the dots mean is drawn where popups are, which are back after.
+        if self
+            .islands
+            .get(island)
+            .is_some_and(|window| window.state.over_dots() != on_dots)
+        {
+            self.refresh();
         }
         // A view that waits to be looked at is drawn now.
         if !was_open && self.islands.get(island).is_some_and(IslandWindow::expanded) {
@@ -2475,6 +2483,8 @@ impl App {
                     }
                 }
                 self.islands[island].hover(true);
+                let on_dots = self.islands[island].over_dots();
+                self.event(island, Event::OverDots(on_dots));
                 let over = self.islands[island].over_control();
                 Event::OverControl(over)
             }

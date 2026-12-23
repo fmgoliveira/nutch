@@ -29,8 +29,6 @@ pub enum Kind {
     CallEnded,
     /// An app started to use the camera or the microphone.
     PrivacyStarted,
-    /// Not configurable: the answer to a click on the privacy dots.
-    PrivacyAsked,
     /// Files were parked on the shelf, or could not be.
     ShelfAdded,
     Notification,
@@ -86,6 +84,8 @@ pub enum Payload {
         files: usize,
         over: bool,
     },
+    /// What each privacy dot means, and the apps behind it.
+    Uses(Vec<(crate::privacy::Sensor, String)>),
     /// A lock key and whether it is now on.
     Lock {
         name: &'static str,
@@ -140,7 +140,6 @@ pub fn rules(kind: Kind, config: &Config) -> Option<(u8, u64)> {
         Kind::CallStarted => (&a.call_started, true, p.hud, 2000),
         Kind::CallEnded => (&a.call_ended, true, p.media, 3000),
         Kind::PrivacyStarted => (&a.privacy_started, true, p.hud, 2000),
-        Kind::PrivacyAsked => (&none, true, p.hud, ms.default),
         Kind::ShelfAdded => (&a.shelf_added, true, p.media, 1500),
         Kind::Notification => (&a.notification, true, p.notification, ms.notification),
         Kind::UpdatesAvailable => (&a.updates_available, true, p.info, ms.notification),

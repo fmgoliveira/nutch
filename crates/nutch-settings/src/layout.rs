@@ -2,7 +2,9 @@
 //! island's slots, and the views it opens, in order.
 
 use eframe::egui::{self, ComboBox, CornerRadius, CursorIcon, Frame, Margin, RichText, Ui};
-use nutch_core::config::{CompactSlots, Config, Profile, View, WIDGET_NAMES, default_profiles};
+use nutch_core::config::{
+    CompactSlots, Config, Profile, View, WIDGET_NAMES, Widgets, default_profiles,
+};
 
 use crate::controls::{divider, row, section, switch};
 use crate::fields::note;
@@ -22,6 +24,8 @@ const VIEWS: [(View, &str, char); 10] = [
 ];
 
 const CHIP_PADDING: f32 = 12.0;
+/// The dots of the camera and the microphone.
+const PRIVACY: &str = "privacy";
 
 /// Where a widget can be dragged: a slot, or off the island.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -83,6 +87,29 @@ pub fn move_widget(slots: &mut CompactSlots, widget: &str, lane: Lane, before: O
             .and_then(|before| list.iter().position(|name| name == before))
             .unwrap_or(list.len());
         list.insert(at, widget.to_owned());
+    }
+}
+
+/// What a drop on the page does. The privacy dots join a slot by themselves, so
+/// they are written into the profile once they, or something beside them, is
+/// moved, and off the island means hidden.
+fn place(
+    profile: &mut Profile,
+    widgets: &mut Widgets,
+    widget: &str,
+    lane: Lane,
+    before: Option<&str>,
+) {
+    let dots = widget == PRIVACY;
+    if dots {
+        widgets.hidden.retain(|name| name != PRIVACY);
+    }
+    if before == Some(PRIVACY) && !dots {
+        profile.compact = std::mem::take(&mut profile.compact).with_privacy(&widgets.privacy);
+    }
+    move_widget(&mut profile.compact, widget, lane, before);
+    if dots && lane == Lane::Unused {
+        widgets.hidden.push(PRIVACY.to_owned());
     }
 }
 
@@ -159,13 +186,14 @@ fn lane(
     on_chip.or_else(|| dropped.map(|name| (name.as_ref().clone(), None)))
 }
 
-fn slots(ui: &mut Ui, config: &Config, profile: &mut Profile) {
-    let compact = &profile.compact;
-    let listed = |name: &str| {
-        [&compact.left, &compact.center, &compact.right]
-            .into_iter()
-            .any(|list| list.iter().any(|n| n == name))
-    };
+fn slots(ui: &mut Ui, config: &mut Config, profile: &mut Profile) {
+    // The privacy dots are shown where they are, on the island or off it.
+    let mut compact = profile.compact.clone();
+    if config.widgets.hidden.iter().any(|name| name == PRIVACY) {
+        move_widget(&mut compact, PRIVACY, Lane::Unused, None);
+    } else {
+        compact = compact.with_privacy(&config.widgets.privacy);
+    }
     let unused: Vec<String> = WIDGET_NAMES
         .iter()
         .map(|name| (*name).to_owned())
@@ -177,7 +205,7 @@ fn slots(ui: &mut Ui, config: &Config, profile: &mut Profile) {
                 .filter(|script| script.slot.is_none())
                 .map(|script| script.id.clone()),
         )
-        .filter(|name| !listed(name))
+        .filter(|name| !compact.lists(name))
         .collect();
     let mut moved = None;
     for (to, title, widgets) in [
@@ -191,7 +219,7 @@ fn slots(ui: &mut Ui, config: &Config, profile: &mut Profile) {
         }
     }
     if let Some((widget, to, before)) = moved {
-        move_widget(&mut profile.compact, &widget, to, before.as_deref());
+        place(profile, &mut config.widgets, &widget, to, before.as_deref());
     }
 }
 
@@ -309,6 +337,10 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             ui,
             "The file shelf and the call timer join on their own; Widgets hides them.",
         );
+        note(
+            ui,
+            "Privacy dots show only while an app uses the camera or microphone. Off the island hides them on every monitor.",
+        );
         if config.scripts.iter().any(|script| script.slot.is_some()) {
             note(
                 ui,
@@ -333,6 +365,27 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_privacy_dots_go_where_they_are_dropped() {
+        let mut widgets = Widgets::default();
+        let mut profile = Profile::default();
+        profile.compact.right = vec!["wifi".into(), "battery".into()];
+        // Beside them, while they are there by themselves.
+        let dots = Some(PRIVACY);
+        place(&mut profile, &mut widgets, "battery", Lane::Right, dots);
+        assert_eq!(profile.compact.right, ["battery", PRIVACY, "wifi"]);
+        place(&mut profile, &mut widgets, PRIVACY, Lane::Left, None);
+        assert_eq!(profile.compact.left, [PRIVACY]);
+        assert_eq!(profile.compact.right, ["battery", "wifi"]);
+        place(&mut profile, &mut widgets, PRIVACY, Lane::Unused, None);
+        assert!(profile.compact.left.is_empty());
+        assert_eq!(widgets.hidden, [PRIVACY]);
+        let wifi = Some("wifi");
+        place(&mut profile, &mut widgets, PRIVACY, Lane::Right, wifi);
+        assert_eq!(profile.compact.right, ["battery", PRIVACY, "wifi"]);
+        assert!(widgets.hidden.is_empty());
+    }
 
     #[test]
     fn moves_between_slots() {

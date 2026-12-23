@@ -21,6 +21,15 @@ pub enum Sensor {
     Microphone,
 }
 
+impl Sensor {
+    pub fn name(self) -> &'static str {
+        match self {
+            Sensor::Camera => "Camera",
+            Sensor::Microphone => "Microphone",
+        }
+    }
+}
+
 /// An app that uses a device.
 #[derive(Clone, Debug, PartialEq)]
 pub struct App {
@@ -106,14 +115,23 @@ pub fn package_of(path: &str) -> Option<&str> {
     parts.next().filter(|name| name.matches('_').count() >= 4)
 }
 
-/// Which dots show: camera, microphone. The microphone of the call that is on
-/// has the call chip.
-pub fn dots(uses: &[Use], call: Option<&Call>) -> (bool, bool) {
-    (
-        uses.iter().any(|one| one.camera),
-        uses.iter()
-            .any(|one| one.microphone && !call.is_some_and(|call| one.in_call(call))),
-    )
+/// The dots to show, camera first, each with the names of its apps. The
+/// microphone of the call that is on has the call chip.
+pub fn dots(uses: &[Use], call: Option<&Call>) -> Vec<(Sensor, String)> {
+    [Sensor::Camera, Sensor::Microphone]
+        .into_iter()
+        .filter_map(|sensor| {
+            let told = |one: &Use| {
+                sensor == Sensor::Microphone && call.is_some_and(|call| one.in_call(call))
+            };
+            let names: Vec<&str> = uses
+                .iter()
+                .filter(|one| one.has(sensor) && !told(one))
+                .map(|one| one.app.name.as_str())
+                .collect();
+            (!names.is_empty()).then(|| (sensor, names.join(", ")))
+        })
+        .collect()
 }
 
 /// Tells new uses from ones already known.
@@ -273,9 +291,14 @@ mod tests {
         let chrome = using(r"C:\Chrome\chrome.exe", true, true);
         let obs = using(r"C:\OBS\obs64.exe", false, true);
         let on = |uses: &[Use]| dots(uses, Some(&call(r"c:\chrome\Chrome.exe")));
-        assert_eq!(dots(std::slice::from_ref(&chrome), None), (true, true));
-        assert_eq!(on(std::slice::from_ref(&chrome)), (true, false));
-        assert_eq!(on(&[chrome, obs]), (true, true));
+        let camera = (Sensor::Camera, "chrome".to_owned());
+        let microphone = |names: &str| (Sensor::Microphone, names.to_owned());
+        let alone = std::slice::from_ref(&chrome);
+        assert_eq!(dots(alone, None), [camera.clone(), microphone("chrome")]);
+        assert_eq!(on(alone), std::slice::from_ref(&camera));
+        let both = [chrome, obs];
+        assert_eq!(on(&both), [camera.clone(), microphone("obs64")]);
+        assert_eq!(dots(&both, None), [camera, microphone("chrome, obs64")]);
     }
 
     #[test]

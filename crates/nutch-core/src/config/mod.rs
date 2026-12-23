@@ -396,6 +396,28 @@ pub struct Profile {
     pub hidden_views: Vec<View>,
 }
 
+impl CompactSlots {
+    pub fn lists(&self, widget: &str) -> bool {
+        [&self.left, &self.center, &self.right]
+            .into_iter()
+            .any(|slot| slot.iter().any(|name| name == widget))
+    }
+
+    /// With the privacy dots where they join by themselves, on the side
+    /// nearest the centre, unless the profile places them.
+    pub fn with_privacy(mut self, privacy: &Privacy) -> Self {
+        if (privacy.camera || privacy.microphone) && !self.lists("privacy") {
+            let dots = "privacy".to_owned();
+            match privacy.slot {
+                Slot::Left => self.left.push(dots),
+                Slot::Center => self.center.push(dots),
+                Slot::Right => self.right.insert(0, dots),
+            }
+        }
+        self
+    }
+}
+
 fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|name| (*name).to_owned()).collect()
 }

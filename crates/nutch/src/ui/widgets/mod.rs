@@ -46,6 +46,11 @@ pub trait Item {
         false
     }
 
+    /// Whether resting on it tells what it shows, as the privacy dots do.
+    fn explains(&self) -> bool {
+        false
+    }
+
     /// Whether pressing and moving it drags something out.
     fn drags(&self) -> bool {
         false

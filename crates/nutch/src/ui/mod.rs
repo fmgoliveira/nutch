@@ -204,8 +204,8 @@ pub fn layer_for(visible: Visible) -> LayerKind {
     match visible {
         Visible::Compact | Visible::Peek => LayerKind::Compact,
         Visible::Strip => LayerKind::Strip,
-        // The drop prompt is drawn where popups are.
-        Visible::Activity(_) | Visible::DropTarget => LayerKind::Activity,
+        // The drop prompt and the meaning of the dots are drawn where popups are.
+        Visible::Activity(_) | Visible::DropTarget | Visible::Explain => LayerKind::Activity,
         Visible::Expanded(_) => LayerKind::Expanded,
         Visible::Hidden | Visible::Stashed => LayerKind::None,
     }

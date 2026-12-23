@@ -21,6 +21,8 @@ pub enum Visible {
     Strip,
     Compact,
     Peek,
+    /// The pointer rests on the privacy dots: what they mean.
+    Explain,
     /// A file drag is in the catch zone: the drop prompt.
     DropTarget,
     Activity(Kind),
@@ -51,6 +53,10 @@ pub struct State {
     pointer_over: bool,
     /// The pointer is on a compact control, which hovering must leave usable.
     over_control: bool,
+    /// The pointer is on the privacy dots.
+    over_dots: bool,
+    /// What they mean shows.
+    explain: bool,
     /// The compact island was scrolled or clicked, so this visit does not open
     /// it by hovering.
     used: bool,
@@ -85,6 +91,8 @@ impl State {
             activity: None,
             pointer_over: false,
             over_control: false,
+            over_dots: false,
+            explain: false,
             used: false,
             stashed: false,
             fullscreen: false,
@@ -114,6 +122,7 @@ impl State {
         } else {
             match (self.base, self.activity) {
                 (Base::Expanded, _) => Visible::Expanded(self.view),
+                (Base::Peek, _) if self.explain => Visible::Explain,
                 (Base::Peek, _) => Visible::Peek,
                 (Base::Compact, Some(kind)) => Visible::Activity(kind),
                 (Base::Compact, None) if self.strip && !self.revealed => Visible::Strip,
@@ -140,6 +149,10 @@ impl State {
         self.pointer_over
     }
 
+    pub fn over_dots(&self) -> bool {
+        self.over_dots
+    }
+
     pub fn view(&self) -> usize {
         self.view
     }
@@ -162,6 +175,11 @@ pub enum Event {
     PointerLeave,
     /// The pointer moved onto a compact control, or off it.
     OverControl(bool),
+    /// It moved onto the privacy dots, or off them. Comes before
+    /// `OverControl`.
+    OverDots(bool),
+    /// The dots were clicked: explain them at once.
+    Explain,
     /// A compact control took a click.
     ControlUsed,
     HoverElapsed,
@@ -282,6 +300,7 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
         Event::PointerLeave => {
             next.pointer_over = false;
             next.over_control = false;
+            next.over_dots = false;
             next.used = false;
             match next.base {
                 // Pulled out of the stash: it goes back after the close delay,
@@ -304,7 +323,10 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
                 next.over_control = over;
                 if next.base == Base::Peek && next.ghost.is_none() {
                     if over {
-                        effects.push(Effect::CancelHoverTimer);
+                        // The dots wait for the same delay.
+                        if !next.over_dots {
+                            effects.push(Effect::CancelHoverTimer);
+                        }
                     } else if !next.used && config.behavior.open_on == OpenOn::Hover {
                         // The full delay again, from where it is now.
                         effects.push(Effect::StartHoverTimer);
@@ -312,7 +334,20 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
                 }
             }
         }
+        Event::OverDots(over) => {
+            if over != next.over_dots {
+                next.over_dots = over;
+                if next.base == Base::Peek && next.ghost.is_none() {
+                    effects.push(match over {
+                        true => Effect::StartHoverTimer,
+                        false => Effect::CancelHoverTimer,
+                    });
+                }
+            }
+        }
+        Event::Explain => next.explain = next.over_dots,
         Event::ControlUsed => used(&mut next, &mut effects),
+        Event::HoverElapsed if next.over_dots => next.explain = true,
         Event::HoverElapsed => {
             if next.base == Base::Peek
                 && next.views > 0
@@ -460,6 +495,7 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
         }
     }
     update_ghost(&mut next, &mut effects);
+    next.explain &= next.over_dots && next.base == Base::Peek && next.ghost.is_none();
     // The strip takes no mouse, so nothing would ever say that it left.
     if next.visible() == Visible::Strip {
         next.pointer_over = false;

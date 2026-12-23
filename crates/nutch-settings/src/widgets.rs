@@ -189,7 +189,7 @@ fn privacy(ui: &mut Ui, widgets: &mut Widgets) {
         ui,
         '\u{E8A9}',
         "Position",
-        "Where the dots sit in the closed island",
+        "Unless the Layout page places them",
         &mut privacy.slot,
     );
 }

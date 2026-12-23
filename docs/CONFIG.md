@@ -108,7 +108,7 @@ With `widgets.call.enabled`, a call is on while a program of `apps` (itself or t
 
 ## Privacy dots
 
-A dot on the closed island while an app uses the camera (green) or the microphone (amber), switched by `widgets.privacy.camera` and `microphone`; with both off nothing is watched. They join the `slot` (`right` by default, on the side nearest the centre; `left` or `center`), unless a profile that lists `privacy` places them, and `widgets.hidden: [privacy]` leaves the dots off but keeps the popup. A left click says which apps, a middle click opens Windows' privacy page for the device.
+A dot on the closed island while an app uses the camera (green) or the microphone (amber), switched by `widgets.privacy.camera` and `microphone`; with both off nothing is watched. They join the `slot` (`right` by default, on the side nearest the centre; `left` or `center`), unless a profile that lists `privacy` places them (drag them on the settings app's Layout page), and `widgets.hidden: [privacy]` leaves the dots off but keeps the popup. Resting the pointer on the dots says what each means and which apps are behind it (a left click does so at once); a middle click opens Windows' privacy page for the device.
 
 The microphone of the call that is on has no dot, since the call timer stands for it; its camera has one, and so does any other app that listens meanwhile. `privacy.started` pops up the app's name when it takes a device, except a call app's microphone (`call.started` says that) and one that had the device less than 10 s ago. `ignore` lists executables that are not shown, such as a noise filter that always holds the microphone.
 

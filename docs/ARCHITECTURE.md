@@ -103,13 +103,15 @@ DesktopWindowTarget.Root (ContainerVisual)
 
 ## Island state machine (`nutch-core`, pure)
 
-States: `Hidden`, `Compact`, `Peek`, `DropTarget`, `Activity(kind)`, `Expanded(view_index)`, `Ghost`, `Stashed`.
+States: `Hidden`, `Compact`, `Peek`, `Explain`, `DropTarget`, `Activity(kind)`, `Expanded(view_index)`, `Ghost`, `Stashed`.
 
 | From | Event | To |
 |---|---|---|
 | Compact | pointer enter | Peek (start `hover_delay` timer) |
 | Peek | timer fires | Expanded(last view) |
 | Peek | pointer leave | Compact |
+| Peek | timer fires, or a click, on the privacy dots | Explain |
+| Explain | pointer leaves the dots' place / the island | Peek (start `hover_delay` timer) / Compact |
 | Compact / Peek | click, open hotkey | Expanded |
 | Expanded | pointer leave | (start `collapse_delay`) → Compact |
 | Expanded | pointer re-enter before delay | stays Expanded |

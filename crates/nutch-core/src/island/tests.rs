@@ -548,3 +548,33 @@ fn a_stashed_strip_stays_stashed() {
     assert_eq!(state.visible(), Visible::Stashed);
     assert_eq!(run(state, &[StashHotkey]).0.visible(), Visible::Strip);
 }
+
+#[test]
+fn resting_on_the_privacy_dots_explains_them_instead_of_opening() {
+    let on = [PointerEnter, OverDots(true), OverControl(true)];
+    let (state, effects) = run(State::new(3), &on);
+    assert_eq!(state.visible(), Visible::Peek);
+    assert_eq!(effects.last(), Some(&Effect::StartHoverTimer));
+    let told = run(state, &[HoverElapsed]).0;
+    assert_eq!(told.visible(), Visible::Explain);
+    // Onto the rest of the island: it opens as usual from there.
+    let (off, effects) = run(told, &[OverDots(false), OverControl(false)]);
+    assert_eq!(off.visible(), Visible::Peek);
+    assert_eq!(effects.last(), Some(&Effect::StartHoverTimer));
+    assert_eq!(run(off, &[HoverElapsed]).0.visible(), Visible::Expanded(0));
+    // Off the island, and coming back does not find it still explained.
+    let gone = run(told, &[PointerLeave]).0;
+    assert_eq!(gone.visible(), Visible::Compact);
+    assert_eq!(run(gone, &[PointerEnter]).0.visible(), Visible::Peek);
+}
+
+#[test]
+fn a_click_on_the_privacy_dots_explains_them_at_once() {
+    let on = [PointerEnter, OverDots(true), OverControl(true)];
+    let told = after(&[&on[..], &[ControlUsed, Explain]].concat());
+    assert_eq!(told.visible(), Visible::Explain);
+    assert_eq!(after(&[PointerEnter, Explain]).visible(), Visible::Peek);
+    // The ghost modifier shows the island as it is.
+    let ghost = run(told, &[GhostModifier(true)]).0;
+    assert_eq!(ghost.visible(), Visible::Peek);
+}
