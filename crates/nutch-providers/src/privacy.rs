@@ -25,7 +25,7 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::{HSTRING, Ref, implement};
 
 use crate::calls::{description, path_of};
-use crate::{image, processes, shell_icon};
+use crate::{image, processes};
 
 /// The name and logo of a packaged app, whose executable often has neither.
 fn packaged(name: &str, side: u32) -> Result<(String, Option<Pixels>)> {
@@ -86,11 +86,6 @@ fn identify(process: u32, cfg: &Config, side: u32) -> Option<App> {
                 .ok()
         })
         .unwrap_or_default();
-    let icon = logo.or_else(|| {
-        shell_icon::of_path(&path, side, true)
-            .inspect_err(|err| log::debug!("privacy: no icon for {path}: {err}"))
-            .ok()
-    });
     let stem = file_name(&path);
     let stem = stem.rsplit_once('.').map_or(stem, |(stem, _)| stem);
     Some(App {
@@ -98,7 +93,7 @@ fn identify(process: u32, cfg: &Config, side: u32) -> Option<App> {
             .filter(|name| !name.is_empty())
             .or_else(|| description(&path))
             .unwrap_or_else(|| stem.to_owned()),
-        icon: icon.map(Arc::new),
+        icon: logo.map(Arc::new),
         call_app: in_call.is_some(),
         path,
     })

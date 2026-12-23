@@ -37,6 +37,8 @@ pub struct App {
     pub name: String,
     /// Its executable.
     pub path: String,
+    /// The logo of a packaged app. A desktop app's icon is read from its
+    /// executable, only once it is shown.
     pub icon: Option<Arc<Pixels>>,
     /// Its microphone use is what call mode shows.
     pub call_app: bool,

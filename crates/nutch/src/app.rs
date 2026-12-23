@@ -1120,7 +1120,10 @@ impl App {
             self.broadcast(Event::OverDots(false));
         }
         if let Some((title, body)) = privacy::summary(&news) {
-            let icon = news.first().and_then(|one| one.app.icon.clone());
+            let icon = news.first().and_then(|one| {
+                let own = one.app.icon.clone();
+                own.or_else(|| icon::of_exe(&one.app.path).map(Arc::new))
+            });
             self.activity(Kind::PrivacyStarted, Payload::Toast { icon, title, body });
         }
     }
