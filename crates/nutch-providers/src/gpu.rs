@@ -1,11 +1,19 @@
 //! GPU use and dedicated memory from the PDH counters Task Manager reads, the
 //! adapters' names from DXGI, and the NVIDIA temperature and memory size from
-//! an NVML helper process. Any other adapter's temperature and fan come from
-//! the kernel's adapter readings, where Task Manager gets its temperature.
-//! Everything is opened only while the System view is on screen.
+//! NVML. Any other adapter's temperature and fan come from the kernel's
+//! adapter readings, where Task Manager gets its temperature.
+//!
+//! PDH and NVML keep what they loaded, about 5 and 13 MB, for the rest of the
+//! process. So Nutch starts itself again as a helper that reads everything and
+//! prints one line of JSON per reading; it runs only while the System view is
+//! on screen.
 
 use std::collections::{HashMap, HashSet};
+use std::io::{BufRead, BufReader, Write};
+use std::os::windows::process::CommandExt;
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::Sender;
+use std::thread;
 use std::time::Duration;
 
 use nutch_core::gpu::{Fan, Luid, Sample, celsius, fan, luid_of, place, rank, utilization};
@@ -26,10 +34,16 @@ use windows::Win32::System::Performance::{
     PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
     PdhOpenQueryW,
 };
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::core::{PCWSTR, w};
 
-use crate::nvml::{Helper, Reading};
+use crate::job::Job;
+use crate::nvml::{Cards, Reading};
 use crate::poll::{Poller, Source};
+
+/// The argument that makes Nutch the helper, followed by the interval in
+/// milliseconds and the names of `widgets.stats.gpus`.
+pub const HELPER_ARG: &str = "--gpu-helper";
 
 /// The wait before the first figures: a rate needs two readings.
 const FIRST: Duration = Duration::from_millis(500);
@@ -50,7 +64,7 @@ impl Provider for GpuProvider {
                 tx,
                 interval,
                 order,
-                open: None,
+                helper: None,
             })
         })
     }
@@ -287,7 +301,7 @@ struct Open {
     /// Per adapter, in the same order, its kernel readings if it opened.
     kernel: Vec<Option<Kernel>>,
     query: Query,
-    nvidia: Option<Helper>,
+    nvidia: Option<Cards>,
     /// The first reading of the query was taken.
     primed: bool,
 }
@@ -299,9 +313,7 @@ impl Open {
             .ok()?;
         let query = Query::open()?;
         let has_nvidia = adapters.iter().any(|adapter| rank(adapter.vendor) == 1);
-        let nvidia = (cfg!(feature = "nvml") && has_nvidia)
-            .then(|| Helper::start(interval))
-            .flatten();
+        let nvidia = has_nvidia.then(|| Cards::watch(interval));
         let kernel = adapters
             .iter()
             .map(|adapter| Kernel::open(adapter.luid))
@@ -335,8 +347,8 @@ impl Open {
             .zip(&self.kernel)
             .map(|(adapter, kernel)| {
                 let mut vendor = Reading::default();
-                if let (Some(index), Some(helper)) = (adapter.nvidia, &self.nvidia) {
-                    vendor = helper.read(index, &adapter.name).unwrap_or_default();
+                if let (Some(index), Some(cards)) = (adapter.nvidia, &self.nvidia) {
+                    vendor = cards.read(index, &adapter.name).unwrap_or_default();
                 }
                 // What NVML did not say, the kernel may.
                 let (degrees, fan) = match kernel {
@@ -364,34 +376,140 @@ impl Open {
     }
 }
 
+/// The helper's loop: prints a line per interval until nobody reads. `args`
+/// are those after [`HELPER_ARG`].
+pub fn run_helper(mut args: impl Iterator<Item = String>) {
+    let interval = args.next().and_then(|ms| ms.parse().ok()).unwrap_or(2000);
+    let interval = Duration::from_millis(interval);
+    let order: Vec<String> = args.collect();
+    let mut out = std::io::stdout();
+    let mut open = None;
+    loop {
+        if open.is_none() {
+            open = Open::new(interval, &order);
+        }
+        let mut wait = interval;
+        if let Some(open) = &mut open
+            && open.query.collect()
+        {
+            if open.primed {
+                let Ok(line) = serde_json::to_string(&open.samples()) else {
+                    return;
+                };
+                if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
+                    return;
+                }
+            } else {
+                open.primed = true;
+                wait = FIRST;
+            }
+        }
+        thread::sleep(wait);
+    }
+}
+
+/// A running helper, whose lines go on as messages. Dropping it ends the
+/// process.
+struct Helper {
+    child: Child,
+    /// Ends the helper even if the island does not get to.
+    _job: Job,
+}
+
+impl Helper {
+    fn start(interval: Duration, order: &[String], tx: Sender<Msg>) -> Result<Self> {
+        let job = Job::new()?;
+        let child = Command::new(std::env::current_exe()?)
+            .arg(HELPER_ARG)
+            .arg(interval.as_millis().to_string())
+            .args(order)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW.0)
+            .spawn()?;
+        job.adopt(&child);
+        let mut helper = Helper { child, _job: job };
+        let stdout = helper.child.stdout.take().ok_or("no output")?;
+        thread::Builder::new()
+            .name("gpu lines".into())
+            .spawn(move || pass_on(BufReader::new(stdout), &tx))?;
+        Ok(helper)
+    }
+
+    fn runs(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+}
+
+impl Drop for Helper {
+    fn drop(&mut self) {
+        // It may have exited already.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Sends every line that can be read until the helper ends.
+fn pass_on(lines: impl BufRead, tx: &Sender<Msg>) {
+    for line in lines.lines().map_while(std::result::Result::ok) {
+        if let Ok(samples) = serde_json::from_str::<Vec<Sample>>(&line)
+            && tx.send(Msg::Gpu(samples)).is_err()
+        {
+            return;
+        }
+    }
+}
+
 struct Sampler {
     tx: Sender<Msg>,
     interval: Duration,
     /// `widgets.stats.gpus`.
     order: Vec<String>,
-    open: Option<Open>,
+    helper: Option<Helper>,
 }
 
 impl Source for Sampler {
+    /// The helper sends the readings; this only sees that it runs.
     fn sample(&mut self) -> Option<Duration> {
-        if self.open.is_none() {
-            self.open = Open::new(self.interval, &self.order);
+        if !self.helper.as_mut().is_some_and(Helper::runs) {
+            self.helper = Helper::start(self.interval, &self.order, self.tx.clone())
+                .inspect_err(|err| log::warn!("no GPU helper: {err}"))
+                .ok();
         }
-        let Some(open) = &mut self.open else {
-            return Some(self.interval);
-        };
-        if !open.query.collect() {
-            return Some(self.interval);
-        }
-        if !open.primed {
-            open.primed = true;
-            return Some(FIRST);
-        }
-        self.tx.send(Msg::Gpu(open.samples())).ok()?;
         Some(self.interval)
     }
 
     fn rest(&mut self) {
-        self.open = None;
+        self.helper = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+
+    #[test]
+    fn passes_on_the_lines_it_can_read() {
+        let sample = Sample {
+            luid: Luid { high: 0, low: 7 },
+            name: "A".into(),
+            percent: 12.5,
+            used: 1,
+            total: Some(2),
+            temperature: None,
+            shared: 3,
+            shared_total: 4,
+            power: None,
+            fan: Some(Fan::Percent(30)),
+        };
+        let line = serde_json::to_string(&[&sample]).unwrap();
+        let (tx, rx) = mpsc::channel();
+        pass_on(format!("noise\n{line}\n").as_bytes(), &tx);
+        drop(tx);
+        let sent: Vec<Msg> = rx.iter().collect();
+        assert!(matches!(&sent[..], [Msg::Gpu(samples)] if samples[..] == [sample]));
     }
 }
