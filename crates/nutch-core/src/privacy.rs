@@ -109,6 +109,14 @@ pub fn host(lineage: &[String]) -> usize {
         .unwrap_or(0)
 }
 
+/// Whether `ignore` lists `name`, an app's name as shown or its executable.
+pub fn ignored(ignore: &[String], name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    ignore
+        .iter()
+        .any(|entry| entry.trim().to_lowercase() == name)
+}
+
 /// The full name of the package an executable is in, if it is in one.
 pub fn package_of(path: &str) -> Option<&str> {
     let mut parts = path.split('\\');
@@ -277,6 +285,17 @@ mod tests {
         assert_eq!(host(&teams), 2);
         assert_eq!(host(&names(&["obs64.exe", "steam.exe"])), 0);
         assert_eq!(host(&names(&["msedgewebview2.exe"])), 0);
+    }
+
+    #[test]
+    fn an_app_is_ignored_by_its_name_or_its_executable() {
+        let ignore = ["nvidia container".to_owned(), "OBS64.exe".to_owned()];
+        assert!(ignored(&ignore, "NVIDIA Container"));
+        assert!(ignored(&ignore, "obs64.exe"));
+        // Only whole names count.
+        assert!(!ignored(&ignore, "NVIDIA Broadcast"));
+        assert!(!ignored(&ignore, "NVIDIA"));
+        assert!(!ignored(&[], "NVIDIA Container"));
     }
 
     #[test]

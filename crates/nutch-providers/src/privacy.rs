@@ -11,7 +11,7 @@ use std::thread;
 use nutch_core::call::counts;
 use nutch_core::config::Config;
 use nutch_core::msg::Msg;
-use nutch_core::privacy::{App, Sensor, file_name, host, package_of};
+use nutch_core::privacy::{App, Sensor, file_name, host, ignored, package_of};
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use nutch_core::store::Pixels;
 use windows::Foundation::Size;
@@ -67,11 +67,8 @@ fn identify(process: u32, cfg: &Config, side: u32) -> Option<App> {
     let in_call = counts(&names, &call.apps, &call.ignore).filter(|_| call.enabled);
     let index = in_call.unwrap_or_else(|| host(&names));
     let file = names.get(index)?;
-    let ignored = |name: &String| {
-        let ignore = &cfg.widgets.privacy.ignore;
-        ignore.iter().any(|entry| entry.eq_ignore_ascii_case(name))
-    };
-    if ignored(file) || ignored(&names[0]) {
+    let ignore = &cfg.widgets.privacy.ignore;
+    if ignored(ignore, file) || ignored(ignore, &names[0]) {
         return None;
     }
     let mut path = path_of(chain[index]);
@@ -88,11 +85,15 @@ fn identify(process: u32, cfg: &Config, side: u32) -> Option<App> {
         .unwrap_or_default();
     let stem = file_name(&path);
     let stem = stem.rsplit_once('.').map_or(stem, |(stem, _)| stem);
+    let name = Some(name)
+        .filter(|name| !name.is_empty())
+        .or_else(|| description(&path))
+        .unwrap_or_else(|| stem.to_owned());
+    if ignored(ignore, &name) {
+        return None;
+    }
     Some(App {
-        name: Some(name)
-            .filter(|name| !name.is_empty())
-            .or_else(|| description(&path))
-            .unwrap_or_else(|| stem.to_owned()),
+        name,
         icon: logo.map(Arc::new),
         call_app: in_call.is_some(),
         path,

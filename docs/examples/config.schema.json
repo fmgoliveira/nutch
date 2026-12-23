@@ -1430,7 +1430,7 @@
           "default": true
         },
         "ignore": {
-          "description": "Executables whose use is not shown.",
+          "description": "Apps whose use is not shown: their names as the dots show them, or\ntheir executables.",
           "type": "array",
           "items": {
             "type": "string"
