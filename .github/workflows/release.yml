@@ -38,4 +38,18 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME '${{ steps.pack.outputs.zip }}' '${{ steps.pack.outputs.setup }}' --title $env:GITHUB_REF_NAME --generate-notes
+        # The notes are the version's section of CHANGELOG.md; GitHub's own list of
+        # pull requests stands in when it has none.
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $log = Get-Content CHANGELOG.md -Raw
+          $section = [regex]::Match($log, "(?ms)^## \[$([regex]::Escape($version))\][^\n]*\n(.*?)(?=^## \[|^\[Unreleased\]:|\z)").Groups[1].Value.Trim()
+          $link = [regex]::Match($log, "(?m)^\[$([regex]::Escape($version))\]: (\S+)").Groups[1].Value
+          if ($section) {
+            if ($link) { $section += "`n`n**Full Changelog**: $link" }
+            Set-Content notes.md $section
+            $notes = '--notes-file', 'notes.md'
+          } else {
+            $notes = , '--generate-notes'
+          }
+          gh release create $env:GITHUB_REF_NAME '${{ steps.pack.outputs.zip }}' '${{ steps.pack.outputs.setup }}' --title $env:GITHUB_REF_NAME @notes
