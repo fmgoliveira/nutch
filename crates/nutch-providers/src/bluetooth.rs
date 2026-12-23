@@ -13,7 +13,7 @@ use windows::Foundation::TypedEventHandler;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::GUID;
 
-use crate::bt_connected::{Change, Connected, PROTOCOLS};
+use crate::bt_devices::{Change, Devices, PROTOCOLS, Which};
 use crate::bt_manage::{self, Manager};
 
 enum Signal {
@@ -94,12 +94,14 @@ impl Provider for BluetoothProvider {
 }
 
 /// Follows the connected devices of one protocol.
-fn watch(protocol: GUID, signals: &Sender<Signal>) -> Result<Connected> {
+fn watch(protocol: GUID, signals: &Sender<Signal>) -> Result<Devices> {
     let signals = signals.clone();
-    Connected::new(protocol, move |change| {
+    Devices::new(protocol, Which::Connected, move |change| {
         // The receiver only goes away on shutdown.
         let _ = signals.send(match change {
-            Change::Added { id, name, battery } => Signal::Added {
+            Change::Added {
+                id, name, battery, ..
+            } => Signal::Added {
                 id,
                 device: Device { name, battery },
             },
