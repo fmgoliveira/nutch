@@ -16,6 +16,7 @@ pub mod gpu;
 pub mod hooks;
 mod http;
 pub mod image;
+mod iphone;
 mod job;
 pub mod komorebi;
 pub mod media;

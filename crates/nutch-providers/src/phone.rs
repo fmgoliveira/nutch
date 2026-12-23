@@ -15,6 +15,7 @@ use nutch_core::config;
 use nutch_core::msg::Msg;
 use nutch_core::phone::{Command, News, Phones};
 use nutch_core::provider::Result;
+use nutch_phone::ancs::PREFIX;
 use nutch_phone::plugins::Request;
 use nutch_phone::service::Options;
 use nutch_phone::state::{LONGEST_CLIPBOARD, State, Step};
@@ -33,7 +34,7 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Shell::{FOLDERID_Downloads, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 
-use crate::{image, phone_clipboard};
+use crate::{image, iphone, phone_clipboard};
 
 enum Job {
     Event(Event),
@@ -234,6 +235,8 @@ struct Worker {
     state: State,
     jobs: Sender<Job>,
     clipboard: bool,
+    /// An iPhone's notifications, if they are wanted.
+    iphone: Option<iphone::Watch>,
     watch: Option<phone_clipboard::Watch>,
     /// What went over last, in either direction, so it does not go back.
     copied: Option<String>,
@@ -258,11 +261,22 @@ fn run(
     let service = Service::start(options, Passing(jobs.clone()))?;
     let _addresses = Addresses::watch(jobs.clone())
         .inspect_err(|err| log::warn!("phone: changes of network go unnoticed: {err}"));
+    let iphone = (settings.iphone && settings.notifications).then(|| {
+        let jobs = jobs.clone();
+        iphone::Watch::start(move |event| {
+            let _ = jobs.send(Job::Event(event));
+        })
+    });
+    let iphone = iphone
+        .transpose()
+        .inspect_err(|err| log::warn!("iphone: {err}"))
+        .unwrap_or_default();
     let mut worker = Worker {
         state: State::new(settings.clone(), levels, service.paired()),
         service,
         jobs,
         clipboard: settings.clipboard,
+        iphone,
         watch: None,
         copied: None,
         icon,
@@ -332,6 +346,11 @@ impl Worker {
         };
         for step in steps {
             match step {
+                Step::Ask(id, request) if id.starts_with(PREFIX) => {
+                    if let Some(iphone) = &self.iphone {
+                        iphone.ask(&id, request);
+                    }
+                }
                 Step::Ask(id, request) => {
                     self.service.request(&id, &request);
                 }

@@ -67,6 +67,12 @@ pub enum Event {
         name: String,
         kind: Kind,
     },
+    /// An iPhone came within reach that only tells its notifications, over
+    /// Bluetooth ([`crate::ancs`]).
+    Bluetooth {
+        id: String,
+        name: String,
+    },
     Disconnected {
         id: String,
     },

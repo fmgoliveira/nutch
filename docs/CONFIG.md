@@ -155,6 +155,7 @@ With no phone linked nothing of this runs. With one, `widgets.phone` says what c
 - `music`: what the phone plays, with its buttons.
 - `texts`: the last SMS and MMS conversations, read and answered in the Phone view, and asked for only while it is open. Android only.
 - `calls`: `phone.call` says who calls, and the Phone view can silence the ringing.
+- `iphone` (off by default, experimental): the KDE Connect app for iPhone cannot pass on notifications, so these come over Bluetooth instead, from an iPhone paired in Windows' own Bluetooth settings with "Share System Notifications" on for the PC. They can be read and dismissed but not replied to. A call can be declined, or answered, and is then on the iPhone. It needs `notifications` on, and no app on the phone.
 
 `phone.low` warns at the levels of `at`. "Join hotspot" looks for the Wi-Fi network named `hotspot`, or else named like the phone, and joins it; the hotspot has to be on, and the first time Windows asks for its password. The closed island can show `phone_battery` (the level) and `phone_badge` (how many notifications); neither is in a built-in profile.
 
@@ -292,6 +293,7 @@ widgets:               # per-widget options; each widget issue defines its block
     music: true
     texts: true
     calls: true
+    iphone: false                # an iPhone's notifications over Bluetooth, experimental
     downloads: ""                # where files from the phone go; empty = Downloads
     hotspot: ""                  # Wi-Fi name of the phone's hotspot; empty = the phone's name
     drag: { shelf: none, phone: ctrl }   # the key held while dropping files: none | ctrl | shift, not the same twice

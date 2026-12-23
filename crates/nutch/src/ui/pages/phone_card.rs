@@ -62,6 +62,8 @@ const BUTTON: f32 = 30.0;
 const PILL: f32 = 28.0;
 /// The view is as tall as this many lines ask for; more of them scroll.
 const LINES: std::ops::RangeInclusive<usize> = 2..=4;
+/// At least, without the round buttons over them.
+const ALONE: usize = 4;
 /// How many notifications and texts it lists together.
 const RECENT: usize = 6;
 const STEP: f32 = 48.0;
@@ -149,7 +151,10 @@ pub fn front(ctx: &Ctx) -> Option<Front> {
     let phones = &ctx.store.phone;
     let settings = &ctx.config.widgets.phone;
     let phone = phones.shown()?;
-    let acts = if phone.connected {
+    let acts = if phone.bluetooth {
+        // It only tells its notifications.
+        Vec::new()
+    } else if phone.connected {
         let mut acts = vec![RING_IT];
         acts.extend(settings.clipboard.then_some(SEND_CLIPBOARD));
         acts.extend(settings.files.then_some(SEND_FILES));
@@ -194,7 +199,8 @@ pub fn front(ctx: &Ctx) -> Option<Front> {
         lines.push(row);
     }
     lines.extend(recent(ctx, phone));
-    let others = phones.phones.iter().filter(|other| other.id != phone.id);
+    let others = phones.phones.iter();
+    let others = others.filter(|other| other.id != phone.id && !other.bluetooth);
     lines.extend(others.map(|other| {
         let state = if other.connected {
             "Connected"
@@ -240,7 +246,14 @@ fn recent(ctx: &Ctx, phone: &Phone) -> Vec<Line> {
         let key = format!("t:{}", text.thread);
         all.push((text.time, line(key, MESSAGE, phones.people(text), body)));
     }
-    for n in &phone.notifications {
+    // An iPhone can be linked and tell its notifications apart, over
+    // Bluetooth.
+    let apart = phones.phones.iter();
+    let apart = apart.filter(|other| other.bluetooth && other.id != phone.id);
+    for n in std::iter::once(phone)
+        .chain(apart)
+        .flat_map(|phone| &phone.notifications)
+    {
         if (n.title.is_empty() && n.text.is_empty()) || told_by_text(phone, &n.text) {
             continue;
         }
@@ -300,13 +313,27 @@ impl Area {
 
 /// How tall the list is, in pixels.
 fn list_height(ctx: &Ctx, front: &Front) -> f32 {
-    let lines = front.lines.len().clamp(*LINES.start(), *LINES.end());
+    let least = if front.acts.is_empty() {
+        ALONE
+    } else {
+        *LINES.start()
+    };
+    let lines = front.lines.len().clamp(least, *LINES.end());
     lines as f32 * ctx.px(LINE) + 2.0 * ctx.px(EDGE)
 }
 
 /// How tall the cards are, in pixels.
 fn inner_height(ctx: &Ctx, front: &Front) -> f32 {
-    ctx.px(ACTIONS) + ctx.px(ctx.tokens.island.gap) + list_height(ctx, front)
+    above_list(ctx, front) + list_height(ctx, front)
+}
+
+/// What the round buttons take of the right column.
+fn above_list(ctx: &Ctx, front: &Front) -> f32 {
+    if front.acts.is_empty() {
+        0.0
+    } else {
+        ctx.px(ACTIONS) + ctx.px(ctx.tokens.island.gap)
+    }
 }
 
 /// The island height it wants, in device-independent pixels.
@@ -447,7 +474,10 @@ impl Card {
         if before.as_ref().is_none_or(|b| b.acts != front.acts) {
             self.draw_acts(ctx, &front.acts)?;
         }
-        if before.as_ref().is_none_or(|b| b.lines != front.lines) {
+        let moved = before
+            .as_ref()
+            .is_none_or(|b| b.acts.is_empty() != front.acts.is_empty());
+        if moved || before.as_ref().is_none_or(|b| b.lines != front.lines) {
             self.draw_list(ctx, &front)?;
         }
         self.shown = Some(front);
@@ -618,6 +648,9 @@ impl Card {
         let children = self.acts.Children()?;
         children.RemoveAll()?;
         self.circles.clear();
+        if acts.is_empty() {
+            return Ok(());
+        }
         let back = card(ctx, width, tall)?;
         place(&back.visual, left, top)?;
         children.InsertAtTop(&back.visual)?;
@@ -663,7 +696,7 @@ impl Card {
     fn draw_list(&mut self, ctx: &Ctx, front: &Front) -> Result<()> {
         let t = &ctx.tokens;
         let (left, width) = Self::column(ctx);
-        let top = ctx.px(t.island.padding) + ctx.px(ACTIONS) + ctx.px(t.island.gap);
+        let top = ctx.px(t.island.padding) + above_list(ctx, front);
         let tall = list_height(ctx, front);
         self.list_back.set_size(width, tall)?;
         place(&self.list_back.visual, left, top)?;

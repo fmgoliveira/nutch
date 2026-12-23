@@ -124,6 +124,7 @@ widgets:               # per-widget options; each widget issue defines its block
     music: true
     texts: true
     calls: true
+    iphone: false                # an iPhone's notifications over Bluetooth, experimental
     downloads: ""                # where files from the phone go; empty = Downloads
     hotspot: ""                  # Wi-Fi name of the phone's hotspot; empty = the phone's name
     drag: { shelf: none, phone: ctrl }   # the key held while dropping files: none | ctrl | shift, not the same twice

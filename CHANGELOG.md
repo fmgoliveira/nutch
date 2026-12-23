@@ -13,6 +13,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
   - files, both ways: `Ctrl` + drag onto the island sends to the phone, a plain drag still goes to the shelf, and `widgets.phone.drag` changes or swaps the keys. Received files land on the shelf;
   - a Phone view with battery, signal, music, the newest notifications, text messages to read and answer, ring, send clipboard, send files and join hotspot;
   - who is calling, with a button to silence the phone;
+  - experimental: an iPhone's notifications over Bluetooth, without an app on it (`widgets.phone.iphone`, off by default);
   - optional closed-island icons `phone_battery` and `phone_badge` (Settings, Layout).
   Every part has its own switch, and nothing runs until a phone is paired.
 - Privacy dots (`widgets.privacy`, D46): a green dot on the closed island while an app uses the camera and an amber one for the microphone, with a popup naming the app (`privacy.started`). Resting on the dots says what each means and which apps are behind it; during a call the call timer stands for its microphone.

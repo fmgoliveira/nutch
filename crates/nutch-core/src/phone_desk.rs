@@ -58,7 +58,9 @@ pub struct Desk {
 
 impl Desk {
     pub fn new(phones: &Phones) -> Self {
-        let paired = phones.phones.iter().map(|phone| Paired {
+        // One that only notifies was not linked here, so it is not unlinked.
+        let linked = phones.phones.iter().filter(|phone| !phone.bluetooth);
+        let paired = linked.map(|phone| Paired {
             id: phone.id.clone(),
             name: phone.name.clone(),
             connected: phone.connected,

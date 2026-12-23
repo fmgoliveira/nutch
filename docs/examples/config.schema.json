@@ -234,6 +234,7 @@
           "music": true,
           "texts": true,
           "calls": true,
+          "iphone": false,
           "downloads": "",
           "hotspot": "",
           "drag": {
@@ -993,6 +994,7 @@
             "music": true,
             "texts": true,
             "calls": true,
+            "iphone": false,
             "downloads": "",
             "hotspot": "",
             "drag": {
@@ -1523,6 +1525,11 @@
         "calls": {
           "type": "boolean",
           "default": true
+        },
+        "iphone": {
+          "description": "Notifications of an iPhone paired with Windows over Bluetooth.",
+          "type": "boolean",
+          "default": false
         },
         "downloads": {
           "description": "Where files from the phone go; empty for the Downloads folder.",

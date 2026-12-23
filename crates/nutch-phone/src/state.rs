@@ -177,7 +177,21 @@ impl State {
                 steps.extend(self.look());
                 return steps;
             }
+            Event::Bluetooth { id, name } => {
+                phones.phones.retain(|phone| phone.id != id);
+                phones.phones.push(Phone {
+                    id,
+                    name,
+                    connected: true,
+                    bluetooth: true,
+                    ..Phone::default()
+                });
+            }
             Event::Disconnected { id } => {
+                // Nothing is left to say of one that only notifies.
+                phones
+                    .phones
+                    .retain(|phone| !(phone.bluetooth && phone.id == id));
                 if let Some(phone) = phones.find(&id) {
                     phone.disconnect();
                 }
@@ -555,6 +569,27 @@ mod tests {
             icon: icon.map(str::to_owned),
             ..Notification::default()
         }
+    }
+
+    #[test]
+    fn an_iphone_over_bluetooth_only_notifies() {
+        let mut state = State::new(config::Phone::default(), vec![], vec![]);
+        let id = "ancs:1".to_owned();
+        state.event(Event::Bluetooth {
+            id: id.clone(),
+            name: "iPhone".into(),
+        });
+        let steps = state.event(Event::Said {
+            id: id.clone(),
+            message: Message::Notification(note("5", None)),
+        });
+        assert!(matches!(steps[..], [Step::News(News::Notification(_))]));
+        assert!(state.phones.shown().is_some());
+        // Files and requests have nowhere to go.
+        assert!(state.phones.connected().is_none());
+        assert!(state.command(Command::Ring).is_empty());
+        state.event(Event::Disconnected { id });
+        assert!(!state.phones.is_present());
     }
 
     #[test]

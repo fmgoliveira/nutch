@@ -200,6 +200,24 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             toggle(ui, icon, name, help, on);
         }
     });
+    section(ui, "iPhone", |ui| {
+        toggle(
+            ui,
+            '\u{E702}',
+            "Notifications over Bluetooth",
+            "Experimental: no app needed, and no replies",
+            &mut phone.iphone,
+        );
+        if phone.iphone {
+            for step in [
+                "1. Open Settings, Bluetooth on the iPhone and leave it open.",
+                "2. Pair the iPhone in Windows' Bluetooth settings.",
+                "3. On the iPhone, tap the i beside this PC and turn on Share System Notifications.",
+            ] {
+                ui.label(RichText::new(step).color(palette().dim));
+            }
+        }
+    });
     section(ui, "Files and hotspot", |ui| {
         let before = phone.drag;
         choice(

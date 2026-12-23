@@ -75,12 +75,18 @@ fn is_folder(path: &str) -> bool {
     std::path::Path::new(path).is_dir()
 }
 
+/// Whether an iPhone may come over Bluetooth, without being linked.
+fn has_iphone(settings: &config::Phone) -> bool {
+    settings.iphone && settings.notifications
+}
+
 impl App {
     /// Starts or stops the link as the settings and pairings want it. One
     /// that runs with the same settings is left alone.
     pub(super) fn watch_phone(&mut self) {
         let settings = self.config.widgets.phone.clone();
-        let wanted = settings.enabled && (self.phone.pairing || provider::is_paired());
+        let wanted = settings.enabled
+            && (self.phone.pairing || has_iphone(&settings) || provider::is_paired());
         if !wanted {
             return self.stop_phone();
         }
@@ -210,7 +216,8 @@ impl App {
         if self.phone.link.is_none() {
             return;
         }
-        if !phones.is_present() && !self.phone.pairing {
+        let iphone = has_iphone(&self.config.widgets.phone);
+        if !phones.is_present() && !self.phone.pairing && !iphone && !provider::is_paired() {
             return self.stop_phone();
         }
         let before = std::mem::replace(&mut self.store.phone, phones);

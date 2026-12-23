@@ -736,6 +736,8 @@ pub struct Phone {
     pub music: bool,
     pub texts: bool,
     pub calls: bool,
+    /// Notifications of an iPhone paired with Windows over Bluetooth.
+    pub iphone: bool,
     /// Where files from the phone go; empty for the Downloads folder.
     pub downloads: String,
     /// The Wi-Fi name of the phone's hotspot; empty for the phone's own name.
@@ -754,6 +756,7 @@ impl Default for Phone {
             music: true,
             texts: true,
             calls: true,
+            iphone: false,
             downloads: String::new(),
             hotspot: String::new(),
             drag: PhoneDrag::default(),

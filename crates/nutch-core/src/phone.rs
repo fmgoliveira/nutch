@@ -106,6 +106,8 @@ pub struct Phone {
     pub name: String,
     pub kind: Kind,
     pub connected: bool,
+    /// An iPhone that only tells its notifications, over Bluetooth.
+    pub bluetooth: bool,
     pub battery: Option<Battery>,
     pub signal: Option<Signal>,
     /// Newest last, by when they came.
@@ -235,15 +237,17 @@ impl Phones {
         !self.phones.is_empty()
     }
 
-    /// The one that the island shows: the first in reach.
+    /// The one that the island shows: the first in reach, rather one that
+    /// does more than notify.
     pub fn shown(&self) -> Option<&Phone> {
         let near = self.phones.iter().find(|phone| phone.connected);
-        near.or_else(|| self.phones.first())
+        self.connected().or(near).or_else(|| self.phones.first())
     }
 
     /// The one that files go to and requests are for.
     pub fn connected(&self) -> Option<&Phone> {
-        self.phones.iter().find(|phone| phone.connected)
+        let mut phones = self.phones.iter();
+        phones.find(|phone| phone.connected && !phone.bluetooth)
     }
 
     pub fn find(&mut self, id: &str) -> Option<&mut Phone> {
