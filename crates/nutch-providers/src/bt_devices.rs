@@ -1,7 +1,8 @@
 //! Bluetooth devices: those connected, those paired and those in range to
-//! pair, followed through the device query API beneath `DeviceWatcher`. The watcher takes its filter as text, and reading
-//! that text loads Windows Search's language libraries, which keep about 4 MB;
-//! here the filter is given in parts.
+//! pair, followed through the device query API beneath `DeviceWatcher`. The
+//! watcher takes its filter as text, and reading that text loads Windows
+//! Search's language libraries, which keep 3 to 4 MB; here the filter is given
+//! in parts.
 
 use std::ffi::c_void;
 
