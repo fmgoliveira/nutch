@@ -821,7 +821,8 @@ impl Default for Call {
 pub struct Privacy {
     pub camera: bool,
     pub microphone: bool,
-    /// Executables whose use is not shown.
+    /// Apps whose use is not shown: their names as the dots show them, or
+    /// their executables.
     pub ignore: Vec<String>,
     /// The compact slot the dots join, unless the profile places them.
     pub slot: Slot,

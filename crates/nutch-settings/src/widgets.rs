@@ -181,9 +181,15 @@ fn privacy(ui: &mut Ui, widgets: &mut Widgets) {
         &mut privacy.microphone,
     );
     divider(ui);
-    row(ui, '\u{E711}', "Never", "Programs, with commas", |ui| {
-        list(ui, "privacy ignore", &mut privacy.ignore, 300.0);
-    });
+    row(
+        ui,
+        '\u{E711}',
+        "Never",
+        "App names as shown, or programs like obs64.exe; with commas",
+        |ui| {
+            list(ui, "privacy ignore", &mut privacy.ignore, 300.0);
+        },
+    );
     divider(ui);
     choice(
         ui,
