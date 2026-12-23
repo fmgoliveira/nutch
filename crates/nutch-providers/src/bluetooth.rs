@@ -1,5 +1,5 @@
-//! Connected Bluetooth devices from two `DeviceWatcher`s (Classic and LE) and
-//! the radio's state from `Radio`.
+//! Connected Bluetooth devices from two device queries (Classic and LE) and the
+//! radio's state from `Radio`.
 
 use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -8,21 +8,13 @@ use std::thread;
 use nutch_core::bluetooth::{Bluetooth, Command, Device};
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
-use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice};
-use windows::Devices::Enumeration::{
-    DeviceInformation, DeviceInformationKind, DeviceInformationUpdate, DeviceWatcher,
-};
 use windows::Devices::Radios::{Radio, RadioAccessStatus, RadioKind, RadioState};
-use windows::Foundation::{IPropertyValue, TypedEventHandler};
+use windows::Foundation::TypedEventHandler;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-use windows::core::{HSTRING, IInspectable, Interface};
-use windows_collections::{IIterable, IMapView};
+use windows::core::GUID;
 
+use crate::bt_connected::{Change, Connected, PROTOCOLS};
 use crate::bt_manage::{self, Manager};
-
-/// The device battery level, in the property-key form the query syntax accepts.
-/// It is present only where Windows knows it.
-const BATTERY: &str = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
 
 enum Signal {
     Added {
@@ -101,68 +93,21 @@ impl Provider for BluetoothProvider {
     }
 }
 
-fn percent(properties: &IMapView<HSTRING, IInspectable>) -> Option<u8> {
-    let value = properties.Lookup(&HSTRING::from(BATTERY)).ok()?;
-    let value: IPropertyValue = value.cast().ok()?;
-    value.GetUInt8().ok().filter(|percent| *percent <= 100)
-}
-
-/// Watches the devices a selector matches, until stopped.
-fn watch(selector: &HSTRING, signals: &Sender<Signal>) -> Result<DeviceWatcher> {
-    let properties = IIterable::<HSTRING>::from(vec![HSTRING::from(BATTERY)]);
-    let watcher = DeviceInformation::CreateWatcherWithKindAqsFilterAndAdditionalProperties(
-        selector,
-        &properties,
-        DeviceInformationKind::AssociationEndpoint,
-    )?;
-    let added = signals.clone();
-    watcher.Added(&TypedEventHandler::<DeviceWatcher, DeviceInformation>::new(
-        move |_, information| {
-            if let Some(information) = information.as_ref() {
-                let name = information.Name()?.to_string();
-                if !name.is_empty() {
-                    let battery = information.Properties().ok().and_then(|p| percent(&p));
-                    let _ = added.send(Signal::Added {
-                        id: information.Id()?.to_string(),
-                        device: Device { name, battery },
-                    });
-                }
-            }
-            Ok(())
-        },
-    ))?;
-    let updated = signals.clone();
-    watcher.Updated(
-        &TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(move |_, update| {
-            if let Some(update) = update.as_ref()
-                && let Some(percent) = update.Properties().ok().and_then(|p| percent(&p))
-            {
-                let _ = updated.send(Signal::Battery {
-                    id: update.Id()?.to_string(),
-                    percent,
-                });
-            }
-            Ok(())
-        }),
-    )?;
-    let removed = signals.clone();
-    watcher.Removed(
-        &TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(move |_, update| {
-            if let Some(update) = update.as_ref() {
-                let _ = removed.send(Signal::Removed {
-                    id: update.Id()?.to_string(),
-                });
-            }
-            Ok(())
-        }),
-    )?;
-    let listed = signals.clone();
-    watcher.EnumerationCompleted(&TypedEventHandler::new(move |_, _| {
-        let _ = listed.send(Signal::Listed);
-        Ok(())
-    }))?;
-    watcher.Start()?;
-    Ok(watcher)
+/// Follows the connected devices of one protocol.
+fn watch(protocol: GUID, signals: &Sender<Signal>) -> Result<Connected> {
+    let signals = signals.clone();
+    Connected::new(protocol, move |change| {
+        // The receiver only goes away on shutdown.
+        let _ = signals.send(match change {
+            Change::Added { id, name, battery } => Signal::Added {
+                id,
+                device: Device { name, battery },
+            },
+            Change::Battery { id, percent } => Signal::Battery { id, percent },
+            Change::Removed { id } => Signal::Removed { id },
+            Change::Listed => Signal::Listed,
+        });
+    })
 }
 
 fn radio() -> Option<Radio> {
@@ -198,18 +143,10 @@ fn run(tx: &Sender<Msg>, signals: &Sender<Signal>, receiver: &Receiver<Signal>) 
             Ok(())
         }))?;
     }
-    let selectors = [
-        BluetoothDevice::GetDeviceSelectorFromConnectionStatus(
-            BluetoothConnectionStatus::Connected,
-        )?,
-        BluetoothLEDevice::GetDeviceSelectorFromConnectionStatus(
-            BluetoothConnectionStatus::Connected,
-        )?,
-    ];
-    let watchers: Vec<_> = selectors
-        .iter()
-        .filter_map(|selector| {
-            watch(selector, signals)
+    let watchers: Vec<_> = PROTOCOLS
+        .into_iter()
+        .filter_map(|protocol| {
+            watch(protocol, signals)
                 .inspect_err(|err| log::warn!("bluetooth watcher: {err}"))
                 .ok()
         })
@@ -283,9 +220,6 @@ fn run(tx: &Sender<Msg>, signals: &Sender<Signal>, receiver: &Receiver<Signal>) 
                 break;
             }
         }
-    }
-    for watcher in watchers {
-        let _ = watcher.Stop();
     }
     Ok(())
 }

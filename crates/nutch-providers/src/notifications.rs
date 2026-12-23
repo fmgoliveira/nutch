@@ -24,8 +24,8 @@ use windows::UI::Notifications::{
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::{HSTRING, Interface};
 
+use crate::icon_helper::Shell;
 use crate::image;
-use crate::shell_icon;
 use crate::wnf::Subscription;
 
 /// `WNF_SHEL_NOTIFICATIONS` and `WNF_SHEL_NOTIFICATION_TOTAL`.
@@ -204,6 +204,7 @@ fn read(
         .join()?;
     let mut list = Vec::new();
     let mut histories: HashMap<String, Vec<Pictures>> = HashMap::new();
+    let mut shell = Shell::default();
     for notification in all {
         let Ok(id) = notification.Id() else { continue };
         // Some senders do not say who they are.
@@ -225,7 +226,7 @@ fn read(
                 logo(&notification, side)
                     // Desktop apps often have no logo here; the shell knows
                     // their icon.
-                    .or_else(|_| shell_icon::of_app(&app, side))
+                    .or_else(|_| shell.of_app(&app, side))
                     .inspect_err(|err| log::debug!("no logo for {app}: {err}"))
                     .ok()
                     .map(Arc::new)

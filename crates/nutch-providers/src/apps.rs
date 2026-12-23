@@ -49,7 +49,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, GUID, PCWSTR, PWSTR, w};
 
-use crate::shell_icon;
+use crate::icon_helper::Shell;
 
 /// Events often come in bursts; the list is made once they settle.
 const SETTLE_MS: u32 = 60;
@@ -233,7 +233,12 @@ impl Host {
 
     /// The icon of a window, from the cache or made now. `used` collects the
     /// keys of the icons still needed.
-    fn icon(&mut self, found: &Found, used: &mut HashSet<String>) -> Option<Arc<Pixels>> {
+    fn icon(
+        &mut self,
+        found: &Found,
+        used: &mut HashSet<String>,
+        shell: &mut Shell,
+    ) -> Option<Arc<Pixels>> {
         let id = app_id(found.window);
         let key = id.clone().unwrap_or_else(|| found.path.clone());
         if key.is_empty() {
@@ -251,9 +256,10 @@ impl Host {
         // Made without holding the lock.
         let side = self.side;
         let made = match &id {
-            Some(id) => shell_icon::of_app(id, side)
-                .or_else(|_| shell_icon::of_path(&found.path, side, true)),
-            None => shell_icon::of_path(&found.path, side, true),
+            Some(id) => shell
+                .of_app(id, side)
+                .or_else(|_| shell.of_path(&found.path, side)),
+            None => shell.of_path(&found.path, side),
         };
         if let Err(err) = &made {
             log::debug!("apps: no icon for process {}: {err}", found.process);
@@ -289,6 +295,7 @@ impl Host {
         }
         let mut windows = Vec::with_capacity(found.len());
         let mut used = HashSet::new();
+        let mut shell = Shell::default();
         for &handle in &self.order.clone() {
             let Some(f) = found.iter().find(|f| f.window.0 as isize == handle) else {
                 continue;
@@ -299,7 +306,7 @@ impl Host {
                 device: device_of(f.window),
                 // SAFETY: any window handle is accepted.
                 minimized: unsafe { IsIconic(f.window) }.as_bool(),
-                icon: self.icon(f, &mut used),
+                icon: self.icon(f, &mut used, &mut shell),
             });
         }
         // SAFETY: no preconditions.

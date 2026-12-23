@@ -41,7 +41,7 @@ mod update_all;
 mod window;
 mod winevents;
 
-use nutch_providers::{gpu, updates};
+use nutch_providers::{gpu, icon_helper, updates};
 
 fn main() {
     if std::env::args().skip(1).any(|a| a == "--version") {
@@ -58,6 +58,12 @@ fn main() {
     // The island starts itself again to ask Windows Update; see `nutch_providers::updates`.
     if std::env::args().nth(1).as_deref() == Some(updates::HELPER_ARG) {
         updates::run_helper();
+        return;
+    }
+
+    // And to draw app icons; see `nutch_providers::icon_helper`.
+    if std::env::args().nth(1).as_deref() == Some(icon_helper::HELPER_ARG) {
+        icon_helper::run_helper();
         return;
     }
 
