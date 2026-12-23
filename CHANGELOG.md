@@ -14,10 +14,6 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 - The Never list of the privacy dots (`widgets.privacy.ignore`) also takes an app's name as the dots show it, such as `NVIDIA Container`, not only its executable.
 
-### Changed
-
-- Nutch's memory no longer climbs with use: the Windows Update check, the GPU readings and the shell's app icons run in helper processes that end with their answer, and the connected Bluetooth devices are found without Windows Search's libraries.
-
 ## [0.7.0] - 2026-12-23
 
 ### Added
