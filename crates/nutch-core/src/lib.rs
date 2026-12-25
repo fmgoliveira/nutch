@@ -24,6 +24,7 @@ pub mod island;
 pub mod layout_label;
 pub mod media;
 pub mod menu;
+pub mod mixer;
 pub mod msg;
 pub mod network;
 pub mod notifications;

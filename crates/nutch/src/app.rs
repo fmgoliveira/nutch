@@ -299,6 +299,7 @@ impl App {
                 .insert(island.device.clone(), island.state.view());
         }
         let old = std::mem::take(&mut self.islands);
+        self.unwatch_apps();
         self.held = None;
         self.pinned = None;
         if let Some((_, input)) = self.typing.take() {
@@ -520,9 +521,10 @@ impl App {
                 }
             }
             Action::WatchApps(on) => {
-                self.audio(audio::Command::WatchApps(on));
-                if !on {
-                    self.store.app_volumes.clear();
+                if on {
+                    self.audio(audio::Command::WatchApps(true));
+                } else {
+                    self.unwatch_apps();
                 }
                 self.refresh();
             }
@@ -535,6 +537,8 @@ impl App {
             Action::ClosePopup => self.close_popup(),
             Action::AudioDevice(id) => {
                 self.audio(audio::Command::SetDefault(id));
+                // The list closes, and with it the volumes of the apps.
+                self.unwatch_apps();
                 // The list closes now; the new device arrives on its own.
                 self.refresh();
             }
@@ -1169,6 +1173,12 @@ impl App {
         }
     }
 
+    /// Stops following the volumes of the apps.
+    fn unwatch_apps(&mut self) {
+        self.audio(audio::Command::WatchApps(false));
+        self.store.app_volumes.clear();
+    }
+
     fn audio(&self, command: audio::Command) {
         if let Some(audio) = &self.commands.audio {
             audio.run(command);
@@ -1283,6 +1293,10 @@ impl App {
                 self.store.wifi = Default::default();
             }
             self.store.bluetooth_manage = Default::default();
+            // An island that stays open may be the one showing them.
+            if !self.islands.iter().any(IslandWindow::expanded) {
+                self.unwatch_apps();
+            }
             let wait = tokens::get().motion.content.out_ms + SETTLE_AFTER_MS;
             self.arm(SETTLE_TIMER, wait as u32);
         }

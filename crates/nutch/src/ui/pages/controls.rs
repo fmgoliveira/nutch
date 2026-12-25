@@ -21,7 +21,7 @@ use windows::core::{Interface, Result};
 
 use super::Page;
 use super::detail::Rect;
-use super::manage::{Kind, Manage, Outcome};
+use super::manage::{Kind, Manage, Outcome, watches_apps};
 use super::sheet::{self, Grown};
 use crate::hud;
 use crate::ui::touch::Spot;
@@ -832,7 +832,18 @@ impl Controls {
             Outcome::Nothing => return Some(Action::Handled),
             Outcome::Redraw => return Some(Action::Redraw),
             Outcome::Do(action) => return Some(action),
-            Outcome::Close => (self.shrink(ctx), Action::Redraw),
+            Outcome::Close => {
+                let watched = self
+                    .open
+                    .as_ref()
+                    .is_some_and(|(manage, ..)| watches_apps(ctx, manage.kind));
+                let next = if watched {
+                    Action::WatchApps(false)
+                } else {
+                    Action::Redraw
+                };
+                (self.shrink(ctx), next)
+            }
             Outcome::DoAndClose(action) => (self.shrink(ctx), action),
         };
         if let Err(err) = result.0 {
@@ -965,7 +976,10 @@ impl Controls {
         if let Err(err) = self.grow(ctx, kind, area.rect()) {
             log::warn!("controls: {err}");
         }
-        let opened = self.open.as_ref().and_then(|(manage, ..)| manage.opened());
+        let opened = self
+            .open
+            .as_ref()
+            .and_then(|(manage, ..)| manage.opened(ctx));
         Some(opened.unwrap_or(Action::Redraw))
     }
 
@@ -1121,6 +1135,9 @@ impl Page for Controls {
     fn wheel(&mut self, ctx: &Ctx, x: f32, y: f32, delta: i32) -> Option<Action> {
         // Under a grown control the wheel only scrolls it.
         if let Some((_, grown, _)) = &mut self.open {
+            if let Some((key, percent)) = grown.turn(ctx, x, y, delta) {
+                return Some(Action::AppVolume(key, percent));
+            }
             grown.wheel(ctx, delta);
             return Some(Action::Handled);
         }
@@ -1144,8 +1161,9 @@ impl Page for Controls {
     }
 
     fn press(&mut self, ctx: &Ctx, x: f32, y: f32) -> Option<Action> {
-        if self.open.is_some() {
-            return None;
+        if let Some((_, grown, _)) = &mut self.open {
+            let (key, percent) = grown.press(ctx, x, y)?;
+            return Some(Action::AppVolume(key, percent));
         }
         let row = self.rows.iter_mut().find(|row| {
             row.area.holds(x, y)
@@ -1161,6 +1179,10 @@ impl Page for Controls {
     }
 
     fn drag(&mut self, ctx: &Ctx, x: f32) -> Option<Action> {
+        if let Some((_, grown, _)) = &mut self.open {
+            let (key, percent) = grown.drag(ctx, x)?;
+            return Some(Action::AppVolume(key, percent));
+        }
         let (kind, before) = self.held?;
         let row = self.rows.iter_mut().find(|row| row.kind == kind)?;
         let value = row.slider.value_at(x);
@@ -1176,6 +1198,9 @@ impl Page for Controls {
 
     fn release(&mut self) {
         self.held = None;
+        if let Some((_, grown, _)) = &mut self.open {
+            grown.release();
+        }
         for row in &mut self.rows {
             if let Err(err) = row.slider.release() {
                 log::warn!("controls: {err}");
@@ -1222,7 +1247,7 @@ impl Page for Controls {
     }
 
     fn hover(&mut self, at: Option<(f32, f32)>) {
-        if let Some((_, grown, _)) = &self.open {
+        if let Some((_, grown, _)) = &mut self.open {
             grown.hover_at(at);
             return;
         }
