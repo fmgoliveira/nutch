@@ -32,6 +32,7 @@ pub mod phone_desk;
 pub mod power;
 pub mod privacy;
 pub mod provider;
+pub mod screenshots;
 pub mod script;
 pub mod secret;
 pub mod sessions;
