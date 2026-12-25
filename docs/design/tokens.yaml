@@ -164,27 +164,28 @@ themes:
     color.glass.highlight_opacity: 0
   hyperglass:                  # thick clear glass: bent edges, luminous between floor and ceiling, tiles of glass
     color.glass.tint_opacity: 0
-    color.glass.blur_radius: 10
-    color.glass.saturation: 1.5
+    color.glass.blur_radius: 2
+    color.glass.saturation: 1.9
     color.glass.noise_opacity: 0
-    color.glass.floor: 0.15
-    color.glass.ceiling: 0.50
+    color.glass.floor: 0.17
+    color.glass.ceiling: 0.48
     color.glass.gamma: 0.85
     color.glass.lens.pull: 26
-    color.glass.lens.width: 16
-    color.glass.lens.steps: 8
-    color.glass.lens.ceiling: 0.64
-    color.glass.rim.opacity: 0.5
+    color.glass.lens.blur: 0
+    color.glass.lens.width: 18
+    color.glass.lens.steps: 12
+    color.glass.lens.ceiling: 0.66
+    color.glass.rim.opacity: 0.55
     color.glass.rim.glow: 0.08
     color.glass.touch.hover: 0.5
     color.glass.touch.press: 1.0
     color.glass.stroke_opacity: 0.08
     color.glass.highlight_opacity: 0
     color.glass.shadow.opacity: 0.22
-    color.tile.opacity: 0.07
+    color.tile.opacity: 0.05
     color.tile.hover_opacity: 0.15
-    color.tile.sheen: 0.12
-    color.tile.rim: 0.42
+    color.tile.sheen: 0.16
+    color.tile.rim: 0.48
     color.ink.primary: "#FFFFFF"
     color.ink.secondary.color: "#FFFFFF"
     color.ink.secondary.opacity: 0.92
