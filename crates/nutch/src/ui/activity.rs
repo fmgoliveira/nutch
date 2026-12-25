@@ -11,6 +11,7 @@ use windows::core::Result;
 
 use super::pages::inbox;
 use super::parts::{Bar, Equalizer, art, glyph, media_color};
+use super::touch::{Spot, Touch};
 use super::{Ctx, center_on, container, place};
 
 /// `docs/blueprint.html`: the height of a level bar.
@@ -27,7 +28,10 @@ const RING: f32 = 14.0;
 const DOT: f32 = 6.0;
 
 pub struct ActivityView {
+    /// Centered in the island: the popup, and the light over it.
+    frame: ContainerVisual,
     root: ContainerVisual,
+    touch: Option<Touch>,
     shown: Option<(Kind, Payload)>,
     /// The parts of a level bar that retargets in place.
     level: Option<LevelView>,
@@ -42,18 +46,64 @@ struct LevelView {
 impl ActivityView {
     pub fn new(ctx: &Ctx, layer: &ContainerVisual, body: &CompositionObject) -> Result<Self> {
         let size = &ctx.tokens.size.activity;
-        let root = container(
-            ctx.compositor,
-            ctx.px(size.width),
-            ctx.px(size.height_single),
-        )?;
-        center_on(&root, body, 0.0)?;
-        layer.Children()?.InsertAtTop(&root)?;
+        let (width, height) = (ctx.px(size.width), ctx.px(size.height_single));
+        let frame = container(ctx.compositor, width, height)?;
+        let root = container(ctx.compositor, width, height)?;
+        frame.Children()?.InsertAtTop(&root)?;
+        let touch = Touch::new(ctx, &frame)?;
+        center_on(&frame, body, 0.0)?;
+        layer.Children()?.InsertAtTop(&frame)?;
         Ok(Self {
+            frame,
             root,
+            touch,
             shown: None,
             level: None,
         })
+    }
+
+    /// The pointer moved to `(x, y)` from the popup's corner. A popup is one
+    /// control: all of it takes the click.
+    pub fn glide(&mut self, ctx: &Ctx, x: f32, y: f32) {
+        let Some(touch) = &mut self.touch else {
+            return;
+        };
+        let lit = self.root.Size().and_then(|size| {
+            let inset = ctx.px(ctx.tokens.space[1]);
+            let rect = (inset, inset, size.X - 2.0 * inset, size.Y - 2.0 * inset);
+            let radius = ctx.px(ctx.tokens.radius.island_max) - inset;
+            let spot = Spot::new(rect, radius).with(&self.root, (0.0, 0.0));
+            touch.point(ctx, Some(spot), x, y)
+        });
+        if let Err(err) = lit {
+            log::warn!("touch: {err}");
+        }
+    }
+
+    pub fn press(&mut self, ctx: &Ctx, x: f32, y: f32) {
+        self.glide(ctx, x, y);
+        if let Some(touch) = &mut self.touch
+            && let Err(err) = touch.press(ctx)
+        {
+            log::warn!("touch: {err}");
+        }
+    }
+
+    pub fn release(&mut self) {
+        if let Some(touch) = &mut self.touch
+            && let Err(err) = touch.release()
+        {
+            log::warn!("touch: {err}");
+        }
+    }
+
+    /// Puts the light out until the pointer moves again.
+    pub fn unlight(&mut self) {
+        if let Some(touch) = &mut self.touch
+            && let Err(err) = touch.leave()
+        {
+            log::warn!("touch: {err}");
+        }
     }
 
     /// The island height `activity` needs, in device-independent pixels.
@@ -76,9 +126,14 @@ impl ActivityView {
             return Ok(());
         }
         let height = ctx.px(Self::height(ctx, activity));
-        self.root
-            .SetSize(nutch_render::draw::v2(self.root.Size()?.X, height))?;
-        let size = self.root.Size()?;
+        let before = self.root.Size()?;
+        let size = nutch_render::draw::v2(before.X, height);
+        self.root.SetSize(size)?;
+        self.frame.SetSize(size)?;
+        if before.Y != height {
+            // The light has the old shape.
+            self.unlight();
+        }
         // A bar that is already up moves to the new value without flicker.
         if let (Payload::Level { icon, percent }, Some(view)) = (&activity.payload, &mut self.level)
         {

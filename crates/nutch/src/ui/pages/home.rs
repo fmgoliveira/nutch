@@ -423,7 +423,13 @@ impl Page for Home {
 
     fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
         if self.open {
-            return None;
+            // The date panel is the way back.
+            let calendar = &self.grown.as_ref()?.calendar;
+            return if calendar.on_panel(x, y) {
+                calendar.panel_touch(ctx)
+            } else {
+                calendar.touch(ctx, x, y)
+            };
         }
         let holds = |(left, top, width, height): Rect| {
             x >= left && x < left + width && y >= top && y < top + height
@@ -434,7 +440,9 @@ impl Page for Home {
         if holds(weather) {
             return Some(Spot::new(weather, radius).with(&self.weather.root, (0.0, 0.0)));
         }
-        self.shown.as_ref()?;
+        if self.shown.is_none() {
+            return self.calendar.touch(ctx, x, y);
+        }
         let date = Self::date_rect(ctx);
         if !self.covered && holds(date) {
             return Some(Spot::new(date, radius).with(&self.date.root, (0.0, 0.0)));
