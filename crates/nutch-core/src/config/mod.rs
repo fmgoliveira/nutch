@@ -444,6 +444,16 @@ impl CompactSlots {
         }
         self
     }
+
+    /// With all that joins by itself and is not switched off: the privacy dots,
+    /// and the time left of a timer at the end of the centre.
+    pub fn joined(self, widgets: &Widgets) -> Self {
+        let mut slots = self.with_privacy(&widgets.privacy);
+        if widgets.timer.enabled && !slots.lists("timer") {
+            slots.center.push("timer".to_owned());
+        }
+        slots
+    }
 }
 
 fn names(list: &[&str]) -> Vec<String> {

@@ -250,6 +250,7 @@ pub struct Families {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Scale {
+    pub display_xl: TextStyle,
     pub display_lg: TextStyle,
     pub display_md: TextStyle,
     pub title: TextStyle,

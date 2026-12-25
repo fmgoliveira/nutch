@@ -286,19 +286,102 @@ pub fn words(length: Duration) -> String {
     parts.join(" ")
 }
 
-/// The length after the minus or plus button, or the wheel: a minute a notch,
-/// never under a minute nor over a day. A shorter preset is left as it is by
-/// minus.
-pub fn stepped(length: Duration, notches: i32) -> Duration {
+/// A part of a length that is set by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Hours,
+    Minutes,
+    Seconds,
+}
+
+impl Field {
+    fn unit(self) -> u64 {
+        match self {
+            Field::Hours => HOUR,
+            Field::Minutes => MINUTE,
+            Field::Seconds => SECOND,
+        }
+    }
+
+    /// How many digits can be typed into it: "90" and "180" minutes are fine.
+    pub fn digits(self) -> usize {
+        match self {
+            Field::Minutes => 3,
+            Field::Hours | Field::Seconds => 2,
+        }
+    }
+
+    /// The part after it, round to the first.
+    pub fn next(self, length: Duration) -> Field {
+        match self {
+            Field::Hours => Field::Minutes,
+            Field::Minutes => Field::Seconds,
+            Field::Seconds if millis(length) >= HOUR => Field::Hours,
+            Field::Seconds => Field::Minutes,
+        }
+    }
+}
+
+/// A length as its parts; the hours only from one up.
+pub fn fields(length: Duration) -> Vec<(Field, u64)> {
+    let length = millis(length);
+    let mut fields = vec![
+        (Field::Minutes, length % HOUR / MINUTE),
+        (Field::Seconds, length % MINUTE / SECOND),
+    ];
+    if length >= HOUR {
+        fields.insert(0, (Field::Hours, length / HOUR));
+    }
+    fields
+}
+
+/// The seconds go by fives, onto the next multiple; any other number is typed.
+const SECONDS_STEP: u64 = 5 * SECOND;
+
+/// The length after `notches` of the arrows or the wheel over `field`, never
+/// over a day. A step down that would leave nothing changes nothing.
+pub fn stepped(length: Duration, field: Field, notches: i32) -> Duration {
     let now = millis(length);
-    let floor = now.min(MINUTE);
-    let step = u64::from(notches.unsigned_abs()) * MINUTE;
-    let next = if notches < 0 {
-        now.saturating_sub(step).max(floor)
-    } else {
-        (now + step).min(LONGEST)
+    let step = match field {
+        Field::Seconds => SECONDS_STEP,
+        other => other.unit(),
     };
-    Duration::from_millis(next)
+    let mut next = now;
+    for _ in 0..notches.unsigned_abs() {
+        let past = if field == Field::Seconds {
+            next % step
+        } else {
+            0
+        };
+        next = if notches > 0 {
+            next + step - past
+        } else {
+            let back = if past > 0 { past } else { step };
+            match next.saturating_sub(back) {
+                0 => break,
+                less => less,
+            }
+        };
+    }
+    Duration::from_millis(next.min(LONGEST))
+}
+
+/// The length with `digits` typed into `field`. More than fits the field goes
+/// into the larger ones: 90 minutes are an hour and a half. Nothing typed, or
+/// a length of zero, changes nothing.
+pub fn typed(length: Duration, field: Field, digits: &str) -> Duration {
+    let Ok(count) = digits.parse::<u64>() else {
+        return length;
+    };
+    let kept: u64 = fields(length)
+        .into_iter()
+        .filter(|(other, _)| *other != field)
+        .map(|(other, count)| count * other.unit())
+        .sum();
+    match kept + count * field.unit() {
+        0 => length,
+        whole => Duration::from_millis(whole.min(LONGEST)),
+    }
 }
 
 #[cfg(test)]
@@ -467,11 +550,43 @@ mod tests {
     }
 
     #[test]
-    fn steps_of_a_minute_within_bounds() {
-        assert_eq!(stepped(minutes(5), 1), minutes(6));
-        assert_eq!(stepped(minutes(1), -3), minutes(1));
-        let short = Duration::from_secs(30);
-        assert_eq!(stepped(short, -1), short);
-        assert_eq!(stepped(minutes(24 * 60), 1), minutes(24 * 60));
+    fn steps_stay_within_bounds() {
+        let seconds = Duration::from_secs;
+        let step = stepped;
+        assert_eq!(step(minutes(5), Field::Minutes, 1), minutes(6));
+        assert_eq!(step(minutes(2), Field::Minutes, -3), minutes(1));
+        assert_eq!(step(seconds(30), Field::Minutes, -1), seconds(30));
+        assert_eq!(step(seconds(90), Field::Minutes, -1), seconds(30));
+        assert_eq!(step(minutes(24 * 60), Field::Minutes, 1), minutes(24 * 60));
+        assert_eq!(step(minutes(90), Field::Hours, -1), minutes(30));
+        assert_eq!(step(minutes(5), Field::Seconds, -1), seconds(295));
+        assert_eq!(step(seconds(12), Field::Seconds, 1), seconds(15));
+        assert_eq!(step(seconds(12), Field::Seconds, -1), seconds(10));
+        assert_eq!(step(seconds(55), Field::Seconds, 1), minutes(1));
+        assert_eq!(step(seconds(5), Field::Seconds, -1), seconds(5));
+    }
+
+    #[test]
+    fn a_typed_part_leaves_the_others() {
+        let seconds = Duration::from_secs;
+        assert_eq!(typed(minutes(5), Field::Seconds, "37"), seconds(337));
+        assert_eq!(typed(seconds(337), Field::Minutes, "0"), seconds(37));
+        assert_eq!(typed(minutes(5), Field::Minutes, "90"), minutes(90));
+        assert_eq!(typed(minutes(90), Field::Hours, "2"), minutes(150));
+        assert_eq!(typed(minutes(5), Field::Seconds, "90"), seconds(390));
+        assert_eq!(typed(minutes(5), Field::Minutes, "0"), minutes(5));
+        assert_eq!(typed(minutes(5), Field::Minutes, ""), minutes(5));
+        assert_eq!(typed(minutes(5), Field::Hours, "99"), minutes(24 * 60));
+    }
+
+    #[test]
+    fn hours_are_a_part_from_one_up() {
+        let names = |length| -> Vec<Field> { fields(length).iter().map(|f| f.0).collect() };
+        assert_eq!(names(minutes(59)), [Field::Minutes, Field::Seconds]);
+        let long = fields(Duration::from_secs(3725));
+        let wanted = [(Field::Hours, 1), (Field::Minutes, 2), (Field::Seconds, 5)];
+        assert_eq!(long, wanted);
+        assert_eq!(Field::Seconds.next(minutes(5)), Field::Minutes);
+        assert_eq!(Field::Seconds.next(minutes(60)), Field::Hours);
     }
 }

@@ -27,6 +27,7 @@ Floating shape: all four corners rounded, `offset_top_floating` from the top edg
 ## Settings app
 
 Laid out like Windows 11 Settings: a page list with icons on the left, then a title and grouped cards. Each row is an icon, a name, a short explanation and its control (switch, segmented choice for up to three values, dropdown, slider or hotkey recorder). It wears the island's look: acrylic behind one tinted sheet of glass, cards as tiles without borders, pill controls, ink-colored sliders and switches, and the stretched indicator dot on the open page. Appearance opens with a drawing of the island. Layout edits one profile at a time: widgets are dragged between the three slots and a tray of unused ones, and views are switched on and ordered with arrows. Widgets has a card per `widgets` block, the script widgets and the hook endpoint, and searches Open-Meteo for a weather place. Activities has a card per popup.
+- **Widgets** is a list of pages in four cards (closed island, views, what is going on, more), 48 px a row: icon, name, a line about it and a chevron. The title of a page reads "Widgets", a chevron and its name, and "Widgets" or the mouse's back button leads back. A new widget gets a page of its own, not a card on another's.
 
 ## File shelf
 
@@ -58,7 +59,8 @@ The forecast of a limit follows its tile's name as a `caption` in `state.warn`.
 
 ## Timer view
 
-- **Card:** one `tile` card. Idle: the length in `display_lg` between 40 px minus and plus buttons, preset pills 88 x 32 px (the chosen one on `accent.soft`), then Start (accent) and Focus, 120 x 36 px. Running: a 128 px ring, three meter strokes wide, that empties clockwise from the top as one Composition animation, the time and what it is for inside, and Pause or Resume (accent), +1 min and Stop.
+- **Dial:** a tile 200 px wide with the accent as a soft light behind a 166 px ring, 8 px thick with round ends, running from the accent to a lighter one. Idle it is full, around the parts of the length in `display_xl` (minutes and seconds; from an hour up also hours, in `display_md`), each with an arrow over and under it. The part being typed stands on `accent.soft`. Running, the ring empties clockwise from the top as one Composition animation, around the time left and the whole length as a `caption`.
+- **Buttons:** three rows beside the dial. Idle: the presets (40 px pills, the chosen one on `accent.soft`), Start (48 px, accent), and a card with a round icon that starts a focus session. Running: +1 min and Stop, Pause or Resume (accent), and the card saying what runs and when it ends. The large button never moves; the content fades and the ring springs in when a timer starts or ends.
 - **Compact:** the glyph (timer, focus or break) and the time left beside the clock while one runs; the secondary ink while paused.
 
 ## Popups to use

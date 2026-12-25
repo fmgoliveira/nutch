@@ -125,7 +125,7 @@ A program counts for the camera while it gets pictures, not while it only has it
 
 ## Timer and focus
 
-`widgets.timer.enabled: false` removes the Timer view and the time beside the clock. `presets` (at most four), `focus` and `break` are lengths from `1s` to `24h`. The wheel over the time, or minus and plus, sets another length. On the closed island, a click on the time left opens the view and a middle click pauses. A profile that lists `timer` places it.
+`widgets.timer.enabled: false` removes the Timer view and the time beside the clock. `presets` (at most four), `focus` and `break` are lengths from `1s` to `24h`. Minutes and seconds (and hours, from one up) are set apart: with the arrows or the wheel (a minute, or five seconds, a step), or by clicking the number and typing it. Tab goes to the next part, Enter starts and Esc gives up. On the closed island, a click on the time left opens the view and a middle click pauses. It stands in the centre slot, after the clock; a profile that lists `timer` places it, and `widgets.hidden: [timer]` (or dragging Timer off the island on the Layout page) leaves the time to the view alone.
 
 With `focus_dnd`, a focus session turns Do not disturb on in full and puts it back afterwards, unless you changed it meanwhile. At its end, a click on the popup (`timer.done`) starts the break. `sound` plays Windows' notification sound at the end. A timer goes on through sleep and restarts.
 

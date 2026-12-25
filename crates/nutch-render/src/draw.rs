@@ -8,7 +8,7 @@ use windows::UI::Composition::{
     CompositionColorBrush, CompositionDrawingSurface, CompositionEllipseGeometry,
     CompositionLinearGradientBrush, CompositionMappingMode, CompositionPathGeometry,
     CompositionRadialGradientBrush, CompositionRoundedRectangleGeometry, CompositionSpriteShape,
-    CompositionStretch, Compositor, ShapeVisual, SpriteVisual,
+    CompositionStretch, CompositionStrokeCap, Compositor, ShapeVisual, SpriteVisual,
 };
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT,
@@ -221,6 +221,11 @@ impl Glow {
         crate::anim::snap(&self.light, "EllipseCenter.Y", y, 0)
     }
 
+    /// How far the light reaches, at once: for one that stands still.
+    pub fn spread(&self, radius: f32) -> Result<()> {
+        self.light.SetEllipseRadius(v2(radius, radius))
+    }
+
     /// Lets the light run after the pointer.
     pub fn follow(&self, x: f32, y: f32, spring: Spring) -> Result<()> {
         crate::anim::spring2(&self.light, "EllipseCenter", v2(x, y), spring)
@@ -310,14 +315,70 @@ impl Ring {
         self.value.SetTrimOffset(0.0)
     }
 
-    /// Empties the ring from `fraction` in `duration_ms`, all in DWM.
-    pub fn drain(&self, fraction: f32, duration_ms: u64) -> Result<()> {
-        crate::anim::linear(&self.value, "TrimEnd", fraction, 0.0, duration_ms)
-    }
-
     pub fn set(&self, fraction: f32, color: Rgb) -> Result<()> {
         self.value.SetTrimEnd(fraction.clamp(0.0, 1.0))?;
         self.brush.SetColor(crate::opaque(color))
+    }
+}
+
+/// A large ring with round ends that fills clockwise from the top, its color
+/// running from one end of the circle to the other.
+pub struct Dial {
+    pub visual: ShapeVisual,
+    value: CompositionEllipseGeometry,
+}
+
+impl Dial {
+    pub fn new(
+        compositor: &Compositor,
+        diameter: f32,
+        stroke: f32,
+        track: (Rgb, f32),
+        fill: (Rgb, Rgb),
+    ) -> Result<Self> {
+        let radius = (diameter - stroke) / 2.0;
+        let middle = diameter / 2.0;
+        let visual = compositor.CreateShapeVisual()?;
+        visual.SetSize(v2(diameter, diameter))?;
+        // The circle begins at three o'clock; this one begins at the top.
+        visual.SetCenterPoint(crate::anim::center_point(middle, middle))?;
+        visual.SetRotationAngleInDegrees(-90.0)?;
+        let ellipse = || -> Result<_> {
+            let geometry = compositor.CreateEllipseGeometry()?;
+            geometry.SetCenter(v2(middle, middle))?;
+            geometry.SetRadius(v2(radius, radius))?;
+            let shape = compositor.CreateSpriteShapeWithGeometry(&geometry)?;
+            shape.SetStrokeThickness(stroke)?;
+            visual.Shapes()?.Append(&shape)?;
+            Ok((geometry, shape))
+        };
+        let (_, back) = ellipse()?;
+        let track = crate::with_opacity(track.0, track.1);
+        back.SetStrokeBrush(&compositor.CreateColorBrushWithColor(track)?)?;
+        let (value, front) = ellipse()?;
+        let color = compositor.CreateLinearGradientBrush()?;
+        color.SetMappingMode(CompositionMappingMode::Absolute)?;
+        color.SetStartPoint(v2(0.0, 0.0))?;
+        color.SetEndPoint(v2(diameter, diameter))?;
+        for (offset, stop) in [(0.0, fill.0), (1.0, fill.1)] {
+            color.ColorStops()?.Append(
+                &compositor
+                    .CreateColorGradientStopWithOffsetAndColor(offset, crate::opaque(stop))?,
+            )?;
+        }
+        front.SetStrokeBrush(&color)?;
+        front.SetStrokeStartCap(CompositionStrokeCap::Round)?;
+        front.SetStrokeEndCap(CompositionStrokeCap::Round)?;
+        Ok(Self { visual, value })
+    }
+
+    pub fn set(&self, fraction: f32) -> Result<()> {
+        self.value.SetTrimEnd(fraction.clamp(0.0, 1.0))
+    }
+
+    /// Empties it from `fraction` in `duration_ms`, all in DWM.
+    pub fn drain(&self, fraction: f32, duration_ms: u64) -> Result<()> {
+        crate::anim::linear(&self.value, "TrimEnd", fraction, 0.0, duration_ms)
     }
 }
 

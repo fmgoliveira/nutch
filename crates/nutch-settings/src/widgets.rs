@@ -1,5 +1,6 @@
-//! The Widgets page: a card per `widgets.<name>` block, the script widgets and
-//! the hook endpoint.
+//! The Widgets page: a list that opens a page per widget or view, for the
+//! `widgets.<name>` blocks, the script widgets and the hook endpoint. A new
+//! block gets a page of its own in [`SUBS`], not a card on another's.
 
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
@@ -10,7 +11,7 @@ use nutch_core::duration::Dur;
 use nutch_core::weather::{Found, places, search_url};
 
 use crate::claude;
-use crate::controls::{choice, choice_control, divider, row, section, switch, toggle};
+use crate::controls::{choice, choice_control, divider, link, row, section, switch, toggle};
 use crate::fields::{duration, levels, list, note, split, text, typed};
 use crate::theme;
 
@@ -36,6 +37,8 @@ type Search = Receiver<Result<Vec<Found>, String>>;
 
 #[derive(Default)]
 pub struct State {
+    /// The page that is open; none is the list of them.
+    pub open: Option<Sub>,
     query: String,
     /// A search under way.
     waiting: Option<Search>,
@@ -48,6 +51,16 @@ pub struct State {
     connected: Option<bool>,
     /// Why the last try failed.
     claude_error: String,
+}
+
+impl State {
+    /// With a page open already.
+    pub fn at(open: Option<Sub>) -> Self {
+        Self {
+            open,
+            ..Self::default()
+        }
+    }
 }
 
 /// The file shelf.
@@ -656,9 +669,9 @@ fn scripts(ui: &mut Ui, config: &mut Config) {
     });
 }
 
-pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
-    let w = &mut config.widgets;
-    section(ui, "On the closed island", |ui| {
+/// Which widgets the closed island leaves out.
+fn closed_island(ui: &mut Ui, w: &mut Widgets) {
+    section(ui, "", |ui| {
         for (index, (name, label, icon)) in HIDEABLE.into_iter().enumerate() {
             if index > 0 {
                 divider(ui);
@@ -692,8 +705,11 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             }
         });
     });
-    section(ui, "Weather", |ui| weather(ui, w, state));
-    section(ui, "Clock", |ui| {
+}
+
+/// How the clock reads.
+fn clock(ui: &mut Ui, w: &mut Widgets) {
+    section(ui, "", |ui| {
         text(
             ui,
             '\u{E916}',
@@ -712,7 +728,11 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             220.0,
         );
     });
-    section(ui, "Media", |ui| {
+}
+
+/// What a player that starts does to the others.
+fn media(ui: &mut Ui, w: &mut Widgets) {
+    section(ui, "", |ui| {
         toggle(
             ui,
             '\u{E769}',
@@ -721,7 +741,11 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             &mut w.media.pause_others,
         );
     });
-    section(ui, "Workspaces", |ui| {
+}
+
+/// The window manager's workspaces.
+fn workspaces(ui: &mut Ui, w: &mut Widgets) {
+    section(ui, "", |ui| {
         choice(
             ui,
             '\u{E8A9}',
@@ -778,6 +802,10 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             &mut w.workspaces.wrap,
         );
     });
+}
+
+/// Claude's limits.
+fn usage(ui: &mut Ui, w: &mut Widgets) {
     section(ui, "Claude usage", |ui| {
         duration(ui, '\u{E916}', "Ask every", "", &mut w.claude.interval);
         divider(ui);
@@ -803,7 +831,11 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             &mut w.claude.forecast,
         );
     });
-    section(ui, "System view", |ui| {
+}
+
+/// The System view's figures.
+fn system(ui: &mut Ui, w: &mut Widgets) {
+    section(ui, "", |ui| {
         duration(ui, '\u{EEA1}', "CPU every", "", &mut w.stats.cpu_interval);
         divider(ui);
         duration(ui, '\u{EEA0}', "RAM every", "", &mut w.stats.ram_interval);
@@ -836,8 +868,11 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             },
         );
     });
-    section(ui, "Bluetooth", |ui| bluetooth(ui, w, state));
-    section(ui, "Battery and keyboard", |ui| {
+}
+
+/// The battery and the keyboard layout.
+fn battery(ui: &mut Ui, w: &mut Widgets, state: &mut State) {
+    section(ui, "", |ui| {
         choice(
             ui,
             '\u{E83F}',
@@ -871,6 +906,10 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
         );
         layout_labels(ui, w, state);
     });
+}
+
+/// Nutch's own updates, and those of everything else.
+fn updates(ui: &mut Ui, w: &mut Widgets) {
     section(ui, "Nutch updates", |ui| {
         let nutch = &mut w.updates.nutch;
         toggle(
@@ -942,7 +981,11 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             },
         );
     });
-    section(ui, "Tray view", |ui| {
+}
+
+/// The icons of the tray.
+fn tray(ui: &mut Ui, w: &mut Widgets) {
+    section(ui, "", |ui| {
         toggle(
             ui,
             '\u{E8A9}',
@@ -951,7 +994,11 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             &mut w.tray.hook,
         );
     });
-    section(ui, "Apps view", |ui| {
+}
+
+/// The Apps view.
+fn apps(ui: &mut Ui, w: &mut Widgets) {
+    section(ui, "", |ui| {
         note(
             ui,
             "Add the view to a profile on the Layout page; nothing is tracked otherwise.",
@@ -998,7 +1045,11 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             toggle(ui, icon, label, hint, value);
         }
     });
-    section(ui, "Controls view", |ui| {
+}
+
+/// The Controls view.
+fn sliders(ui: &mut Ui, w: &mut Widgets) {
+    section(ui, "", |ui| {
         note(
             ui,
             "Toggles: wifi, bluetooth, dnd, mic_mute. Sliders: volume, brightness, mic. \
@@ -1029,13 +1080,234 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             &mut w.controls.brightness_monitor,
         );
     });
-    section(ui, "Claude Code", |ui| sessions(ui, config, state));
-    section(ui, "Calls", |ui| call(ui, &mut config.widgets));
-    section(ui, "Privacy dots", |ui| privacy(ui, &mut config.widgets));
-    section(ui, "File shelf", |ui| shelf(ui, &mut config.widgets));
-    section(ui, "Timer and focus", |ui| timer(ui, &mut config.widgets));
-    section(ui, "Screenshots", |ui| {
-        screenshots(ui, &mut config.widgets);
-    });
-    scripts(ui, config);
+}
+
+/// A page of settings for one widget or view, or a few that belong together.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Sub {
+    ClosedIsland,
+    Clock,
+    Weather,
+    Workspaces,
+    Battery,
+    Bluetooth,
+    System,
+    Controls,
+    Apps,
+    Tray,
+    Timer,
+    Media,
+    Calls,
+    Privacy,
+    Screenshots,
+    Shelf,
+    Claude,
+    Updates,
+    Scripts,
+}
+
+type Entry = (Sub, &'static str, char, &'static str);
+
+/// The pages as the list shows them, under the headings of its cards.
+const SUBS: [(&str, &[Entry]); 4] = [
+    (
+        "Closed island",
+        &[
+            (
+                Sub::ClosedIsland,
+                "Shown and hidden",
+                '\u{E7B3}',
+                "Which widgets the closed island has",
+            ),
+            (Sub::Clock, "Clock", '\u{E916}', "Its two formats"),
+            (
+                Sub::Workspaces,
+                "Workspaces",
+                '\u{E8A9}',
+                "Window manager, dots or names, and the wheel",
+            ),
+            (
+                Sub::Bluetooth,
+                "Bluetooth",
+                '\u{E702}',
+                "When it shows, and your devices' icons",
+            ),
+            (
+                Sub::Battery,
+                "Battery and keyboard",
+                '\u{E83F}',
+                "Their looks, and the layouts' labels",
+            ),
+        ],
+    ),
+    (
+        "Views",
+        &[
+            (
+                Sub::Weather,
+                "Weather",
+                '\u{E9CA}',
+                "Place, units and how often",
+            ),
+            (
+                Sub::System,
+                "System",
+                '\u{E9D9}',
+                "How often it measures, GPUs and disks",
+            ),
+            (
+                Sub::Controls,
+                "Controls",
+                '\u{E9E9}',
+                "Toggles, sliders, app volumes and brightness",
+            ),
+            (
+                Sub::Timer,
+                "Timer and focus",
+                '\u{E916}',
+                "Presets, focus and break, sound",
+            ),
+            (
+                Sub::Apps,
+                "Open apps",
+                '\u{E7C4}',
+                "Rows, and what a click does",
+            ),
+            (Sub::Tray, "Tray", '\u{E8A9}', "Where its icons show"),
+        ],
+    ),
+    (
+        "What is going on",
+        &[
+            (
+                Sub::Media,
+                "Media",
+                '\u{E8D6}',
+                "When a second player starts",
+            ),
+            (
+                Sub::Calls,
+                "Calls",
+                '\u{E717}',
+                "Which apps count, the timer and muting",
+            ),
+            (
+                Sub::Privacy,
+                "Privacy dots",
+                '\u{E722}',
+                "Camera and microphone in use",
+            ),
+            (
+                Sub::Screenshots,
+                "Screenshots",
+                '\u{E91B}',
+                "A popup with the new picture",
+            ),
+            (
+                Sub::Shelf,
+                "File shelf",
+                '\u{E7B8}',
+                "Catching, keeping and dropping files",
+            ),
+            (
+                Sub::Claude,
+                "Claude",
+                '\u{E99A}',
+                "Usage limits, and Claude Code's sessions",
+            ),
+        ],
+    ),
+    (
+        "More",
+        &[
+            (
+                Sub::Updates,
+                "Updates",
+                '\u{E895}',
+                "Nutch, winget, Scoop and Windows",
+            ),
+            (
+                Sub::Scripts,
+                "Scripts and hooks",
+                '\u{E756}',
+                "Widgets of your own",
+            ),
+        ],
+    ),
+];
+
+impl Sub {
+    /// Its name and the line under the title.
+    pub fn title(self) -> (&'static str, &'static str) {
+        SUBS.iter()
+            .flat_map(|(_, entries)| *entries)
+            .find(|(sub, ..)| *sub == self)
+            .map_or(("", ""), |(_, name, _, about)| (*name, *about))
+    }
+
+    /// The page called `name`, for `--page Widgets/name`.
+    pub fn named(name: &str) -> Option<Self> {
+        SUBS.iter()
+            .flat_map(|(_, entries)| *entries)
+            .find(|(_, own, ..)| *own == name)
+            .map(|(sub, ..)| *sub)
+    }
+}
+
+/// The list the pages are opened from.
+fn index(ui: &mut Ui, open: &mut Option<Sub>) {
+    for (heading, entries) in SUBS {
+        section(ui, heading, |ui| {
+            for (sub, name, icon, about) in entries {
+                if link(ui, *icon, name, about).clicked() {
+                    *open = Some(*sub);
+                }
+            }
+        });
+    }
+}
+
+pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
+    let w = &mut config.widgets;
+    match state.open {
+        None => index(ui, &mut state.open),
+        Some(Sub::ClosedIsland) => closed_island(ui, w),
+        Some(Sub::Clock) => clock(ui, w),
+        Some(Sub::Weather) => section(ui, "", |ui| weather(ui, w, state)),
+        Some(Sub::Workspaces) => workspaces(ui, w),
+        Some(Sub::Battery) => battery(ui, w, state),
+        Some(Sub::Bluetooth) => section(ui, "", |ui| bluetooth(ui, w, state)),
+        Some(Sub::System) => system(ui, w),
+        Some(Sub::Controls) => sliders(ui, w),
+        Some(Sub::Apps) => apps(ui, w),
+        Some(Sub::Tray) => tray(ui, w),
+        Some(Sub::Timer) => section(ui, "", |ui| timer(ui, w)),
+        Some(Sub::Media) => media(ui, w),
+        Some(Sub::Calls) => section(ui, "", |ui| call(ui, w)),
+        Some(Sub::Privacy) => section(ui, "", |ui| privacy(ui, w)),
+        Some(Sub::Screenshots) => section(ui, "", |ui| screenshots(ui, w)),
+        Some(Sub::Shelf) => section(ui, "", |ui| shelf(ui, w)),
+        Some(Sub::Claude) => {
+            usage(ui, w);
+            section(ui, "Claude Code", |ui| sessions(ui, config, state));
+        }
+        Some(Sub::Updates) => updates(ui, w),
+        Some(Sub::Scripts) => scripts(ui, config),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_page_is_listed_once_and_found_by_its_name() {
+        let all: Vec<&Entry> = SUBS.iter().flat_map(|(_, entries)| *entries).collect();
+        // One more than the last, so that a page left out of the list shows.
+        assert_eq!(all.len(), Sub::Scripts as usize + 1);
+        for (sub, name, ..) in all {
+            assert_eq!(Sub::named(name), Some(*sub));
+            assert_eq!(sub.title().0, *name);
+        }
+    }
 }

@@ -1,19 +1,22 @@
-//! The Timer view (D54): one card. Idle, it has the length with minus and plus
-//! beside it, the presets, Start and Focus. Running or paused, the time left in
-//! a ring that empties, with Pause or Resume, +1 min and Stop.
+//! The Timer view (D54). On the left a dial: a ring around the time, which
+//! empties while the timer runs. On the right the buttons. Idle, each part of
+//! the time is set with its arrows, the wheel or by typing.
 //!
 //! Drawn only while the island is open. The ring is one animation over the time
 //! left; the digits follow the island's clock.
 
 use std::time::Duration;
 
+use chrono::{Local, TimeZone};
 use nutch_core::action::Action;
 use nutch_core::hit::Button;
 use nutch_core::text::TypeToken;
-use nutch_core::timer::{Command, Purpose, Run, clock, stepped, words};
+use nutch_core::timer::{
+    Command, Field, Phase, Purpose, Run, clock, fields, stepped, typed, words,
+};
 use nutch_core::tokens::Rgb;
 use nutch_render::anim;
-use nutch_render::draw::{Panel, Ring, v2};
+use nutch_render::draw::{Dial, Glow, Panel, v2};
 use nutch_render::text::TextVisual;
 use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::{Interface, Result};
@@ -21,20 +24,30 @@ use windows::core::{Interface, Result};
 use super::Page;
 use crate::app::timer_now;
 use crate::ui::touch::Spot;
+use crate::ui::widgets::timer::{FOCUS, icon};
 use crate::ui::{Ctx, container, place};
 
-/// The diameter of the minus and plus buttons and of the ring.
-const STEP: f32 = 40.0;
-const RING: f32 = 128.0;
-/// The ring's stroke, in meter strokes.
-const STROKE: f32 = 3.0;
-/// A preset's pill, and the buttons under them.
-const PILL: (f32, f32) = (88.0, 32.0);
-const WIDE: (f32, f32) = (120.0, 36.0);
-/// The room between the minus and plus buttons, for the time.
-const TIME: f32 = 160.0;
-const MINUS: char = '\u{E738}';
-const PLUS: char = '\u{E710}';
+/// The dial's tile, and the diameter and stroke of its ring.
+const LEFT: f32 = 200.0;
+const RING: f32 = 166.0;
+const STROKE: f32 = 8.0;
+/// The room an arrow over or under a part of the time takes.
+const ARROW: (f32, f32) = (44.0, 28.0);
+/// The rows of buttons on the right; the card gets the rest.
+const SMALL: f32 = 40.0;
+const LARGE: f32 = 48.0;
+/// The round icon on the card.
+const DISC: f32 = 40.0;
+/// How much lighter the ring's far end is than the accent.
+const SHEEN: f32 = 0.22;
+/// The accent behind the dial.
+const LIGHT: f32 = 0.20;
+const UP: char = '\u{E70E}';
+const DOWN: char = '\u{E70D}';
+const PLAY: char = '\u{E768}';
+const PAUSE: char = '\u{E769}';
+const MORE: char = '\u{E710}';
+const STOP: char = '\u{E71A}';
 /// The length offered while there is no preset.
 const FIRST: Duration = Duration::from_secs(300);
 /// One notch of a classic wheel.
@@ -42,8 +55,10 @@ const NOTCH: i32 = 120;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Press {
-    Shorter,
-    Longer,
+    /// Arrows over and under a part of the time.
+    Step(Field, i32),
+    /// The part itself, to type into.
+    Type(Field),
     Choose(Duration),
     Start,
     Focus,
@@ -66,23 +81,42 @@ impl Area {
     fn holds(&self, x: f32, y: f32) -> bool {
         x >= self.left && x < self.left + self.width && y >= self.top && y < self.top + self.height
     }
+
+    fn middle(&self) -> (f32, f32) {
+        (self.left + self.width / 2.0, self.top + self.height / 2.0)
+    }
+}
+
+/// How something is filled.
+#[derive(Clone, Copy, PartialEq)]
+enum Fill {
+    /// Only under the pointer.
+    Bare,
+    Tile,
+    /// What is chosen.
+    Soft,
+    /// The button that matters.
+    Solid,
 }
 
 struct Knob {
     press: Press,
     area: Area,
+    radius: f32,
     back: Panel,
-    face: TextVisual,
-    /// Filled with the accent, so it keeps its color under the pointer.
-    lit: bool,
+    faces: Vec<Visual>,
+    fill: Fill,
 }
 
-/// What the card is drawn from; the time left is kept up apart from it.
+/// What the page is drawn from; the time left is kept up apart from it.
 #[derive(Clone, PartialEq)]
 struct Shown {
     run: Option<Run>,
     chosen: Duration,
+    entry: Option<(Field, String)>,
     presets: Vec<Duration>,
+    focus: Duration,
+    quiet: bool,
 }
 
 /// The time's text, and the point it is centered on.
@@ -93,13 +127,18 @@ struct Time {
 
 pub struct Timer {
     root: ContainerVisual,
+    /// The dial and the buttons, each as large as the page.
+    left: ContainerVisual,
+    right: ContainerVisual,
     shown: Option<Shown>,
     chosen: Option<Duration>,
+    /// The part of the time being typed, and the digits so far.
+    entry: Option<(Field, String)>,
     knobs: Vec<Knob>,
     time: Option<Time>,
-    ring: Option<Ring>,
-    /// Where the wheel changes the length.
-    dial: Option<Area>,
+    dial: Option<Dial>,
+    /// Where the wheel changes a part of the length.
+    parts: Vec<(Field, Area)>,
     open: bool,
 }
 
@@ -112,38 +151,84 @@ fn on_accent(ctx: &Ctx) -> (Rgb, f32) {
     }
 }
 
+/// Everything on this page stands on one of these.
+fn surface(ctx: &Ctx, area: Area, radius: f32, fill: Fill) -> Result<Panel> {
+    let tile = &ctx.tokens.color.tile;
+    let opacity = if fill == Fill::Bare {
+        0.0
+    } else {
+        tile.opacity
+    };
+    let (width, height) = (area.width, area.height);
+    let panel = Panel::new(ctx.compositor, width, height, radius, tile.color, opacity)?;
+    match fill {
+        Fill::Bare | Fill::Tile => {}
+        Fill::Soft => panel.fill_with(&ctx.accents.soft)?,
+        Fill::Solid => panel.fill_with(&ctx.accents.solid)?,
+    }
+    place(&panel.visual, area.left, area.top)?;
+    Ok(panel)
+}
+
+/// The time of day the one that runs is over, on the clock the island shows.
+fn ends_at(ctx: &Ctx, ends: u64) -> Option<String> {
+    let format = &ctx.config.widgets.clock.format;
+    let twelve = ["%I", "%l", "%-I", "%p", "%r"]
+        .iter()
+        .any(|part| format.contains(part));
+    let at = Local.timestamp_millis_opt(ends as i64).single()?;
+    let format = if twelve { "%-I:%M %p" } else { "%H:%M" };
+    Some(at.format(format).to_string())
+}
+
+fn center(time: &Time) -> Result<()> {
+    let (width, height) = time.text.size();
+    place(
+        time.text.visual(),
+        time.middle.0 - width / 2.0,
+        time.middle.1 - height / 2.0,
+    )
+}
+
 impl Timer {
     pub fn new(ctx: &Ctx) -> Result<Self> {
         let size = &ctx.tokens.size.expanded;
-        let root = container(ctx.compositor, ctx.px(size.width), ctx.px(size.min_height))?;
+        let page = || container(ctx.compositor, ctx.px(size.width), ctx.px(size.min_height));
+        let (root, left, right) = (page()?, page()?, page()?);
+        root.Children()?.InsertAtTop(&left)?;
+        root.Children()?.InsertAtTop(&right)?;
         let mut page = Self {
             root,
+            left,
+            right,
             shown: None,
             chosen: None,
+            entry: None,
             knobs: Vec::new(),
             time: None,
-            ring: None,
             dial: None,
+            parts: Vec::new(),
             open: false,
         };
         page.update(ctx)?;
         Ok(page)
     }
 
+    fn chosen(&self, ctx: &Ctx) -> Duration {
+        let presets = &ctx.config.widgets.timer.presets;
+        self.chosen
+            .unwrap_or_else(|| presets.first().map_or(FIRST, |preset| preset.0))
+    }
+
     fn wanted(&self, ctx: &Ctx) -> Shown {
-        let presets: Vec<Duration> = ctx
-            .config
-            .widgets
-            .timer
-            .presets
-            .iter()
-            .map(|d| d.0)
-            .collect();
-        let first = presets.first().copied().unwrap_or(FIRST);
+        let settings = &ctx.config.widgets.timer;
         Shown {
             run: ctx.store.timer.run,
-            chosen: self.chosen.unwrap_or(first),
-            presets,
+            chosen: self.chosen(ctx),
+            entry: self.entry.clone(),
+            presets: settings.presets.iter().map(|preset| preset.0).collect(),
+            focus: settings.focus.0,
+            quiet: settings.focus_dnd,
         }
     }
 
@@ -151,131 +236,266 @@ impl Timer {
         self.shown = None;
         self.knobs.clear();
         self.time = None;
-        self.ring = None;
         self.dial = None;
-        self.root.Children()?.RemoveAll()
+        self.parts.clear();
+        self.left.Children()?.RemoveAll()?;
+        self.right.Children()?.RemoveAll()
     }
 
-    /// A button with words or a glyph centered on it.
+    /// A button with an icon, words or both centered on it.
     fn knob(
         &mut self,
         ctx: &Ctx,
         press: Press,
         area: Area,
-        face: (&str, TypeToken),
+        face: (Option<char>, &str),
         fill: Fill,
     ) -> Result<()> {
-        let tile = &ctx.tokens.color.tile;
-        let back = Panel::new(
-            ctx.compositor,
-            area.width,
-            area.height,
-            area.height / 2.0,
-            tile.color,
-            tile.opacity,
-        )?;
+        let radius = area.height / 2.0;
+        let back = surface(ctx, area, radius, fill)?;
         let ink = match fill {
-            Fill::Tile => ctx.primary(),
-            Fill::Soft => {
-                back.fill_with(&ctx.accents.soft)?;
-                ctx.primary()
-            }
-            Fill::Solid => {
-                back.fill_with(&ctx.accents.solid)?;
-                on_accent(ctx)
-            }
+            Fill::Bare => ctx.secondary(),
+            Fill::Tile | Fill::Soft => ctx.primary(),
+            Fill::Solid => on_accent(ctx),
         };
-        place(&back.visual, area.left, area.top)?;
-        let text = ctx.label(face.0, face.1, ink, Some(area.width / ctx.scale))?;
-        let (width, height) = text.size();
-        place(
-            text.visual(),
-            area.left + (area.width - width) / 2.0,
-            area.top + (area.height - height) / 2.0,
-        )?;
-        let children = self.root.Children()?;
+        let words = match fill {
+            Fill::Solid => TypeToken::Title,
+            _ => TypeToken::Body,
+        };
+        let mut labels = Vec::new();
+        if let Some(icon) = face.0 {
+            labels.push(ctx.label(&icon.to_string(), TypeToken::Icon, ink, None)?);
+        }
+        if !face.1.is_empty() {
+            labels.push(ctx.label(face.1, words, ink, Some(area.width / ctx.scale))?);
+        }
+        let gap = ctx.px(ctx.tokens.space[1]);
+        let whole = labels.iter().map(|label| label.size().0).sum::<f32>()
+            + labels.len().saturating_sub(1) as f32 * gap;
+        let (x, y) = area.middle();
+        let mut left = x - whole / 2.0;
+        let children = match press {
+            Press::Step(..) | Press::Type(_) => &self.left,
+            _ => &self.right,
+        }
+        .Children()?;
         children.InsertAtTop(&back.visual)?;
-        children.InsertAtTop(text.visual())?;
+        let mut faces = Vec::new();
+        for label in &labels {
+            let (width, height) = label.size();
+            place(label.visual(), left, y - height / 2.0)?;
+            children.InsertAtTop(label.visual())?;
+            faces.push(label.visual().cast()?);
+            left += width + gap;
+        }
         self.knobs.push(Knob {
             press,
             area,
+            radius,
             back,
-            face: text,
-            lit: !matches!(fill, Fill::Tile),
+            faces,
+            fill,
         });
         Ok(())
     }
 
-    /// Buttons of one size side by side, centered under the card's middle.
+    /// Buttons of one height side by side over the width of `row`.
     fn row(
         &mut self,
         ctx: &Ctx,
-        top: f32,
-        size: (f32, f32),
-        buttons: &[(Press, String, Fill)],
+        row: Area,
+        buttons: &[(Press, Option<char>, String, Fill)],
     ) -> Result<()> {
-        let (width, height) = (ctx.px(size.0), ctx.px(size.1));
         let gap = ctx.px(ctx.tokens.space[1]);
-        let count = buttons.len() as f32;
-        let whole = count * width + (count - 1.0).max(0.0) * gap;
-        let mut left = ((ctx.px(ctx.tokens.size.expanded.width) - whole) / 2.0).round();
-        for (press, words, fill) in buttons {
+        let count = buttons.len().max(1) as f32;
+        let width = (row.width - (count - 1.0) * gap) / count;
+        for (index, (press, icon, words, fill)) in buttons.iter().enumerate() {
+            let left = (row.left + index as f32 * (width + gap)).round();
             let area = Area {
                 left,
-                top,
-                width,
+                width: width.floor(),
+                ..row
+            };
+            self.knob(ctx, *press, area, (*icon, words), *fill)?;
+        }
+        Ok(())
+    }
+
+    /// The card on the right: a round icon beside two lines. A button if it is
+    /// given something to do.
+    fn card(
+        &mut self,
+        ctx: &Ctx,
+        area: Area,
+        glyph: char,
+        lines: (&str, &str),
+        press: Option<Press>,
+    ) -> Result<()> {
+        let t = &ctx.tokens;
+        let radius = ctx.px(t.radius.island_max - t.island.padding);
+        let back = surface(ctx, area, radius, Fill::Tile)?;
+        let children = self.right.Children()?;
+        children.InsertAtTop(&back.visual)?;
+        let mut faces: Vec<Visual> = Vec::new();
+        let mut put = |visual: Visual| -> Result<()> {
+            children.InsertAtTop(&visual)?;
+            faces.push(visual);
+            Ok(())
+        };
+        let inset = ctx.px(t.space[3]);
+        let side = ctx.px(DISC);
+        let (_, middle) = area.middle();
+        let round = Area {
+            left: area.left + inset,
+            top: (middle - side / 2.0).round(),
+            width: side,
+            height: side,
+        };
+        let disc = surface(ctx, round, side / 2.0, Fill::Soft)?;
+        put(disc.visual.cast()?)?;
+        let centered = |icon: char, at: (f32, f32), ink| -> Result<TextVisual> {
+            let picture = ctx.label(&icon.to_string(), TypeToken::IconToggle, ink, None)?;
+            let (width, height) = picture.size();
+            place(picture.visual(), at.0 - width / 2.0, at.1 - height / 2.0)?;
+            Ok(picture)
+        };
+        let picture = centered(glyph, round.middle(), ctx.primary())?;
+        put(picture.visual().cast()?)?;
+        let left = round.left + side + ctx.px(t.space[2]);
+        let end = area.left + area.width - inset;
+        let room = (end - left - ctx.px(t.space[5])).max(0.0) / ctx.scale;
+        let title = ctx.label(lines.0, TypeToken::Title, ctx.primary(), Some(room))?;
+        let under = ctx.label(lines.1, TypeToken::Caption, ctx.secondary(), Some(room))?;
+        let top = middle - (title.size().1 + under.size().1) / 2.0;
+        place(title.visual(), left, top)?;
+        place(under.visual(), left, top + title.size().1)?;
+        put(title.visual().cast()?)?;
+        put(under.visual().cast()?)?;
+        if let Some(press) = press {
+            let at = (end - ctx.px(t.space[1]), middle);
+            put(centered(PLAY, at, ctx.secondary())?.visual().cast()?)?;
+            self.knobs.push(Knob {
+                press,
+                area,
+                radius,
+                back,
+                faces,
+                fill: Fill::Tile,
+            });
+        }
+        Ok(())
+    }
+
+    /// The dial's tile, its light and its ring with `fraction` of it filled.
+    fn ring(&mut self, ctx: &Ctx, tile: Area, fraction: f32) -> Result<()> {
+        let t = &ctx.tokens;
+        let radius = ctx.px(t.radius.island_max - t.island.padding);
+        let back = surface(ctx, tile, radius, Fill::Tile)?;
+        let children = self.left.Children()?;
+        children.InsertAtTop(&back.visual)?;
+        let light = Glow::new(ctx.compositor, ctx.accent, LIGHT)?;
+        light.set(tile.width, tile.height, radius)?;
+        light.put(tile.width / 2.0, tile.height / 2.0)?;
+        light.spread(tile.width * 0.62)?;
+        place(&light.visual, tile.left, tile.top)?;
+        children.InsertAtTop(&light.visual)?;
+        let side = ctx.px(RING);
+        let track = (t.color.track.color, t.color.track.opacity);
+        let lighter = (ctx.accent.lightness() + SHEEN).min(1.0);
+        let fill = (ctx.accent, ctx.accent.lifted(t.color.ink.primary, lighter));
+        let dial = Dial::new(ctx.compositor, side, ctx.px(STROKE), track, fill)?;
+        let (x, y) = tile.middle();
+        place(&dial.visual, x - side / 2.0, y - side / 2.0)?;
+        children.InsertAtTop(&dial.visual)?;
+        dial.set(fraction)?;
+        self.dial = Some(dial);
+        Ok(())
+    }
+
+    /// The parts of the length in the middle of the dial, with their arrows.
+    fn parts(&mut self, ctx: &Ctx, shown: &Shown, middle: (f32, f32)) -> Result<()> {
+        let parts = fields(shown.chosen);
+        let style = if parts.len() > 2 {
+            TypeToken::DisplayMd
+        } else {
+            TypeToken::DisplayXl
+        };
+        let mut labels = Vec::new();
+        for (field, count) in parts {
+            let entry = shown.entry.as_ref().filter(|(typed, _)| *typed == field);
+            // The old number stays, muted, until something is typed.
+            let (text, ink) = match entry {
+                Some((_, digits)) if !digits.is_empty() => (digits.clone(), ctx.primary()),
+                Some(_) => (format!("{count:02}"), ctx.secondary()),
+                None => (format!("{count:02}"), ctx.primary()),
+            };
+            let label = ctx.label(&text, style, ink, None)?;
+            labels.push((field, entry.is_some(), label));
+        }
+        let colon = || ctx.label(":", style, ctx.secondary(), None);
+        let between = colon()?.size().0 + 2.0 * ctx.px(ctx.tokens.space[0]);
+        let count = labels.len() as f32;
+        let whole =
+            labels.iter().map(|(.., label)| label.size().0).sum::<f32>() + (count - 1.0) * between;
+        let mut x = middle.0 - whole / 2.0;
+        let (wide, tall) = (ctx.px(ARROW.0), ctx.px(ARROW.1));
+        for (index, (field, typing, label)) in labels.into_iter().enumerate() {
+            let (width, height) = label.size();
+            if index > 0 {
+                let colon = colon()?;
+                let left = x - (between + colon.size().0) / 2.0;
+                place(colon.visual(), left, middle.1 - height / 2.0)?;
+                self.left.Children()?.InsertAtTop(colon.visual())?;
+            }
+            // Never into the part beside it.
+            let reach = (width + between).min(wide.max(width));
+            let area = Area {
+                left: (x + (width - reach) / 2.0).round(),
+                top: (middle.1 - height / 2.0).round(),
+                width: reach.floor(),
                 height,
             };
-            self.knob(ctx, *press, area, (words, TypeToken::Body), *fill)?;
-            left += width + gap;
+            let fill = if typing { Fill::Soft } else { Fill::Bare };
+            self.knob(ctx, Press::Type(field), area, (None, ""), fill)?;
+            if let Some(knob) = self.knobs.last_mut() {
+                knob.radius = ctx.px(ctx.tokens.radius.control);
+                knob.back
+                    .geometry
+                    .SetCornerRadius(v2(knob.radius, knob.radius))?;
+                knob.faces.push(label.visual().cast()?);
+            }
+            place(label.visual(), x, middle.1 - height / 2.0)?;
+            self.left.Children()?.InsertAtTop(label.visual())?;
+            for (glyph, way, top) in [(UP, 1, area.top - tall), (DOWN, -1, area.top + height)] {
+                let arrow = Area {
+                    top,
+                    height: tall,
+                    ..area
+                };
+                self.knob(
+                    ctx,
+                    Press::Step(field, way),
+                    arrow,
+                    (Some(glyph), ""),
+                    Fill::Bare,
+                )?;
+            }
+            self.parts.push((
+                field,
+                Area {
+                    top: area.top - tall,
+                    height: height + 2.0 * tall,
+                    ..area
+                },
+            ));
+            x += width + between;
         }
         Ok(())
     }
 
-    fn time(&mut self, ctx: &Ctx, words: &str, middle: (f32, f32), muted: bool) -> Result<()> {
-        let ink = if muted {
-            ctx.secondary()
-        } else {
-            ctx.primary()
-        };
-        let text = ctx.label(words, TypeToken::DisplayLg, ink, None)?;
-        self.root.Children()?.InsertAtTop(text.visual())?;
-        let time = Time { text, middle };
-        center(&time)?;
-        self.time = Some(time);
-        Ok(())
-    }
-
-    fn idle(&mut self, ctx: &Ctx, shown: &Shown, card: Area) -> Result<()> {
-        let t = &ctx.tokens;
-        let middle = card.left + card.width / 2.0;
-        let step = ctx.px(STEP);
-        let span = ctx.px(TIME);
-        // The three rows and what is between them, centered on the card.
-        let gap = ctx.px(t.space[3]);
-        let rows = step + ctx.px(PILL.1) + ctx.px(WIDE.1) + 2.0 * gap;
-        let top = card.top + ((card.height - rows) / 2.0).round();
-        for (press, glyph, left) in [
-            (Press::Shorter, MINUS, middle - span / 2.0 - step),
-            (Press::Longer, PLUS, middle + span / 2.0),
-        ] {
-            let area = Area {
-                left: left.round(),
-                top,
-                width: step,
-                height: step,
-            };
-            let face = glyph.to_string();
-            self.knob(ctx, press, area, (&face, TypeToken::Icon), Fill::Tile)?;
-        }
-        let length = clock(shown.chosen.as_millis() as u64);
-        self.time(ctx, &length, (middle, top + step / 2.0), false)?;
-        self.dial = Some(Area {
-            left: middle - span / 2.0 - step,
-            top,
-            width: span + 2.0 * step,
-            height: step,
-        });
+    fn idle(&mut self, ctx: &Ctx, shown: &Shown, tile: Area, rows: [Area; 3]) -> Result<()> {
+        self.ring(ctx, tile, 1.0)?;
+        self.parts(ctx, shown, tile.middle())?;
         let presets: Vec<_> = shown
             .presets
             .iter()
@@ -285,98 +505,133 @@ impl Timer {
                 } else {
                     Fill::Tile
                 };
-                (Press::Choose(length), words(length), fill)
+                (Press::Choose(length), None, words(length), fill)
             })
             .collect();
-        let y = top + step + gap;
-        self.row(ctx, y, PILL, &presets)?;
-        let y = y + ctx.px(PILL.1) + gap;
-        let buttons = [
-            (Press::Start, "Start".to_owned(), Fill::Solid),
-            (Press::Focus, "Focus".to_owned(), Fill::Tile),
-        ];
-        self.row(ctx, y, WIDE, &buttons)
+        let [first, mut second, third] = rows;
+        if presets.is_empty() {
+            second.height += second.top - first.top;
+            second.top = first.top;
+        }
+        self.row(ctx, first, &presets)?;
+        let start = (Press::Start, Some(PLAY), "Start".to_owned(), Fill::Solid);
+        self.row(ctx, second, &[start])?;
+        let mut about = words(shown.focus);
+        if shown.quiet {
+            about += " with Do not disturb";
+        }
+        self.card(ctx, third, FOCUS, ("Focus", &about), Some(Press::Focus))
     }
 
-    fn running(&mut self, ctx: &Ctx, run: &Run, card: Area) -> Result<()> {
-        let t = &ctx.tokens;
-        let middle = card.left + card.width / 2.0;
-        let side = ctx.px(RING);
-        let top = card.top + ctx.px(t.space[2]);
-        let track = (t.color.track.color, t.color.track.opacity);
-        let stroke = ctx.px(t.stroke.meter * STROKE);
-        let ring = Ring::new(ctx.compositor, side, stroke, track, ctx.accent)?;
-        place(&ring.visual, middle - side / 2.0, top)?;
-        // The circle begins at three o'clock; this one begins at the top.
-        ring.visual
-            .SetCenterPoint(anim::center_point(side / 2.0, side / 2.0))?;
-        ring.visual.SetRotationAngleInDegrees(-90.0)?;
-        self.root.Children()?.InsertAtTop(&ring.visual)?;
+    fn running(&mut self, ctx: &Ctx, run: &Run, tile: Area, rows: [Area; 3]) -> Result<()> {
         let now = timer_now();
-        ring.set(run.fraction(now), ctx.accent)?;
-        if !run.paused() && !t.motion.reduced {
-            ring.drain(run.fraction(now), run.left(now))?;
+        self.ring(ctx, tile, run.fraction(now))?;
+        if let Some(dial) = &self.dial
+            && !run.paused()
+            && !ctx.tokens.motion.reduced
+        {
+            dial.drain(run.fraction(now), run.left(now))?;
         }
-        self.ring = Some(ring);
+        let ink = if run.paused() {
+            ctx.secondary()
+        } else {
+            ctx.primary()
+        };
+        let text = ctx.label(&clock(run.left(now)), TypeToken::DisplayXl, ink, None)?;
+        let middle = tile.middle();
+        let children = self.left.Children()?;
+        children.InsertAtTop(text.visual())?;
+        let whole = format!("of {}", words(Duration::from_millis(run.length)));
+        let under = ctx.label(&whole, TypeToken::Caption, ctx.secondary(), None)?;
+        let (width, _) = under.size();
+        let y = middle.1 + text.size().1 / 2.0;
+        place(under.visual(), middle.0 - width / 2.0, y)?;
+        children.InsertAtTop(under.visual())?;
+        let time = Time { text, middle };
+        center(&time)?;
+        self.time = Some(time);
 
-        let purpose = match run.purpose {
+        let [first, second, third] = rows;
+        let others = [
+            (Press::Extend, Some(MORE), "1 min".to_owned(), Fill::Tile),
+            (Press::Stop, Some(STOP), "Stop".to_owned(), Fill::Tile),
+        ];
+        self.row(ctx, first, &others)?;
+        let pause = if run.paused() {
+            (Press::Resume, Some(PLAY), "Resume".to_owned(), Fill::Solid)
+        } else {
+            (Press::Pause, Some(PAUSE), "Pause".to_owned(), Fill::Solid)
+        };
+        self.row(ctx, second, &[pause])?;
+        let name = match run.purpose {
             Purpose::Timer => "Timer",
             Purpose::Focus => "Focus",
             Purpose::Break => "Break",
         };
-        let under = ctx.label(purpose, TypeToken::Caption, ctx.secondary(), None)?;
-        let time = top + side / 2.0 - under.size().1 / 2.0;
-        self.time(ctx, &clock(run.left(now)), (middle, time), run.paused())?;
-        let height = self.time.as_ref().map_or(0.0, |time| time.text.size().1);
-        place(
-            under.visual(),
-            middle - under.size().0 / 2.0,
-            time + height / 2.0,
-        )?;
-        self.root.Children()?.InsertAtTop(under.visual())?;
-
-        let pause = if run.paused() {
-            (Press::Resume, "Resume".to_owned(), Fill::Solid)
-        } else {
-            (Press::Pause, "Pause".to_owned(), Fill::Solid)
+        let about = match run.phase {
+            Phase::Paused(_) => "Paused".to_owned(),
+            Phase::Running(ends) => {
+                ends_at(ctx, ends).map_or_else(String::new, |at| format!("Ends at {at}"))
+            }
         };
-        let buttons = [
-            pause,
-            (Press::Extend, "+1 min".to_owned(), Fill::Tile),
-            (Press::Stop, "Stop".to_owned(), Fill::Tile),
-        ];
-        let y = top + side + ctx.px(t.space[2]);
-        self.row(ctx, y, WIDE, &buttons)
+        self.card(ctx, third, icon(run.purpose), (name, &about), None)
     }
 
     fn build(&mut self, ctx: &Ctx, shown: &Shown) -> Result<()> {
+        let before = self.shown.as_ref().map(|shown| shown.run.is_some());
         self.wipe()?;
         let t = &ctx.tokens;
         let padding = ctx.px(t.island.padding);
+        let gap = ctx.px(t.island.gap);
         let size = &t.size.expanded;
         // Above the carousel's dots.
         let below = ctx.px(t.indicator.dot + t.space[1]);
-        let card = Area {
+        let tile = Area {
             left: padding,
             top: padding,
-            width: ctx.px(size.width) - 2.0 * padding,
+            width: ctx.px(LEFT),
             height: ctx.px(size.min_height) - 2.0 * padding - below,
         };
-        let tile = &t.color.tile;
-        let back = Panel::new(
-            ctx.compositor,
-            card.width,
-            card.height,
-            ctx.px(t.radius.island_max - t.island.padding),
-            tile.color,
-            tile.opacity,
-        )?;
-        place(&back.visual, card.left, card.top)?;
-        self.root.Children()?.InsertAtTop(&back.visual)?;
+        let left = tile.left + tile.width + gap;
+        let (small, large) = (ctx.px(SMALL), ctx.px(LARGE));
+        let row = |top: f32, height: f32| Area {
+            left,
+            top,
+            width: ctx.px(size.width) - padding - left,
+            height,
+        };
+        let second = padding + small + gap;
+        let third = second + large + gap;
+        let rows = [
+            row(padding, small),
+            row(second, large),
+            row(third, tile.top + tile.height - third),
+        ];
         match &shown.run {
-            Some(run) => self.running(ctx, run, card),
-            None => self.idle(ctx, shown, card),
+            Some(run) => self.running(ctx, run, tile, rows)?,
+            None => self.idle(ctx, shown, tile, rows)?,
         }
+        // Started or over: the new content comes in, in place.
+        if before.is_some_and(|before| before != shown.run.is_some()) {
+            self.arrive(ctx)?;
+        }
+        Ok(())
+    }
+
+    fn arrive(&self, ctx: &Ctx) -> Result<()> {
+        let motion = &ctx.tokens.motion;
+        let fade = motion.duration.base;
+        for page in [&self.left, &self.right] {
+            anim::ease(page, "Opacity", Some(0.0), 1.0, 0, fade)?;
+        }
+        let Some(dial) = &self.dial else {
+            return Ok(());
+        };
+        let from = motion.content.in_scale_from;
+        for axis in ["Scale.X", "Scale.Y"] {
+            anim::spring_from(&dial.visual, axis, from, 1.0, motion.spring.pop)?;
+        }
+        Ok(())
     }
 
     /// Keeps the digits, and without motion the ring, up with the time.
@@ -392,14 +647,14 @@ impl Timer {
                 ctx.primary()
             };
             let left = clock(run.left(now));
-            if ctx.set_label(&mut time.text, &left, TypeToken::DisplayLg, ink)? {
+            if ctx.set_label(&mut time.text, &left, TypeToken::DisplayXl, ink)? {
                 center(time)?;
             }
         }
         if ctx.tokens.motion.reduced
-            && let Some(ring) = &self.ring
+            && let Some(dial) = &self.dial
         {
-            ring.set(run.fraction(now), ctx.accent)?;
+            dial.set(run.fraction(now))?;
         }
         Ok(())
     }
@@ -420,29 +675,24 @@ impl Timer {
         Some(Action::Handled)
     }
 
-    fn step(&mut self, ctx: &Ctx, notches: i32) -> Option<Action> {
-        let length = stepped(self.wanted(ctx).chosen, notches);
+    fn step(&mut self, ctx: &Ctx, field: Field, notches: i32) -> Option<Action> {
+        self.take(ctx);
+        let length = stepped(self.chosen(ctx), field, notches);
         self.choose(ctx, length)
     }
-}
 
-/// How a button is filled.
-#[derive(Clone, Copy)]
-enum Fill {
-    Tile,
-    /// The preset that is chosen.
-    Soft,
-    /// The button that matters.
-    Solid,
-}
+    /// What was typed becomes the length.
+    fn take(&mut self, ctx: &Ctx) {
+        if let Some((field, digits)) = self.entry.take() {
+            self.chosen = Some(typed(self.chosen(ctx), field, &digits));
+        }
+    }
 
-fn center(time: &Time) -> Result<()> {
-    let (width, height) = time.text.size();
-    place(
-        time.text.visual(),
-        time.middle.0 - width / 2.0,
-        time.middle.1 - height / 2.0,
-    )
+    /// Types into `field` from here on.
+    fn enter(&mut self, ctx: &Ctx, field: Field) {
+        self.take(ctx);
+        self.entry = Some((field, String::new()));
+    }
 }
 
 impl Page for Timer {
@@ -466,14 +716,14 @@ impl Page for Timer {
             }
             return Ok(());
         }
+        // One started from elsewhere, or switched off while typing.
+        if ctx.store.timer.is_active() {
+            self.entry = None;
+        }
         let wanted = self.wanted(ctx);
         if self.shown.as_ref() == Some(&wanted) {
             return self.keep_up(ctx);
         }
-        self.root.SetSize(v2(
-            ctx.px(ctx.tokens.size.expanded.width),
-            ctx.px(ctx.tokens.size.expanded.min_height),
-        ))?;
         self.build(ctx, &wanted)?;
         self.shown = Some(wanted);
         Ok(())
@@ -484,23 +734,46 @@ impl Page for Timer {
         self.shown = None;
     }
 
+    fn rest(&mut self) {
+        self.entry = None;
+    }
+
     fn tiles(&self) -> Vec<Visual> {
-        self.root.cast().into_iter().collect()
+        [&self.left, &self.right]
+            .into_iter()
+            .flat_map(|page| page.cast())
+            .collect()
     }
 
     fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {
         if button != Button::Left {
             return None;
         }
-        let press = self.at(x, y)?.press;
-        let settings = &ctx.config.widgets.timer;
-        let chosen = self.wanted(ctx).chosen;
+        let Some(press) = self.at(x, y).map(|knob| knob.press) else {
+            // Beside everything: what was typed stands.
+            self.entry.as_ref()?;
+            self.take(ctx);
+            return Some(Action::Redraw);
+        };
+        let focus = ctx.config.widgets.timer.focus.0;
         let command = match press {
-            Press::Shorter => return self.step(ctx, -1),
-            Press::Longer => return self.step(ctx, 1),
-            Press::Choose(length) => return self.choose(ctx, length),
-            Press::Start => Command::Start(Purpose::Timer, chosen),
-            Press::Focus => Command::Start(Purpose::Focus, settings.focus.0),
+            Press::Step(field, way) => return self.step(ctx, field, way),
+            Press::Type(field) => {
+                self.enter(ctx, field);
+                return Some(Action::Redraw);
+            }
+            Press::Choose(length) => {
+                self.entry = None;
+                return self.choose(ctx, length);
+            }
+            Press::Start => {
+                self.take(ctx);
+                Command::Start(Purpose::Timer, self.chosen(ctx))
+            }
+            Press::Focus => {
+                self.entry = None;
+                Command::Start(Purpose::Focus, focus)
+            }
             Press::Pause => Command::Pause,
             Press::Resume => Command::Resume,
             Press::Extend => Command::Extend(Duration::from_secs(60)),
@@ -509,36 +782,65 @@ impl Page for Timer {
         Some(Action::Timer(command))
     }
 
+    fn typing(&self) -> bool {
+        self.entry.is_some()
+    }
+
+    fn key(&mut self, ctx: &Ctx, key: char) -> Option<Action> {
+        let length = self.chosen(ctx);
+        let (field, digits) = self.entry.as_mut()?;
+        let field = *field;
+        match key {
+            '\r' => {
+                self.take(ctx);
+                let start = Command::Start(Purpose::Timer, self.chosen(ctx));
+                return Some(Action::Timer(start));
+            }
+            '\u{1b}' => self.entry = None,
+            '\u{8}' => {
+                digits.pop();
+            }
+            // On to the next part, as in a time field of Windows.
+            '\t' | ':' | '.' | ' ' => {
+                let length = typed(length, field, digits);
+                self.enter(ctx, field.next(length));
+            }
+            digit if digit.is_ascii_digit() && digits.len() < field.digits() => digits.push(digit),
+            _ => return None,
+        }
+        Some(Action::Redraw)
+    }
+
     fn wheel(&mut self, ctx: &Ctx, x: f32, y: f32, delta: i32) -> Option<Action> {
-        self.dial.filter(|dial| dial.holds(x, y))?;
+        let (field, _) = *self.parts.iter().find(|(_, area)| area.holds(x, y))?;
         // A touchpad sends parts of a notch; each still moves one step.
         let notches = match delta / NOTCH {
             0 => delta.signum(),
             whole => whole,
         };
-        self.step(ctx, notches)
+        self.step(ctx, field, notches)
     }
 
     fn touch(&self, _ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
         let knob = self.at(x, y)?;
         let area = knob.area;
         let rect = (area.left, area.top, area.width, area.height);
-        Some(
-            Spot::new(rect, area.height / 2.0)
-                .with(&knob.back.visual, (0.0, 0.0))
-                .with(knob.face.visual(), (0.0, 0.0)),
-        )
+        let spot = Spot::new(rect, knob.radius).with(&knob.back.visual, (0.0, 0.0));
+        let faces = knob.faces.iter();
+        Some(faces.fold(spot, |spot, face| spot.with(face, (0.0, 0.0))))
     }
 
     fn hover(&mut self, at: Option<(f32, f32)>) {
         let tile = &nutch_core::tokens::get().color.tile;
-        for knob in self.knobs.iter().filter(|knob| !knob.lit) {
-            let over = at.is_some_and(|(x, y)| knob.area.holds(x, y));
-            let opacity = if over {
-                tile.hover_opacity
-            } else {
-                tile.opacity
+        for knob in &self.knobs {
+            let rest = match knob.fill {
+                Fill::Bare => 0.0,
+                Fill::Tile => tile.opacity,
+                // On the accent, which stays.
+                Fill::Soft | Fill::Solid => continue,
             };
+            let over = at.is_some_and(|(x, y)| knob.area.holds(x, y));
+            let opacity = if over { tile.hover_opacity } else { rest };
             if let Err(err) = knob.back.set_color(tile.color, opacity) {
                 log::warn!("timer view: {err}");
             }

@@ -7,7 +7,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 ### Added
 
 - A `hyperglass` theme: clear, saturated glass whose edges bend what is behind them and catch the light, in place of a grey tint (D48). Accents and the album color work as in the other themes. Buttons, sliders, switches, the calendar, popups, menus and the closed island's widgets react to the pointer: light spreads from it, pressed controls swell and spring back, and a held slider thumb becomes a clear, stretching lens. Its strength is in the `color.glass.lens`, `rim`, `touch`, `ceiling` and `gamma` tokens.
-- A Timer view (`widgets.timer`, D54): a timer with presets, and a focus mode that turns Do not disturb on for 25 minutes and offers a 5 minute break. The time left stands beside the clock. One switch removes all of it.
+- A Timer view (`widgets.timer`, D54): a timer set to the second or from presets, and a focus mode that turns Do not disturb on for 25 minutes and offers a 5 minute break. The time left stands beside the clock. One switch removes all of it.
 - The volume of each app under the output devices (`widgets.controls.app_volumes`, D49).
 - The brightness slider sets external monitors too, over DDC/CI: each island its own, or all of them together (`widgets.controls.brightness_monitor`, D50).
 - Claude usage says when a limit will run out, if that is before it resets (`widgets.claude.forecast`, D51).
@@ -17,6 +17,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ### Changed
 
+- The settings app's Widgets page is a list that opens a page per widget or view, in place of one long page.
 - One setting that cannot be used, such as one from another version, no longer costs the whole config at the start: it is ignored, a popup names it, and the rest works as set.
 - Uninstalling takes Nutch's hooks out of Claude Code's settings, and the installer's uninstaller offers to stop trusting Nutch's certificate.
 - The sliders of the Call view show their thumb on hover, as those of Controls do.

@@ -19,6 +19,7 @@ pub enum Family {
 /// A style from `type.scale`, or an icon size from `icon`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TypeToken {
+    DisplayXl,
     DisplayLg,
     DisplayMd,
     Title,
@@ -39,6 +40,7 @@ impl TypeToken {
         let scale = &t.text.scale;
         let style = |s: tokens::TextStyle| (s.size, s.weight);
         match self {
+            TypeToken::DisplayXl => style(scale.display_xl),
             TypeToken::DisplayLg => style(scale.display_lg),
             TypeToken::DisplayMd => style(scale.display_md),
             TypeToken::Title => style(scale.title),
@@ -55,7 +57,10 @@ impl TypeToken {
     /// The large styles use the display cut, as in `docs/blueprint.html`.
     pub fn family(self) -> Family {
         match self {
-            TypeToken::DisplayLg | TypeToken::DisplayMd | TypeToken::Title => Family::Display,
+            TypeToken::DisplayXl
+            | TypeToken::DisplayLg
+            | TypeToken::DisplayMd
+            | TypeToken::Title => Family::Display,
             TypeToken::Body | TypeToken::Compact | TypeToken::Caption => Family::Text,
             TypeToken::Icon
             | TypeToken::IconToggle

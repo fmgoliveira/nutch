@@ -13,7 +13,7 @@ mod privacy;
 mod script;
 mod shelf;
 mod stat;
-mod timer;
+pub mod timer;
 mod workspaces;
 
 use nutch_core::action::Action;

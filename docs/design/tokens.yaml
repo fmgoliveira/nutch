@@ -50,6 +50,7 @@ type:
     icons: "Segoe Fluent Icons"
   numerals: tabular          # DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES on every value
   scale:
+    display_xl: { size: 38, weight: 600 }   # the time in the Timer view
     display_lg: { size: 30, weight: 600 }   # weather temperature
     display_md: { size: 20, weight: 600 }   # stat values
     title:      { size: 15, weight: 600 }   # media title

@@ -141,6 +141,25 @@ fn entry(ui: &mut egui::Ui, selected: bool, icon: char, name: &str) -> egui::Res
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// The title of a page inside another: the name of that one leads back to it.
+fn trail(ui: &mut egui::Ui, parent: &str, name: &str) -> bool {
+    let p = theme::palette();
+    let mut back = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        let heading = |text: &str| egui::RichText::new(text).heading();
+        let link = egui::Label::new(heading(parent).color(p.dim)).sense(egui::Sense::click());
+        back = ui
+            .add(link)
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked();
+        let arrow = egui::RichText::new('\u{E76C}').font(theme::icon(12.0));
+        ui.label(arrow.color(p.dim));
+        ui.label(heading(name));
+    });
+    back || ui.input(|input| input.pointer.button_clicked(egui::PointerButton::Extra1))
+}
+
 /// A strip across the page for something that needs attention.
 fn banner(ui: &mut egui::Ui, color: Color32, text: &str, action: &str) -> bool {
     let mut clicked = false;
@@ -186,10 +205,14 @@ impl Settings {
                     .then(|| std::env::var("NUTCH_SETTINGS_PAGE").ok())
                     .flatten()
             });
+        // A page inside another is named after it: `Widgets/Clock`.
+        let wanted = wanted.unwrap_or_default();
+        let (wanted, sub) = wanted.split_once('/').unwrap_or((&wanted, ""));
         let page = PAGES
             .into_iter()
-            .find(|(_, name, ..)| Some(*name) == wanted.as_deref())
+            .find(|(_, name, ..)| *name == wanted)
             .map_or(Page::Appearance, |(page, ..)| page);
+        let widgets = widgets::State::at(widgets::Sub::named(sub));
         Self {
             document,
             page,
@@ -203,7 +226,7 @@ impl Settings {
             _watcher: watcher,
             warned: false,
             layout: Default::default(),
-            widgets: Default::default(),
+            widgets,
             phone: Default::default(),
         }
     }
@@ -231,8 +254,23 @@ impl Settings {
             .find(|(page, ..)| *page == self.page)
             .unwrap_or(PAGES[0]);
         ui.add_space(20.0);
-        ui.heading(name);
-        ui.label(egui::RichText::new(about).color(p.dim));
+        let sub = self
+            .widgets
+            .open
+            .filter(|_| self.page == Page::Widgets)
+            .map(widgets::Sub::title);
+        match sub {
+            Some((title, about)) => {
+                if trail(ui, name, title) {
+                    self.widgets.open = None;
+                }
+                ui.label(egui::RichText::new(about).color(p.dim));
+            }
+            None => {
+                ui.heading(name);
+                ui.label(egui::RichText::new(about).color(p.dim));
+            }
+        }
         ui.add_space(14.0);
 
         let warn = ui.visuals().warn_fg_color;
@@ -337,6 +375,8 @@ impl eframe::App for Settings {
                 for (page, name, icon, _) in PAGES {
                     if entry(ui, self.page == page, icon, name).clicked() {
                         self.page = page;
+                        // From a page inside it, back to the list.
+                        self.widgets.open = None;
                     }
                 }
             });
@@ -344,7 +384,9 @@ impl eframe::App for Settings {
         egui::CentralPanel::default_margins()
             .frame(frame)
             .show(ui, |ui| {
+                // Each page keeps its own place.
                 egui::ScrollArea::vertical()
+                    .id_salt((self.page as usize, self.widgets.open))
                     .auto_shrink([false, false])
                     .show(ui, |ui| self.page_contents(ui));
             });
