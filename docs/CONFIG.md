@@ -2,7 +2,8 @@
 
 - Path: `%USERPROFILE%\.config\nutch\config.yaml` (D23). Override: `--config <path>` or `NUTCH_CONFIG`.
 - Missing file: write `docs/examples/config.yaml` there on first run.
-- Format: YAML, parsed with `serde_yaml_ng` into the types in `nutch-core::config`. Unknown keys are an error with line/column, shown as an activity ("Config error: line 12 …") and logged; the last valid config stays active.
+- Format: YAML, parsed with `serde_yaml_ng` into the types in `nutch-core::config`. A key or value that cannot be used is an error with line/column, shown as an activity ("Config error: line 12 …") and logged; while Nutch runs, the last valid config stays active. At the start there is none, so each setting that cannot be used is left out, which gives it its default, the rest is kept, and the popup and the log say what was ignored. Text that is not YAML at all means the defaults. The file itself is not changed.
+- The settings app changes nothing in a file with mistakes. It offers to remove the settings it cannot use, after a copy to `config.yaml.bak`; a file that is not YAML has to be put right by hand.
 - Schema: `nutch --print-schema > config.schema.json` (schemars). The example file starts with `# yaml-language-server: $schema=./config.schema.json`; the island writes the schema next to the config on start.
 - Hot reload: `notify` watcher on the file's directory, 200 ms debounce, reload only when the parsed value changed. The settings app writes atomically (temp file + rename).
 - Every key has a default. A config containing only `{}` is valid. The built-in `full` and `lite` profiles stay available beside the ones in the file.

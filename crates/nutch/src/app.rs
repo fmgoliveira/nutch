@@ -23,7 +23,7 @@ use nutch_core::call::Call;
 use nutch_core::clock::{self, Tick};
 use nutch_core::codes;
 use nutch_core::config::{
-    BrightnessOf, Config, HotkeyScope, Shape, View, WheelMonitor, WindowManager, file,
+    BrightnessOf, Config, ConfigError, HotkeyScope, Shape, View, WheelMonitor, WindowManager, file,
 };
 use nutch_core::fullscreen;
 use nutch_core::geometry::scale_for_dpi;
@@ -2956,7 +2956,7 @@ fn drain() {
 }
 
 /// Runs the UI thread until the message loop ends.
-pub fn run(config: Config) -> Result<()> {
+pub fn run(config: Config, config_error: Option<ConfigError>) -> Result<()> {
     // Must exist before the compositor and live as long as the loop does.
     let _queue = dispatcher_queue()?;
     window::register_classes()?;
@@ -3045,6 +3045,10 @@ pub fn run(config: Config) -> Result<()> {
 
     let tx = crate::bus::start(deliver)?;
     let _watcher = watch_config(&app.config, tx.clone());
+    if let Some(err) = config_error {
+        // Shown once the message loop runs; the receiver is there until then.
+        let _ = tx.send(Msg::ConfigError(err));
+    }
     app.commands = providers::restart(&mut app.providers, &tx, &app.config, max_scale());
     app.bus = Some(tx);
     app.update_demand();

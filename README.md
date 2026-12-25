@@ -7,7 +7,7 @@
 **A Dynamic Island for Windows.**
 One glass island at the top of the screen that takes the place of a status bar: clock, media, workspaces, system stats, quick controls, notifications and more, a hover away.
 
-Native Rust on the Windows compositor. Idle, it uses about 20 MB of memory and almost no CPU.
+Native Rust on the Windows compositor. Idle, it uses 20 to 25 MB of memory and almost no CPU.
 
 https://github.com/user-attachments/assets/5683d721-610f-4397-bc48-f0a220007b60
 
@@ -30,7 +30,7 @@ The island stays small while you work and grows when you rest the pointer on it.
 - **Controls.** Wi-Fi and Bluetooth managed in place (join, pair, forget), Do not disturb, mic mute, volume, brightness (external monitors too) and mic sliders with device switching, the volume of each app, the system tray, keyboard layouts and power actions.
 - **Inbox.** Windows' notification centre as cards grouped by app, plus pending winget, Scoop and Windows updates with "Update all".
 - **Calls.** In a Teams, Discord, WhatsApp or browser call the island shows a timer and a mute button that mutes the system mic.
-- **Your phone.** Links with an Android phone or an iPhone through the free KDE Connect app: its notifications in the Inbox with replies, low battery warnings, a shared clipboard, files both ways (Ctrl + drag onto the island), texts, who is calling, its music, ringing a lost phone and joining its hotspot.
+- **Your phone.** Links with an Android phone through the free KDE Connect app: its notifications in the Inbox with replies, low battery warnings, a shared clipboard, files both ways (Ctrl + drag onto the island), texts, who is calling, its music, ringing a lost phone and joining its hotspot. The app for iPhone links too but offers less: no texts, and notifications only over Bluetooth, to read and dismiss, which is experimental and off by default.
 - **Timer and focus.** A timer with presets and a focus mode that keeps notifications away, with the time left beside the clock.
 - **Codes and screenshots.** A login code in a notification is one click from the clipboard, and a new screenshot can be dragged straight out of the island.
 - **Privacy dots.** A dot while an app uses the camera or the microphone, and a popup with the app's name.
@@ -59,11 +59,9 @@ The island stays small while you work and grows when you rest the pointer on it.
 
 ## Install
 
-```powershell
-winget install fmgoliveira.Nutch
-```
+Download `nutch-<version>-setup.exe` from [Releases](https://github.com/fmgoliveira/nutch/releases) and run it. It isn't signed by a publisher Windows knows, so SmartScreen may warn about it: choose "More info", then "Run anyway".
 
-`winget upgrade` updates it, and Nutch's own Inbox lists the update when winget's checks are on. The installer (also on [Releases](https://github.com/fmgoliveira/nutch/releases) as `nutch-<version>-setup.exe`) installs for your user alone, without administrator rights: it copies Nutch to `%LOCALAPPDATA%\Programs\nutch`, lists it in Settings > Apps and the Start menu, starts it with Windows and starts it now.
+It installs for your user alone, without administrator rights: it copies Nutch to `%LOCALAPPDATA%\Programs\nutch`, lists it in Settings > Apps and the Start menu, starts it with Windows and starts it now. To update, run the installer of the newer version; your settings stay.
 
 Notifications need one more step. The Inbox then says "Notifications are off. Click to allow them."; the click asks for administrator rights once, to trust the release's certificate, registers Nutch's package identity and restarts Nutch (see below for why). The identity stays through updates. If the weather says "Allow location", the click opens Windows' location settings: turn on location for desktop apps.
 
@@ -80,7 +78,9 @@ The script copies Nutch to `%LOCALAPPDATA%\Programs\nutch`, lists it in Settings
 
 It asks for administrator rights once, for one thing: trusting the release's certificate (`nutch.cer`) in the machine's *Trusted People* store. Windows needs that to register the small "sparse package" that gives Nutch a package identity, which is what lets it read your notifications. Each release is signed with a fresh self-signed certificate whose private key is deleted right after signing, so it cannot sign anything else. Pass `-NoAutostart` to leave "start with Windows" alone.
 
-To uninstall, remove Nutch in Settings > Apps, or run `uninstall.ps1` from the install folder. Your config is kept.
+### Uninstall
+
+Remove Nutch in Settings > Apps. It also takes Nutch's hooks out of Claude Code's settings and, if you allowed notifications, offers to stop trusting the certificate (one administrator prompt). Your config is kept.
 
 ## Configure
 
@@ -128,7 +128,7 @@ cargo run -p nutch -- --config docs/examples/config.yaml
 
 Build the whole workspace, not just the `nutch` crate: `nutch.exe` needs `nutch_trayhook.dll` beside it. `cargo run -p nutch-settings` starts the settings app and `cargo test --workspace` runs the tests.
 
-A local build has no package identity, so the Inbox stays empty. `tools/dev-cert.ps1` creates a development certificate, trusts it (one administrator prompt) and registers the sparse package for your build. `tools/release.ps1` turns a release build into the same zip and installer the releases use (the installer when [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed). After a release, `tools/winget.ps1 -Version X.Y.Z` sends it to winget with [Komac](https://github.com/russellbanks/Komac).
+A local build has no package identity, so the Inbox stays empty. `tools/dev-cert.ps1` creates a development certificate, trusts it (one administrator prompt) and registers the sparse package for your build. `tools/release.ps1` turns a release build into the same zip and installer the releases use (the installer when [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed).
 
 ## How it works
 

@@ -16,12 +16,19 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ### Changed
 
+- One setting that cannot be used, such as one from another version, no longer costs the whole config at the start: it is ignored, a popup names it, and the rest works as set.
+- Uninstalling takes Nutch's hooks out of Claude Code's settings, and the installer's uninstaller offers to stop trusting Nutch's certificate.
 - The sliders of the Call view show their thumb on hover, as those of Controls do.
 - Opening the Bluetooth device list no longer leaves 3 MB behind: the list is read without Windows Search's libraries.
 
 ### Fixed
 
 - In an empty Inbox, "Click to allow them" (or "it") takes the click.
+
+### Fixed
+
+- The settings app no longer replaces a config it could not read with the defaults. Its pages are locked until the file is right; settings this version cannot use can be removed with a click, which keeps a copy as `config.yaml.bak`.
+- A crash says in the log where it happened, and the island starts again if it had run for a minute.
 
 ## [0.7.1] - 2026-12-23
 
@@ -69,7 +76,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 - An `oled` theme: pure black, solid, without the hairline edge, so the island blends into a black screen frame (D43).
 - `appearance.shadow` (also in Settings, under Look): shows or hides the island's drop shadow.
-- A per-user installer, `nutch-<version>-setup.exe`, without administrator rights, and Nutch on winget (`winget install fmgoliveira.Nutch`) (D44).
+- A per-user installer, `nutch-<version>-setup.exe`, without administrator rights (D44).
 - Without its package identity, the Inbox says "Notifications are off. Click to allow them."; the click registers it (one administrator prompt) and restarts Nutch.
 - When Windows refuses location, the weather says "Allow location" and opens Windows' location settings.
 - `behavior.dnd_popups`: Do not disturb in a "Nutch only" flavour that holds Windows' banners back but still pops notifications up in the island. A right click on the Inbox bell or the DND card flips between full and Nutch only.

@@ -2,6 +2,9 @@
 //! keys are errors.
 
 pub mod file;
+mod salvage;
+
+pub use salvage::{Skipped, summary};
 
 use std::collections::BTreeMap;
 
@@ -1405,7 +1408,8 @@ impl std::fmt::Display for ConfigError {
 }
 
 impl ConfigError {
-    fn new(message: impl Into<String>) -> Self {
+    /// Without a place.
+    pub fn new(message: impl Into<String>) -> Self {
         ConfigError {
             line: 0,
             column: 0,

@@ -4,6 +4,7 @@
 mod app;
 mod bus;
 mod config_boot;
+mod crash;
 #[cfg(debug_assertions)]
 mod debug_keys;
 #[cfg(debug_assertions)]
@@ -74,6 +75,8 @@ fn main() {
         return;
     }
 
+    crash::wait_for_crashed();
+
     // A second launch hands over to the running one. The guard lives as long
     // as this process runs the island.
     // A debug build can be told to run beside another, to look at it.
@@ -88,12 +91,15 @@ fn main() {
         eprintln!("nutch: logging disabled: {err}");
     }
     log::info!("nutch {} starting", env!("CARGO_PKG_VERSION"));
+    crash::watch();
     match package() {
         Some(name) => log::info!("package identity: {name}"),
         None => log::info!("no package identity (see tools/dev-cert.ps1)"),
     }
-    if let Err(err) = app::run(config_boot::load()) {
+    let (config, config_error) = config_boot::load();
+    if let Err(err) = app::run(config, config_error) {
         log::error!("nutch stopped: {err}");
+        crash::restart();
         std::process::exit(1);
     }
 }

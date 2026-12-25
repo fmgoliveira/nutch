@@ -242,9 +242,31 @@ impl Settings {
         {
             self.document.reload();
         }
-        // Nothing can be changed until the warning is read.
-        let locked = self.document.has_comments && !self.warned;
-        if locked
+        // Shown in full while they are few.
+        let skipped: Vec<&str> = self
+            .document
+            .skipped
+            .iter()
+            .map(|s| s.key.as_str())
+            .collect();
+        if !skipped.is_empty() {
+            let more = skipped.len().saturating_sub(5);
+            let mut names = skipped[..skipped.len() - more].join(", ");
+            if more > 0 {
+                names += &format!(" and {more} more");
+            }
+            let text = format!(
+                "This version cannot use some of your config: {names}. \
+                 Remove them to make changes here; a copy is kept as config.yaml.bak."
+            );
+            if banner(ui, warn, &text, "Remove them") {
+                self.document.drop_skipped();
+            }
+        }
+        // Nothing can be changed until the file is right and the warning read.
+        let comments = self.document.has_comments && !self.warned && !self.document.locked();
+        let locked = self.document.locked() || comments;
+        if comments
             && banner(
                 ui,
                 warn,
