@@ -1,6 +1,8 @@
 //! Claude usage (D14): what the OAuth usage endpoint answers, when a limit was
 //! crossed and how a reset time reads. Pure.
 
+use std::time::Duration;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -84,6 +86,48 @@ impl Record {
     }
 }
 
+/// How long the five-hour window is, and the weekly ones (the per-model ones
+/// too).
+const FIVE_HOURS: Duration = Duration::from_secs(5 * 60 * 60);
+const SEVEN_DAYS: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// The length of the window of the limit that [`Record::limits`] calls `name`.
+pub fn length(name: &str) -> Duration {
+    if name == "5 h" {
+        FIVE_HOURS
+    } else {
+        SEVEN_DAYS
+    }
+}
+
+/// How long until `limit`, over a window of `length`, is used up at the average
+/// pace of the window so far. `None` when it lasts until it starts over, when
+/// it is used up already, and while there is too little to go by: no reset
+/// time, less than 5 % of the window gone, or 1 % of use or less.
+pub fn runs_out(limit: &Limit, length: Duration, now: DateTime<Utc>) -> Option<Duration> {
+    let at = DateTime::parse_from_rfc3339(limit.resets_at.as_deref()?).ok()?;
+    // Fails once the reset has passed.
+    let left = (at.with_timezone(&Utc) - now).to_std().ok()?;
+    let elapsed = length.checked_sub(left)?;
+    let percent = f64::from(limit.percent);
+    if elapsed < length / 20 || percent <= 1.0 || percent >= 100.0 {
+        return None;
+    }
+    let full = elapsed.as_secs_f64() * (100.0 - percent) / percent;
+    (full < left.as_secs_f64()).then(|| Duration::from_secs_f64(full))
+}
+
+/// `Runs out in 1 h 20 m`, to say in place of the time to the reset. Nothing
+/// where [`runs_out`] has nothing to say, or for figures that are `stale`.
+pub fn forecast(limit: &Limit, name: &str, stale: bool, now: DateTime<Utc>) -> Option<String> {
+    if stale {
+        return None;
+    }
+    let left = runs_out(limit, length(name), now)?;
+    let seconds = i64::try_from(left.as_secs()).ok()?;
+    Some(format!("Runs out in {}", span(seconds)))
+}
+
 /// The longest wait after being told to ask less often, in seconds.
 const LONGEST_HOLD: u64 = 15 * 60;
 
@@ -161,17 +205,21 @@ pub fn crossed<'a>(before: &Record, now: &'a Record, at: &[u8]) -> Vec<(&'a str,
 /// `2 h 10 m`, `5 m`.
 pub fn until(resets_at: Option<&str>, now: DateTime<Utc>) -> Option<String> {
     let at = DateTime::parse_from_rfc3339(resets_at?).ok()?;
-    let seconds = (at.with_timezone(&Utc) - now).num_seconds().max(0);
+    Some(span((at.with_timezone(&Utc) - now).num_seconds().max(0)))
+}
+
+/// A time in its two largest units.
+fn span(seconds: i64) -> String {
     // Rounded up, so that it never says 0 m while there is time left.
     let minutes = (seconds + 59) / 60;
     let (days, hours, minutes) = (minutes / 1440, minutes / 60 % 24, minutes % 60);
-    Some(if days > 0 {
+    if days > 0 {
         format!("{days} d {hours} h")
     } else if hours > 0 {
         format!("{hours} h {minutes} m")
     } else {
         format!("{minutes} m")
-    })
+    }
 }
 
 #[cfg(test)]
@@ -271,5 +319,68 @@ mod tests {
             models: Vec::new(),
         };
         assert_eq!(kept.clone().as_of(now), kept);
+    }
+
+    const NOON: &str = "2026-11-26T12:00:00Z";
+
+    fn noon() -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(NOON)
+            .unwrap()
+            .with_timezone(&Utc)
+    }
+
+    /// A limit `percent` used that starts over `minutes` after noon.
+    fn resets_in(percent: f32, minutes: i64) -> Limit {
+        let at = noon() + chrono::Duration::minutes(minutes);
+        Limit {
+            percent,
+            resets_at: Some(at.to_rfc3339()),
+        }
+    }
+
+    fn minutes(limit: &Limit, length: Duration) -> Option<u64> {
+        runs_out(limit, length, noon()).map(|left| left.as_secs() / 60)
+    }
+
+    #[test]
+    fn forecasts_from_the_pace_so_far() {
+        // Half used two hours into five: the other half takes two hours more.
+        assert_eq!(minutes(&resets_in(50.0, 180), FIVE_HOURS), Some(120));
+        // Three quarters used three days into seven: one more day.
+        assert_eq!(minutes(&resets_in(75.0, 4 * 1440), SEVEN_DAYS), Some(1440));
+        assert_eq!(
+            forecast(&resets_in(50.0, 180), "5 h", false, noon()).as_deref(),
+            Some("Runs out in 2 h 0 m")
+        );
+        assert_eq!(
+            forecast(&resets_in(75.0, 4 * 1440), "Opus", false, noon()).as_deref(),
+            Some("Runs out in 1 d 0 h")
+        );
+    }
+
+    #[test]
+    fn says_nothing_without_grounds() {
+        let none = |limit: Limit| assert_eq!(minutes(&limit, FIVE_HOURS), None, "{limit:?}");
+        // No reset time, one that cannot be read, or one that has passed.
+        none(Limit {
+            percent: 50.0,
+            resets_at: None,
+        });
+        none(Limit {
+            percent: 50.0,
+            resets_at: Some("soon".to_owned()),
+        });
+        none(resets_in(50.0, -1));
+        // 14 of 300 minutes gone, and a reset further off than the window.
+        none(resets_in(50.0, 286));
+        none(resets_in(50.0, 301));
+        // Hardly used, and used up.
+        none(resets_in(1.0, 180));
+        none(resets_in(100.0, 180));
+        // It lasts until the reset, also when only just.
+        none(resets_in(20.0, 180));
+        none(resets_in(40.0, 180));
+        // Old figures give no forecast.
+        assert_eq!(forecast(&resets_in(50.0, 180), "5 h", true, noon()), None);
     }
 }

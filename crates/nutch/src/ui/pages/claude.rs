@@ -4,8 +4,9 @@
 
 use std::time::Instant;
 
+use chrono::Utc;
 use nutch_core::action::Action;
-use nutch_core::claude::Limit;
+use nutch_core::claude::{Limit, forecast};
 use nutch_core::hit::Button;
 use nutch_core::sessions::{State, elapsed};
 use nutch_core::stats::{Level, level};
@@ -65,7 +66,16 @@ struct Row {
 struct Shown {
     rows: Vec<Row>,
     /// The 5 h and the 7 d limit, once a figure was fetched.
-    usage: Vec<(&'static str, Limit)>,
+    usage: Vec<Tile>,
+}
+
+/// What one usage tile shows.
+#[derive(Clone, PartialEq)]
+struct Tile {
+    name: &'static str,
+    limit: Limit,
+    /// When it runs out, where that is before it starts over.
+    forecast: Option<String>,
 }
 
 pub struct Claude {
@@ -116,12 +126,24 @@ fn wanted(ctx: &Ctx) -> Shown {
         .store
         .claude
         .as_ref()
-        .and_then(|usage| usage.record.as_ref())
-        .map(|record| {
-            vec![
-                ("5 h", record.five_hour.clone()),
-                ("7 d", record.seven_day.clone()),
-            ]
+        .and_then(|usage| {
+            let record = usage.record.as_ref()?;
+            let now = Utc::now();
+            let tile = |name, limit: &Limit| Tile {
+                name,
+                limit: limit.clone(),
+                forecast: ctx
+                    .config
+                    .widgets
+                    .claude
+                    .forecast
+                    .then(|| forecast(limit, name, usage.stale, now))
+                    .flatten(),
+            };
+            Some(vec![
+                tile("5 h", &record.five_hour),
+                tile("7 d", &record.seven_day),
+            ])
         })
         .unwrap_or_default();
     Shown { rows, usage }
@@ -240,8 +262,10 @@ impl Claude {
         Ok(())
     }
 
-    /// One limit: its name, the figure large and a bar of it.
-    fn usage(&self, ctx: &Ctx, name: &str, limit: &Limit, rect: (f32, f32, f32)) -> Result<()> {
+    /// One limit: its name, the figure large and a bar of it, and after the
+    /// name when it runs out.
+    fn usage(&self, ctx: &Ctx, shown: &Tile, rect: (f32, f32, f32)) -> Result<()> {
+        let Tile { name, limit, .. } = shown;
         let t = &ctx.tokens;
         let (left, top, width) = rect;
         let (tall, inset) = (ctx.px(USAGE), ctx.px(INSET));
@@ -281,6 +305,15 @@ impl Claude {
         place(label.visual(), left + inset, base - label.size().1 - lower)?;
         children.InsertAtTop(figure.visual())?;
         children.InsertAtTop(label.visual())?;
+        if let Some(text) = &shown.forecast {
+            let after = inset + label.size().0 + ctx.px(t.space[1]);
+            let room = width - after - figure.size().0 - inset - ctx.px(t.space[1]);
+            let warn = (t.color.state.warn, 1.0);
+            let room = Some(room.max(0.0) / ctx.scale);
+            let text = ctx.label(text, TypeToken::Caption, warn, room)?;
+            place(text.visual(), left + after, base - text.size().1 - lower)?;
+            children.InsertAtTop(text.visual())?;
+        }
         let bar = Bar::new(ctx, width - 2.0 * inset, ctx.px(THIN))?;
         bar.fill.set_color(color, 1.0)?;
         bar.set(limit.percent / 100.0)?;
@@ -315,9 +348,9 @@ impl Claude {
         }
         let tiles = shown.usage.len().max(1) as f32;
         let each = ((width - (tiles - 1.0) * gap) / tiles).floor();
-        for (index, (name, limit)) in shown.usage.iter().enumerate() {
+        for (index, tile) in shown.usage.iter().enumerate() {
             let left = padding + index as f32 * (each + gap);
-            self.usage(ctx, name, limit, (left, bottom - ctx.px(USAGE), each))?;
+            self.usage(ctx, tile, (left, bottom - ctx.px(USAGE), each))?;
         }
         Ok(())
     }
