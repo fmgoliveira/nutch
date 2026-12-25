@@ -24,9 +24,6 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 ### Fixed
 
 - In an empty Inbox, "Click to allow them" (or "it") takes the click.
-
-### Fixed
-
 - The settings app no longer replaces a config it could not read with the defaults. Its pages are locked until the file is right; settings this version cannot use can be removed with a click, which keeps a copy as `config.yaml.bak`.
 - A crash says in the log where it happened, and the island starts again if it had run for a minute.
 
