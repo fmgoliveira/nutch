@@ -222,9 +222,6 @@
           "ignore": [],
           "slot": "right"
         },
-        "codes": {
-          "enabled": true
-        },
         "screenshots": {
           "enabled": true,
           "folder": ""
@@ -328,7 +325,7 @@
             "shutdown"
           ],
           "app_volumes": true,
-          "brightness": "island"
+          "brightness_monitor": "island"
         },
         "tray": {
           "hook": true
@@ -1019,12 +1016,6 @@
             "slot": "right"
           }
         },
-        "codes": {
-          "$ref": "#/$defs/Codes",
-          "default": {
-            "enabled": true
-          }
-        },
         "screenshots": {
           "$ref": "#/$defs/Screenshots",
           "default": {
@@ -1157,7 +1148,7 @@
               "shutdown"
             ],
             "app_volumes": true,
-            "brightness": "island"
+            "brightness_monitor": "island"
           }
         },
         "tray": {
@@ -1522,17 +1513,6 @@
           "description": "The compact slot the dots join, unless the profile places them.",
           "$ref": "#/$defs/Slot",
           "default": "right"
-        }
-      },
-      "additionalProperties": false
-    },
-    "Codes": {
-      "description": "The popup of a one-time code in a notification (D52).",
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "default": true
         }
       },
       "additionalProperties": false
@@ -1990,7 +1970,7 @@
           "type": "boolean",
           "default": true
         },
-        "brightness": {
+        "brightness_monitor": {
           "description": "Which monitors the brightness slider moves.",
           "$ref": "#/$defs/BrightnessOf",
           "default": "island"

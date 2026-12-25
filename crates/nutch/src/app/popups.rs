@@ -68,11 +68,9 @@ impl App {
     }
 
     /// Shows the code of a notification in place of its toast (D52). `false`
-    /// when there is none, or codes are off.
+    /// when there is none, or `login.code` is off.
     pub(super) fn offer_code(&mut self, title: &str, body: &str, app: &str) -> bool {
-        if !self.config.widgets.codes.enabled
-            || activity::rules(Kind::LoginCode, &self.config).is_none()
-        {
+        if activity::rules(Kind::LoginCode, &self.config).is_none() {
             return false;
         }
         let Some(code) = codes::find(title, body) else {

@@ -119,8 +119,7 @@ widgets:               # per-widget options; each widget issue defines its block
     sliders: [volume, brightness, mic]
     power: [lock, sleep, restart, shutdown]
     app_volumes: true             # the volume of each app under the output devices
-    brightness: island            # island | all, the monitors the slider moves
-  codes: { enabled: true }        # one-time codes in notifications as a popup to copy from
+    brightness_monitor: island    # island | all, the monitors the slider moves
   screenshots: { enabled: true, folder: "" }   # a popup to drag a new screenshot from; empty = Windows' Screenshots folder
   timer:                          # the Timer view and focus mode
     enabled: true

@@ -28,7 +28,7 @@ The Home view's right tile. With `widgets.weather.location: auto` Windows is ask
 - `toggles`: `wifi`, `bluetooth`, `dnd` (Do not disturb) and `mic_mute`. Each is a card with a round button, lit with the accent while on, and a click on the button switches it. A click elsewhere on the Wi-Fi or Bluetooth card grows it over the view (the grown header has the switch and a button to Windows settings); DND and mic mute have nothing to open, so their whole card switches; a right click on the DND card flips it between full and "Nutch only" (see the Inbox). While the connection is wired, an Ethernet card stands between Wi-Fi and Bluetooth (with `wifi` listed); there is nothing to switch, so a click anywhere grows it (network name, IP address and link speed, with a button to Windows' Ethernet settings), and a right or middle click opens those settings. A right click switches a radio, or opens the Windows settings of the others; a middle click opens settings.
 - `sliders`: `volume`, `brightness` and `mic`. Dragging, clicking or the wheel (steps of 2) sets them; the chevron of volume and mic grows the device list, and a click makes one the default.
 - `app_volumes`: under the output devices, the volume of each app that plays or has played, with its icon as the mute button. Followed only while that list is open.
-- `brightness`: which monitors the brightness slider moves: `island` (the one its island is on) or `all`. External monitors need DDC/CI, which some have switched off in their own menu and many docks and adapters block; without it there is no slider. They are read when Controls opens, so a change made with the monitor's buttons shows the next time.
+- `brightness_monitor`: which monitors the brightness slider moves: `island` (the one its island is on) or `all`. External monitors need DDC/CI, which some have switched off in their own menu and many docks and adapters block; without it there is no slider. They are read when Controls opens, so a change made with the monitor's buttons shows the next time.
 - `power`: `lock`, `sleep`, `restart` and `shutdown`. Restart and shutdown need a second click within 3 s.
 
 **Wi-Fi** lists the networks in range: click one to join (a new secured network asks for the password in place; Enter sends, Esc gives up, Ctrl+V pastes), the cross disconnects, and the bin forgets a saved one (twice within 3 s). Company (802.1X) networks open Windows settings. Windows lists networks only with location access.
@@ -126,7 +126,7 @@ With `focus_dnd`, a focus session turns Do not disturb on in full and puts it ba
 
 ## Login codes
 
-A notification from Windows or the linked phone that holds a one-time code comes as a popup with the code in place of its toast. A click copies it, out of the clipboard history and of the phone's clipboard. `widgets.codes.enabled: false`, or the activity `login.code` off, brings the toast back. Do not disturb holds it as any notification. Android 15 and later may hide codes from KDE Connect ("Sensitive notification content hidden").
+A notification from Windows or the linked phone that holds a one-time code comes as a popup with the code in place of its toast. A click copies it, out of the clipboard history and of the phone's clipboard. `activities: { login.code: { enabled: false } }`, or Login codes switched off on the settings app's Activities page, brings the toast back. Do not disturb holds it as any notification. Android 15 and later may hide codes from KDE Connect ("Sensitive notification content hidden").
 
 ## Screenshots
 
@@ -308,8 +308,7 @@ widgets:               # per-widget options; each widget issue defines its block
     sliders: [volume, brightness, mic]
     power: [lock, sleep, restart, shutdown]
     app_volumes: true             # the volume of each app under the output devices
-    brightness: island            # island | all, the monitors the slider moves
-  codes: { enabled: true }        # one-time codes in notifications as a popup to copy from
+    brightness_monitor: island    # island | all, the monitors the slider moves
   screenshots: { enabled: true, folder: "" }   # a popup to drag a new screenshot from; empty = Windows' Screenshots folder
   timer:                          # the Timer view and focus mode
     enabled: true

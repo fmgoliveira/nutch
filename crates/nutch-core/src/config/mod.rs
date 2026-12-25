@@ -866,19 +866,6 @@ impl Default for Privacy {
     }
 }
 
-/// The popup of a one-time code in a notification (D52).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-pub struct Codes {
-    pub enabled: bool,
-}
-
-impl Default for Codes {
-    fn default() -> Self {
-        Codes { enabled: true }
-    }
-}
-
 /// The popup of a new screenshot (D53).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -1137,7 +1124,7 @@ pub struct Controls {
     /// The volume of each app under the output devices.
     pub app_volumes: bool,
     /// Which monitors the brightness slider moves.
-    pub brightness: BrightnessOf,
+    pub brightness_monitor: BrightnessOf,
 }
 
 /// The monitors a brightness slider belongs to.
@@ -1158,7 +1145,7 @@ impl Default for Controls {
             sliders: names(&["volume", "brightness", "mic"]),
             power: names(&["lock", "sleep", "restart", "shutdown"]),
             app_volumes: true,
-            brightness: BrightnessOf::Island,
+            brightness_monitor: BrightnessOf::Island,
         }
     }
 }
@@ -1287,7 +1274,6 @@ pub struct Widgets {
     pub claude: Claude,
     pub call: Call,
     pub privacy: Privacy,
-    pub codes: Codes,
     pub screenshots: Screenshots,
     pub timer: Timer,
     pub shelf: Shelf,

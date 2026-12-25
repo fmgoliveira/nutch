@@ -201,17 +201,6 @@ fn privacy(ui: &mut Ui, widgets: &mut Widgets) {
     );
 }
 
-/// One-time codes in notifications.
-fn codes(ui: &mut Ui, widgets: &mut Widgets) {
-    toggle(
-        ui,
-        '\u{E8D7}',
-        "Offer codes to copy",
-        "A notification with a one-time code comes as a popup; a click copies it",
-        &mut widgets.codes.enabled,
-    );
-}
-
 fn screenshots(ui: &mut Ui, widgets: &mut Widgets) {
     let shots = &mut widgets.screenshots;
     toggle(
@@ -1009,7 +998,7 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
             '\u{E706}',
             "Brightness slider moves",
             "The monitor its island is on, or all of them",
-            &mut w.controls.brightness,
+            &mut w.controls.brightness_monitor,
         );
     });
     section(ui, "Claude Code", |ui| sessions(ui, config, state));
@@ -1017,7 +1006,6 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
     section(ui, "Privacy dots", |ui| privacy(ui, &mut config.widgets));
     section(ui, "File shelf", |ui| shelf(ui, &mut config.widgets));
     section(ui, "Timer and focus", |ui| timer(ui, &mut config.widgets));
-    section(ui, "Login codes", |ui| codes(ui, &mut config.widgets));
     section(ui, "Screenshots", |ui| {
         screenshots(ui, &mut config.widgets);
     });

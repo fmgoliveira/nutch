@@ -102,7 +102,7 @@ impl Provider for BrightnessProvider {
     fn start(&mut self, tx: Sender<Msg>, config: &ProviderConfig) -> Result<()> {
         let receiver = self.receiver.take().ok_or("already started")?;
         let external = self.external;
-        let all = config.widgets.controls.brightness == BrightnessOf::All;
+        let all = config.widgets.controls.brightness_monitor == BrightnessOf::All;
         thread::Builder::new()
             .name("brightness".into())
             .spawn(move || {

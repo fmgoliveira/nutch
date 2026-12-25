@@ -26,7 +26,7 @@ pub enum Action {
     /// Microphone level, 0 to 100.
     MicVolume(u8),
     /// The brightness of the monitor of this device name, 0 to 100, or of all
-    /// of them with `widgets.controls.brightness: all`.
+    /// of them with `widgets.controls.brightness_monitor: all`.
     Brightness(String, u8),
     /// Follow the volumes of the apps, or stop.
     WatchApps(bool),

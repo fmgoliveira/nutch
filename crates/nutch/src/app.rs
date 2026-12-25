@@ -525,7 +525,7 @@ impl App {
             }
             Action::MicVolume(percent) => self.audio(audio::Command::SetMicVolume(percent)),
             Action::Brightness(device, percent) => {
-                let all = self.config.widgets.controls.brightness == BrightnessOf::All;
+                let all = self.config.widgets.controls.brightness_monitor == BrightnessOf::All;
                 let monitors = &mut self.store.monitors;
                 // Shown at once: the monitor takes a moment, and says nothing.
                 for name in targets(all, &device, self.store.panel.as_deref(), monitors).external {
