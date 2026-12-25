@@ -15,7 +15,7 @@ use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use nutch_core::screenshots::Pending;
 use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
 use windows::Win32::System::Com::CoTaskMemFree;
-use windows::Win32::UI::Shell::{FOLDERID_Screenshots, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+use windows::Win32::UI::Shell::{FOLDERID_Screenshots, KF_FLAG_CREATE, SHGetKnownFolderPath};
 
 use crate::icon_helper;
 
@@ -77,9 +77,11 @@ fn folder(chosen: &str) -> Result<PathBuf> {
     if !chosen.is_empty() {
         return Ok(PathBuf::from(chosen));
     }
+    // Windows makes the folder with the first screenshot, which would be too
+    // late to watch it.
     // SAFETY: the string is freed once, after it was copied.
     unsafe {
-        let path = SHGetKnownFolderPath(&FOLDERID_Screenshots, KF_FLAG_DEFAULT, None)?;
+        let path = SHGetKnownFolderPath(&FOLDERID_Screenshots, KF_FLAG_CREATE, None)?;
         let text = path.to_string();
         CoTaskMemFree(Some(path.0.cast()));
         Ok(PathBuf::from(text?))

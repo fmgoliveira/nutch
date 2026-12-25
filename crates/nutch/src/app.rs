@@ -45,7 +45,7 @@ use nutch_providers::tray as tray_icons;
 use windows::System::DispatcherQueueController;
 use windows::UI::Composition::Compositor;
 use windows::Win32::Foundation::{HWND, POINT};
-use windows::Win32::System::Ole::OleInitialize;
+use windows::Win32::System::Ole::{DROPEFFECT, DROPEFFECT_MOVE, DROPEFFECT_NONE, OleInitialize};
 use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions,
 };
@@ -996,17 +996,17 @@ impl App {
         self.event(armed.island, Event::ControlUsed);
     }
 
-    fn dragged_out(&mut self, island: usize, ids: &[u64], moved: bool) {
+    fn dragged_out(&mut self, island: usize, ids: &[u64], effect: DROPEFFECT) {
         self.dragging_out = false;
-        // Only the popup's own drag has no ids.
-        if ids.is_empty() {
+        // Only the popup's own drag has no ids. Given up, the popup stays.
+        if ids.is_empty() && effect != DROPEFFECT_NONE {
             self.finish_popup(Kind::Screenshot);
         }
         let rule = self.config.widgets.shelf.remove_on_drag_out;
-        let left = self
-            .store
-            .shelf
-            .dragged_out(ids, rule, moved, shelf_files::exists);
+        let left =
+            self.store
+                .shelf
+                .dragged_out(ids, rule, effect == DROPEFFECT_MOVE, shelf_files::exists);
         if !left.is_empty() {
             self.shelf_changed(&left);
         }
@@ -3033,10 +3033,10 @@ fn message_loop() -> Result<()> {
         let consumed = with_app(|app| app.window_message(&message)) == Some(true);
         // Run here: a drag runs a message loop of its own.
         if let Some(drag) = with_app(|app| app.drag_out.take()).flatten() {
-            let moved = shelf_files::drag_out(drag.window, &drag.paths, drag.copy_only)
+            let effect = shelf_files::drag_out(drag.window, &drag.paths, drag.copy_only)
                 .inspect_err(|err| log::warn!("drag: {err}"))
-                .unwrap_or(false);
-            with_app(|app| app.dragged_out(drag.island, &drag.ids, moved));
+                .unwrap_or(DROPEFFECT_NONE);
+            with_app(|app| app.dragged_out(drag.island, &drag.ids, effect));
         }
         if !consumed {
             // The application is not borrowed here: dispatching may run queued
