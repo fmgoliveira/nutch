@@ -12,6 +12,10 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 - The sliders of the Call view show their thumb on hover, as those of Controls do.
 
+### Fixed
+
+- In an empty Inbox, "Click to allow them" (or "it") takes the click.
+
 ## [0.7.1] - 2026-12-23
 
 ### Changed

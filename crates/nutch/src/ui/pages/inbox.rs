@@ -204,6 +204,8 @@ pub struct Inbox {
     faces: Vec<(f32, Vec<Visual>)>,
     /// The words of the link at the bottom.
     link: Option<Visual>,
+    /// The words in place of an empty list.
+    words: Option<Visual>,
     height: f32,
     /// The island is open; while it is not, nothing is kept drawn.
     open: bool,
@@ -235,6 +237,7 @@ impl Inbox {
             bell: None,
             faces: Vec::new(),
             link: None,
+            words: None,
             height: size.min_height,
             open: false,
         };
@@ -297,6 +300,7 @@ impl Inbox {
         self.bell = None;
         self.faces.clear();
         self.link = None;
+        self.words = None;
         self.shown = None;
         Ok(())
     }
@@ -436,9 +440,20 @@ impl Inbox {
             )?;
             self.fixed.Children()?.InsertAtTop(picture.visual())?;
             self.fixed.Children()?.InsertAtTop(text.visual())?;
+            self.words = text.visual().cast().ok();
         }
         let scroll = self.scroll;
         self.scroll_to(ctx, scroll, false)
+    }
+
+    /// What a click does while Nutch cannot read the notifications: opens the
+    /// way to allow it.
+    fn allow(&self) -> Option<Action> {
+        match self.shown.as_ref()?.0.as_ref()? {
+            Notes::Denied => Some(Action::Open("ms-settings:privacy-notifications".to_owned())),
+            Notes::Unpackaged => Some(Action::AllowNotifications),
+            _ => None,
+        }
     }
 
     /// The entry at a point of the page, and how far down it the point is.
@@ -722,6 +737,9 @@ impl Page for Inbox {
         if y >= footer_top && y < footer_top + footer {
             return left.then(|| Action::Open("ms-actioncenter:".to_owned()));
         }
+        if self.slots.is_empty() {
+            return left.then(|| self.allow()).flatten();
+        }
         let (index, down) = self.at(y)?;
         match &self.slots[index].entry {
             Entry::Note(notification) => match button {
@@ -745,13 +763,7 @@ impl Page for Inbox {
                 if !left {
                     return None;
                 }
-                match &self.shown {
-                    Some((Some(Notes::Denied), ..)) => {
-                        Some(Action::Open("ms-settings:privacy-notifications".to_owned()))
-                    }
-                    Some((Some(Notes::Unpackaged), ..)) => Some(Action::AllowNotifications),
-                    _ => None,
-                }
+                self.allow()
             }
         }
     }
@@ -780,6 +792,19 @@ impl Page for Inbox {
             let reach = ctx.px(t.space[1]);
             let rect = (at.X - reach, footer_top, words.X + 2.0 * reach, footer);
             return Some(Spot::new(rect, footer / 2.0).with(link, (0.0, 0.0)));
+        }
+        if self.slots.is_empty() {
+            self.allow()?;
+            let words = self.words.as_ref()?;
+            let (at, size) = (words.Offset().ok()?, words.Size().ok()?);
+            let (reach, tall) = (ctx.px(t.space[1]), ctx.px(PILL));
+            let rect = (
+                at.X - reach,
+                at.Y + (size.Y - tall) / 2.0,
+                size.X + 2.0 * reach,
+                tall,
+            );
+            return Some(Spot::new(rect, tall / 2.0).with(words, (0.0, 0.0)));
         }
         let (index, down) = self.at(y)?;
         let slot = &self.slots[index];
