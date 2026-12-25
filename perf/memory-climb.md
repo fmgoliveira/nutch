@@ -18,6 +18,10 @@ kept a few MB each after their first use:
 The build with all four changes read 25.4 at its start and 23.0 after five minutes, a winget and
 a Windows Update check included.
 
+Opening the Bluetooth device list still used `DeviceWatcher` in 0.7.1, and the libraries came back
+with it. In a program that only lists the paired and nearby devices for 30 seconds, that kept 3.1;
+the same list through `DevCreateObjectQuery` keeps 0.4 and finds the same paired devices.
+
 Also measured, and left alone: `winget upgrade` (0.05), 20 rebuilds of the islands (3),
 15 restarts of each provider (under 0.8 each), trimming the heaps with
 `HeapOptimizeResources` (gave back 0.2 at most).

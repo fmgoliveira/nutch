@@ -17,6 +17,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 ### Changed
 
 - The sliders of the Call view show their thumb on hover, as those of Controls do.
+- Opening the Bluetooth device list no longer leaves 3 MB behind: the list is read without Windows Search's libraries.
 
 ## [0.7.1] - 2026-12-23
 

@@ -1,7 +1,8 @@
-//! The Bluetooth devices connected now, followed through the device query API
-//! beneath `DeviceWatcher`. The watcher takes its filter as text, and reading
-//! that text loads Windows Search's language libraries, which keep about 4 MB;
-//! here the filter is given in parts.
+//! Bluetooth devices: those connected, those paired and those in range to
+//! pair, followed through the device query API beneath `DeviceWatcher`. The
+//! watcher takes its filter as text, and reading that text loads Windows
+//! Search's language libraries, which keep 3 to 4 MB; here the filter is given
+//! in parts.
 
 use std::ffi::c_void;
 
@@ -16,11 +17,13 @@ use windows::Win32::Devices::DeviceQuery::{
 };
 use windows::Win32::Devices::Properties::{
     DEVPROP_BOOLEAN, DEVPROP_FALSE, DEVPROP_STORE_SYSTEM, DEVPROP_TRUE, DEVPROP_TYPE_BOOLEAN,
-    DEVPROP_TYPE_BYTE, DEVPROP_TYPE_GUID, DEVPROP_TYPE_STRING, DEVPROPCOMPKEY, DEVPROPERTY,
+    DEVPROP_TYPE_BYTE, DEVPROP_TYPE_GUID, DEVPROP_TYPE_STRING, DEVPROP_TYPE_UINT16, DEVPROPCOMPKEY,
+    DEVPROPERTY,
 };
 use windows::Win32::Foundation::{DEVPROPKEY, PROPERTYKEY};
 use windows::Win32::Storage::EnhancedStorage::{
-    PKEY_Devices_Aep_IsConnected, PKEY_Devices_Aep_ProtocolId, PKEY_ItemNameDisplay,
+    PKEY_Devices_Aep_Bluetooth_Cod_Major, PKEY_Devices_Aep_IsConnected, PKEY_Devices_Aep_IsPaired,
+    PKEY_Devices_Aep_ProtocolId, PKEY_ItemNameDisplay,
 };
 use windows::Win32::UI::Shell::PropertiesSystem::PSGetPropertyKeyFromName;
 use windows::core::{GUID, PCWSTR, w};
@@ -37,12 +40,26 @@ const BATTERY: DEVPROPKEY = DEVPROPKEY {
     pid: 2,
 };
 
+/// The major device class of headsets, speakers and the like.
+const AUDIO_VIDEO: u16 = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Which {
+    Connected,
+    Paired,
+    /// Not paired and in range. The radio searches for as long as this is
+    /// followed.
+    Nearby,
+}
+
 #[derive(Debug)]
 pub enum Change {
     Added {
         id: String,
         name: String,
         battery: Option<u8>,
+        /// Whether its class is audio and video. Only Classic devices have one.
+        audio: bool,
     },
     Battery {
         id: String,
@@ -51,14 +68,14 @@ pub enum Change {
     Removed {
         id: String,
     },
-    /// Everything connected so far has been added.
+    /// Everything there is so far has been added.
     Listed,
 }
 
 type Tell = Box<dyn Fn(Change) + Send + Sync>;
 
 /// An open query. Dropping it waits for a running callback and ends it.
-pub struct Connected {
+pub struct Devices {
     query: HDEVQUERY,
     tell: *mut Tell,
 }
@@ -102,10 +119,14 @@ fn boolean(value: &DEVPROP_BOOLEAN) -> DEVPROPERTY {
     }
 }
 
-impl Connected {
-    /// Follows the connected devices of one of [`PROTOCOLS`]. `tell` is called
-    /// on a thread of the system's.
-    pub fn new(protocol: GUID, tell: impl Fn(Change) + Send + Sync + 'static) -> Result<Self> {
+impl Devices {
+    /// Follows `which` devices of one of [`PROTOCOLS`]. `tell` is called on a
+    /// thread of the system's.
+    pub fn new(
+        protocol: GUID,
+        which: Which,
+        tell: impl Fn(Change) + Send + Sync + 'static,
+    ) -> Result<Self> {
         let mut inquiry = PROPERTYKEY::default();
         // SAFETY: a static name and a valid out pointer.
         unsafe {
@@ -115,9 +136,15 @@ impl Connected {
             )?;
         }
         let (yes, no) = (DEVPROP_TRUE, DEVPROP_FALSE);
-        // What `GetDeviceSelectorFromConnectionStatus` says in words. The last
-        // part keeps the radio from searching for devices nearby. A bracket
-        // beside a bare condition is refused, so one encloses everything.
+        let (state, wanted, search) = match which {
+            Which::Connected => (PKEY_Devices_Aep_IsConnected, &yes, &no),
+            Which::Paired => (PKEY_Devices_Aep_IsPaired, &yes, &no),
+            Which::Nearby => (PKEY_Devices_Aep_IsPaired, &no, &yes),
+        };
+        // What `GetDeviceSelectorFromConnectionStatus` and
+        // `GetDeviceSelectorFromPairingState` say in words. The last part tells
+        // the radio whether to search for devices nearby. A bracket beside a
+        // bare condition is refused, so one encloses everything.
         let filter = [
             bracket(DEVPROP_OPERATOR_AND_OPEN),
             equals(
@@ -130,12 +157,16 @@ impl Connected {
                 },
             ),
             bracket(DEVPROP_OPERATOR_OR_OPEN),
-            equals(key(PKEY_Devices_Aep_IsConnected), boolean(&yes)),
-            equals(key(inquiry), boolean(&no)),
+            equals(key(state), boolean(wanted)),
+            equals(key(inquiry), boolean(search)),
             bracket(DEVPROP_OPERATOR_OR_CLOSE),
             bracket(DEVPROP_OPERATOR_AND_CLOSE),
         ];
-        let wanted = [whole(key(PKEY_ItemNameDisplay)), whole(BATTERY)];
+        let properties = [
+            whole(key(PKEY_ItemNameDisplay)),
+            whole(BATTERY),
+            whole(key(PKEY_Devices_Aep_Bluetooth_Cod_Major)),
+        ];
         let tell: *mut Tell = Box::into_raw(Box::new(Box::new(tell)));
         // SAFETY: the filter and its values outlive the call, which copies
         // them; the context lives until the query is closed.
@@ -143,14 +174,14 @@ impl Connected {
             DevCreateObjectQuery(
                 DevObjectTypeAEP,
                 DevQueryFlagUpdateResults.0 as u32,
-                Some(&wanted),
+                Some(&properties),
                 Some(&filter),
                 Some(changed),
                 Some(tell.cast_const().cast()),
             )
         };
         match query {
-            Ok(query) => Ok(Connected { query, tell }),
+            Ok(query) => Ok(Devices { query, tell }),
             Err(err) => {
                 // SAFETY: no query took the context.
                 drop(unsafe { Box::from_raw(tell) });
@@ -160,7 +191,7 @@ impl Connected {
     }
 }
 
-impl Drop for Connected {
+impl Drop for Devices {
     fn drop(&mut self) {
         // SAFETY: closing waits for a running callback, so nothing uses the
         // context afterwards. Not called from the callback.
@@ -199,7 +230,15 @@ unsafe extern "system" fn changed(
             let name = property(object, key(PKEY_ItemNameDisplay)).and_then(text);
             if let Some(name) = name.filter(|name| !name.is_empty()) {
                 let battery = property(object, BATTERY).and_then(percent);
-                tell(Change::Added { id, name, battery });
+                let audio = property(object, key(PKEY_Devices_Aep_Bluetooth_Cod_Major))
+                    .and_then(number)
+                    == Some(AUDIO_VIDEO);
+                tell(Change::Added {
+                    id,
+                    name,
+                    battery,
+                    audio,
+                });
             }
         } else if data.Action == DevQueryResultUpdate {
             if let Some(percent) = property(object, BATTERY).and_then(percent) {
@@ -249,6 +288,15 @@ fn percent(property: &DEVPROPERTY) -> Option<u8> {
     Some(unsafe { *property.Buffer.cast::<u8>() }).filter(|percent| *percent <= 100)
 }
 
+fn number(property: &DEVPROPERTY) -> Option<u16> {
+    if property.Type != DEVPROP_TYPE_UINT16 || property.BufferSize < 2 || property.Buffer.is_null()
+    {
+        return None;
+    }
+    // SAFETY: such a property holds two bytes, wherever they are aligned.
+    Some(unsafe { property.Buffer.cast::<u16>().read_unaligned() })
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
@@ -263,16 +311,18 @@ mod tests {
     fn windows_takes_the_query_and_finishes_the_list() {
         // SAFETY: once on this thread, held until the process ends.
         unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap() };
-        for protocol in PROTOCOLS {
-            let (tx, rx) = mpsc::channel();
-            let _query = Connected::new(protocol, move |change| {
-                let _ = tx.send(change);
-            })
-            .unwrap();
-            while !matches!(
-                rx.recv_timeout(Duration::from_secs(10)).unwrap(),
-                Change::Listed
-            ) {}
+        for which in [Which::Connected, Which::Paired, Which::Nearby] {
+            for protocol in PROTOCOLS {
+                let (tx, rx) = mpsc::channel();
+                let _query = Devices::new(protocol, which, move |change| {
+                    let _ = tx.send(change);
+                })
+                .unwrap();
+                while !matches!(
+                    rx.recv_timeout(Duration::from_secs(60)).unwrap(),
+                    Change::Listed
+                ) {}
+            }
         }
     }
 
@@ -292,6 +342,15 @@ mod tests {
             Buffer: (&raw mut level).cast(),
             ..Default::default()
         };
+        let mut class = AUDIO_VIDEO;
+        let short = DEVPROPERTY {
+            Type: DEVPROP_TYPE_UINT16,
+            BufferSize: 2,
+            Buffer: (&raw mut class).cast(),
+            ..Default::default()
+        };
+        assert_eq!(number(&short), Some(AUDIO_VIDEO));
+        assert_eq!(number(&byte), None);
         assert_eq!(text(&string).as_deref(), Some("Buds"));
         assert_eq!(percent(&byte), Some(80));
         assert_eq!(text(&byte), None);

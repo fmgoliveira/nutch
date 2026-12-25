@@ -9,16 +9,16 @@ use std::thread;
 use nutch_core::bluetooth::{Command, Manage, Nearby, Paired, Prompt};
 use nutch_core::provider::Result;
 use nutch_core::secret::Secret;
-use windows::Devices::Bluetooth::{BluetoothDevice, BluetoothLEDevice, BluetoothMajorClass};
+use windows::Devices::Bluetooth::{BluetoothDevice, BluetoothLEDevice};
 use windows::Devices::Enumeration::{
-    DeviceInformation, DeviceInformationCustomPairing, DeviceInformationKind,
-    DeviceInformationUpdate, DevicePairingKinds, DevicePairingRequestedEventArgs,
-    DevicePairingResultStatus, DeviceWatcher,
+    DeviceInformation, DeviceInformationCustomPairing, DeviceInformationKind, DevicePairingKinds,
+    DevicePairingRequestedEventArgs, DevicePairingResultStatus,
 };
 use windows::Foundation::{Deferral, TypedEventHandler};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::HSTRING;
 
+use crate::bt_devices::{Change, Devices, PROTOCOLS, Which};
 use crate::bt_link;
 
 /// What the management hears, through the provider's channel.
@@ -27,6 +27,7 @@ pub enum Event {
         paired: bool,
         id: String,
         name: String,
+        audio: bool,
     },
     Lost {
         paired: bool,
@@ -44,13 +45,14 @@ pub enum Event {
 /// The paired devices, and those that could be.
 struct Known {
     name: String,
+    /// Whether Windows can be asked to connect it.
     audio: bool,
 }
 
 #[derive(Default)]
 pub struct Manager {
     watching: bool,
-    watchers: Vec<DeviceWatcher>,
+    watchers: Vec<Devices>,
     paired: BTreeMap<String, Known>,
     nearby: BTreeMap<String, String>,
     busy: Option<String>,
@@ -60,83 +62,36 @@ pub struct Manager {
     sent: Option<Manage>,
 }
 
-/// Whether Windows can be asked to connect it.
-fn is_audio(id: &str) -> bool {
-    BluetoothDevice::FromIdAsync(&HSTRING::from(id))
-        .and_then(|operation| operation.join())
-        .and_then(|device| device.ClassOfDevice()?.MajorClass())
-        .is_ok_and(|class| class == BluetoothMajorClass::AudioVideo)
-}
-
-fn watch(selector: &HSTRING, paired: bool, tell: &Sender<Event>) -> Result<DeviceWatcher> {
-    let watcher = DeviceInformation::CreateWatcherWithKindAqsFilterAndAdditionalProperties(
-        selector,
-        None,
-        DeviceInformationKind::AssociationEndpoint,
-    )?;
-    let added = tell.clone();
-    watcher.Added(&TypedEventHandler::<DeviceWatcher, DeviceInformation>::new(
-        move |_, information| {
-            if let Some(information) = information.as_ref() {
-                let name = information.Name()?.to_string();
-                if !name.is_empty() {
-                    let _ = added.send(Event::Found {
-                        paired,
-                        id: information.Id()?.to_string(),
-                        name,
-                    });
-                }
-            }
-            Ok(())
-        },
-    ))?;
-    // Without a handler for updates a watcher never finishes listing.
-    watcher.Updated(
-        &TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(|_, _| Ok(())),
-    )?;
-    let removed = tell.clone();
-    watcher.Removed(
-        &TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(move |_, update| {
-            if let Some(update) = update.as_ref() {
-                let _ = removed.send(Event::Lost {
+/// Follows the paired devices and those in range to pair.
+fn watchers(tell: &Sender<Event>) -> Vec<Devices> {
+    let watch = |protocol, which| {
+        let tell = tell.clone();
+        let paired = which == Which::Paired;
+        Devices::new(protocol, which, move |change| {
+            // The receiver only goes away on shutdown.
+            let _ = match change {
+                Change::Added {
+                    id, name, audio, ..
+                } => tell.send(Event::Found {
                     paired,
-                    id: update.Id()?.to_string(),
-                });
-            }
-            Ok(())
-        }),
-    )?;
-    watcher.Start()?;
-    Ok(watcher)
-}
-
-fn watchers(tell: &Sender<Event>) -> Result<Vec<DeviceWatcher>> {
-    let selectors = [
-        (
-            BluetoothDevice::GetDeviceSelectorFromPairingState(true)?,
-            true,
-        ),
-        (
-            BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)?,
-            true,
-        ),
-        (
-            BluetoothDevice::GetDeviceSelectorFromPairingState(false)?,
-            false,
-        ),
-        (
-            BluetoothLEDevice::GetDeviceSelectorFromPairingState(false)?,
-            false,
-        ),
-    ];
-    Ok(selectors
-        .iter()
-        .filter_map(|(selector, paired)| {
-            watch(selector, *paired, tell)
+                    id,
+                    name,
+                    audio,
+                }),
+                Change::Removed { id } => tell.send(Event::Lost { paired, id }),
+                Change::Battery { .. } | Change::Listed => Ok(()),
+            };
+        })
+    };
+    [Which::Paired, Which::Nearby]
+        .into_iter()
+        .flat_map(|which| PROTOCOLS.map(|protocol| watch(protocol, which)))
+        .filter_map(|devices| {
+            devices
                 .inspect_err(|err| log::warn!("bluetooth search: {err}"))
                 .ok()
         })
-        .collect())
+        .collect()
 }
 
 /// Pairs, passing every question on. Blocks until it is over.
@@ -269,17 +224,12 @@ impl Manager {
                 self.sent = None;
                 self.failed = None;
                 if self.watchers.is_empty() {
-                    match watchers(tell) {
-                        Ok(watchers) => self.watchers = watchers,
-                        Err(err) => log::warn!("bluetooth search: {err}"),
-                    }
+                    self.watchers = watchers(tell);
                 }
             }
             Command::Watch(false) => {
                 self.watching = false;
-                for watcher in self.watchers.drain(..) {
-                    let _ = watcher.Stop();
-                }
+                self.watchers.clear();
                 // A question nobody can see any more is refused.
                 self.answer(None);
                 self.paired.clear();
@@ -317,9 +267,13 @@ impl Manager {
 
     pub fn hear(&mut self, event: Event) {
         match event {
-            Event::Found { paired, id, name } => {
+            Event::Found {
+                paired,
+                id,
+                name,
+                audio,
+            } => {
                 if paired {
-                    let audio = is_audio(&id);
                     self.nearby.remove(&id);
                     self.paired.insert(id, Known { name, audio });
                 } else {
