@@ -4,7 +4,7 @@ use nutch_core::activity::{Activity, DropTo, Kind, Payload};
 use nutch_core::power;
 use nutch_core::privacy::Sensor;
 use nutch_core::text::TypeToken;
-use nutch_render::draw::{Panel, Ring};
+use nutch_render::draw::{Bitmap, Panel, Ring};
 use nutch_render::text::TextVisual;
 use windows::UI::Composition::{CompositionObject, ContainerVisual};
 use windows::core::Result;
@@ -21,6 +21,7 @@ const BELL: char = '\u{EA8F}';
 const DROP: char = '\u{E896}';
 /// The icon of files that go to the phone.
 const PHONE: char = '\u{E8EA}';
+const CAMERA: char = '\u{E722}';
 /// `docs/DESIGN.md#components`: the diameter of a meter ring.
 const RING: f32 = 14.0;
 /// The largest side of a screenshot's picture.
@@ -125,7 +126,72 @@ impl ActivityView {
                 let text = if *copied { "Copied" } else { from };
                 self.line(ctx, text)?;
             }
-            Payload::Shot { .. } => self.line(ctx, "Screenshot")?,
+            Payload::Shot { picture, .. } => {
+                // The picture keeps its shape inside a square of `SHOT`.
+                let side = ctx.px(SHOT);
+                let (wide, tall) = match picture {
+                    Some(pixels) => {
+                        let (w, h) = (pixels.width as f32, pixels.height as f32);
+                        let fit = side / w.max(h).max(1.0);
+                        ((w * fit).round(), (h * fit).round())
+                    }
+                    None => (side, side),
+                };
+                let left = padding + ((side - wide) / 2.0).round();
+                let top = ((size.Y - tall) / 2.0).round();
+                let radius = ctx.px(ctx.tokens.radius.control);
+                let children = self.root.Children()?;
+                match picture {
+                    Some(pixels) => {
+                        let bitmap = Bitmap::new(
+                            ctx.graphics,
+                            ctx.compositor,
+                            pixels,
+                            wide,
+                            tall,
+                            radius.min(tall / 2.0),
+                        )?;
+                        place(&bitmap.visual, left, top)?;
+                        children.InsertAtTop(&bitmap.visual)?;
+                    }
+                    None => {
+                        let tile = &ctx.tokens.color.tile;
+                        let back = Panel::new(
+                            ctx.compositor,
+                            side,
+                            side,
+                            radius,
+                            tile.color,
+                            tile.opacity,
+                        )?;
+                        let icon = glyph(ctx, CAMERA, TypeToken::Icon, ctx.secondary())?;
+                        let (width, height) = icon.size();
+                        place(&back.visual, left, top)?;
+                        place(
+                            icon.visual(),
+                            left + (side - width) / 2.0,
+                            top + (side - height) / 2.0,
+                        )?;
+                        children.InsertAtTop(&back.visual)?;
+                        children.InsertAtTop(icon.visual())?;
+                    }
+                }
+                let x = padding + side + ctx.px(ctx.tokens.island.gap);
+                let room = (size.X - x - padding) / ctx.scale;
+                let title = ctx.label("Screenshot", TypeToken::Body, ctx.primary(), Some(room))?;
+                let body = ctx.label(
+                    "Drag it, or click for the shelf",
+                    TypeToken::Caption,
+                    ctx.secondary(),
+                    Some(room),
+                )?;
+                let tight = ctx.px(ctx.tokens.space[0]);
+                let y = ((size.Y - title.size().1 - tight - body.size().1) / 2.0).round();
+                place(title.visual(), x, y)?;
+                place(body.visual(), x, y + title.size().1 + tight)?;
+                children.InsertAtTop(title.visual())?;
+                children.InsertAtTop(body.visual())?;
+            }
             Payload::Drop { files, over, to } => {
                 let t = &ctx.tokens;
                 if *over {

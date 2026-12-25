@@ -1,6 +1,7 @@
 //! App icons through a helper process. The shell loads much of Explorer to
 //! draw one icon and keeps about 3 MB of it, so Nutch starts itself again as a
-//! helper that asks the shell, passes the pixels on and ends.
+//! helper that asks the shell, passes the pixels on and ends. A screenshot's
+//! thumbnail is made the same way, so that the island never decodes it.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::windows::process::CommandExt;
@@ -20,8 +21,9 @@ pub const HELPER_ARG: &str = "--icon-helper";
 /// No icon asked for is larger, to a side.
 const LARGEST: u32 = 256;
 
-/// The helper: answers one icon per line read, until there are no more. A line
-/// is `app` or `path`, the side and the name, with tabs between them.
+/// The helper: answers one picture per line read, until there are no more. A
+/// line is `app`, `path` or `thumbnail`, the side and the name, with tabs
+/// between them.
 pub fn run_helper() {
     // SAFETY: once on this thread, held until the process ends.
     if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
@@ -35,6 +37,7 @@ pub fn run_helper() {
         let icon = match (kind, name) {
             (Some("app"), Some(id)) => shell_icon::of_app(id, side).ok(),
             (Some("path"), Some(path)) => shell_icon::of_path(path, side, true).ok(),
+            (Some("thumbnail"), Some(path)) => shell_icon::of_path(path, side, false).ok(),
             _ => None,
         };
         if answer(&mut out, icon.as_ref()).is_err() {
@@ -133,6 +136,12 @@ impl Shell {
         self.ask("path", path, side)
     }
 
+    /// The picture in a file, fitted into `side` pixels, or its icon where it
+    /// has none.
+    pub fn thumbnail(&mut self, path: &str, side: u32) -> Result<Pixels> {
+        self.ask("thumbnail", path, side)
+    }
+
     fn ask(&mut self, kind: &str, name: &str, side: u32) -> Result<Pixels> {
         if name.contains(['\r', '\n']) {
             return Err("not a name".into());
@@ -156,6 +165,18 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_thumbnail_keeps_its_shape_on_the_way() {
+        let wide = Pixels {
+            width: LARGEST,
+            height: 2,
+            data: (0..=255).cycle().take(LARGEST as usize * 8).collect(),
+        };
+        let mut wire = Vec::new();
+        answer(&mut wire, Some(&wide)).unwrap();
+        assert_eq!(read_answer(&mut wire.as_slice()).unwrap(), wide);
+    }
 
     #[test]
     fn an_answer_reads_as_it_was_written() {
