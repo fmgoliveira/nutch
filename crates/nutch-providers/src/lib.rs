@@ -5,7 +5,7 @@ pub mod apps;
 pub mod audio;
 pub mod bluetooth;
 pub mod brightness;
-pub mod bt_connected;
+pub mod bt_devices;
 mod bt_link;
 mod bt_manage;
 mod calls;

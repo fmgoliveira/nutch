@@ -4,6 +4,10 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Changed
+
+- Opening the Bluetooth device list no longer leaves 3 MB behind: the list is read without Windows Search's libraries.
+
 ## [0.7.1] - 2026-12-23
 
 ### Changed
