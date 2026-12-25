@@ -4,6 +4,8 @@ mod phone;
 mod popups;
 mod timer;
 
+pub use timer::now as timer_now;
+
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -483,6 +485,7 @@ impl App {
             }
             Action::ToggleDndPopups => {
                 self.store.dnd_popups = !self.store.dnd_popups;
+                self.timer_saw_flavour();
                 self.refresh();
             }
             Action::ToggleMicMute => {
@@ -1251,6 +1254,7 @@ impl App {
             return;
         }
         let on_dots = window.state.over_dots();
+        let timed = window.shows_timer(&self.config);
         for effect in window.handle(event, &self.config) {
             self.effect(island, effect);
         }
@@ -1259,6 +1263,14 @@ impl App {
             .islands
             .get(island)
             .is_some_and(|window| window.state.over_dots() != on_dots)
+        {
+            self.refresh();
+        }
+        // The time left was not kept up while it was out of sight.
+        if self
+            .islands
+            .get(island)
+            .is_some_and(|window| window.shows_timer(&self.config) != timed)
         {
             self.refresh();
         }
@@ -2028,6 +2040,7 @@ impl App {
             }
             Msg::Dnd(on) => {
                 self.store.dnd = on;
+                self.timer_saw_dnd();
                 self.refresh();
             }
             Msg::WifiRadio(on) => {
@@ -2313,7 +2326,9 @@ impl App {
         }
         if config.behavior.dnd_popups != self.config.behavior.dnd_popups {
             self.store.dnd_popups = config.behavior.dnd_popups;
+            self.timer_saw_flavour();
         }
+        self.timer_reconfigured(&config);
         self.config = config;
         if self.config.widgets.shelf.persist && !kept {
             shelf_files::save(&self.store.shelf);
@@ -2645,6 +2660,7 @@ impl App {
                     }
                     // The time or the time zone may have changed.
                     self.refresh();
+                    self.check_timer();
                     return true;
                 }
                 window::WM_APP_SESSION => {
@@ -2993,6 +3009,7 @@ pub fn run(config: Config) -> Result<()> {
     app.bus = Some(tx);
     app.update_demand();
     app.watch_phone();
+    app.load_timer();
     APP.with_borrow_mut(|slot| *slot = Some(app));
 
     // Reports the current battery saver state right away, then every change.
