@@ -6,9 +6,7 @@
 use std::time::Instant;
 
 use nutch_core::action::Action;
-use nutch_core::controls::{
-    CONFIRM_MS, Overlay, Power, Slider, Toggle, confirmed, parse, value_at, wheeled,
-};
+use nutch_core::controls::{CONFIRM_MS, Overlay, Power, Slider, Toggle, confirmed, parse, wheeled};
 use nutch_core::hit::Button;
 use nutch_core::network::{Link, Network};
 use nutch_core::power;
@@ -16,7 +14,7 @@ use nutch_core::store::Level;
 use nutch_core::text::TypeToken;
 use nutch_core::tokens::Rgb;
 use nutch_render::anim;
-use nutch_render::draw::{Panel, v2};
+use nutch_render::draw::Panel;
 use nutch_render::text::TextVisual;
 use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::{Interface, Result};
@@ -26,7 +24,8 @@ use super::detail::Rect;
 use super::manage::{Kind, Manage, Outcome};
 use super::sheet::{self, Grown};
 use crate::hud;
-use crate::ui::{Ctx, container, place};
+use crate::ui::touch::Spot;
+use crate::ui::{Ctx, container, place, slider};
 
 /// `docs/DESIGN.md#expanded-views`: the heights of the rows.
 const CARD: f32 = 60.0;
@@ -37,9 +36,6 @@ const FOOTER: f32 = 36.0;
 const ROUND: f32 = 36.0;
 /// Space between a card's edge and what is in it.
 const INSET: f32 = 12.0;
-/// `docs/DESIGN.md#components`: the slider's track and thumb.
-const TRACK: f32 = 6.0;
-const THUMB: f32 = 14.0;
 /// The button at a slider's end that opens its device list.
 const PICKER: f32 = 28.0;
 const CHIP: f32 = 36.0;
@@ -399,10 +395,7 @@ struct Row {
     area: Area,
     icon: TextVisual,
     glyph: Option<char>,
-    /// Left edge and width of the track, on the page.
-    track: (f32, f32),
-    fill: Panel,
-    thumb: Panel,
+    slider: slider::Slider,
     picker: Option<Area>,
     value: u8,
 }
@@ -427,33 +420,8 @@ impl Row {
         let left = area.left + inset + icon_side + gap;
         // Every track ends at the same place, with or without a button.
         let end = button.left - ctx.px(t.space[1]);
-        let height = ctx.px(TRACK);
-        let track_area = Area {
-            left,
-            top: area.top + ((area.height - height) / 2.0).round(),
-            width: end - left,
-            height,
-        };
-        let track = t.color.track;
-        panel(
-            ctx,
-            body,
-            track_area,
-            height / 2.0,
-            (track.color, track.opacity),
-        )?;
-        let fill = panel(ctx, body, track_area, height / 2.0, ctx.primary())?;
-        let side = ctx.px(THUMB);
-        let thumb = Panel::new(
-            ctx.compositor,
-            side,
-            side,
-            side / 2.0,
-            t.color.ink.primary,
-            1.0,
-        )?;
-        thumb.visual.SetIsVisible(false)?;
-        children.InsertAtTop(&thumb.visual)?;
+        let line = area.top + (area.height / 2.0).round();
+        let slider = slider::Slider::new(ctx, body, left, line, end - left)?;
         if let Some(button) = picker {
             let chevron = ctx.label(&CHOOSE.to_string(), TypeToken::Icon, ctx.secondary(), None)?;
             middle(&chevron, button)?;
@@ -464,9 +432,7 @@ impl Row {
             area,
             icon,
             glyph: None,
-            track: (left, end - left),
-            fill,
-            thumb,
+            slider,
             picker,
             value: 0,
         };
@@ -476,13 +442,7 @@ impl Row {
 
     fn set(&mut self, ctx: &Ctx, value: u8) -> Result<()> {
         self.value = value;
-        let (left, width) = self.track;
-        let filled = (f32::from(value) / 100.0 * width).round();
-        self.fill.geometry.SetSize(v2(filled, ctx.px(TRACK)))?;
-        let side = ctx.px(THUMB);
-        let x = (left + filled - side / 2.0).clamp(left, left + width - side);
-        let y = self.area.top + ((self.area.height - side) / 2.0).round();
-        place(&self.thumb.visual, x, y)
+        self.slider.set(ctx, value)
     }
 
     fn glyph(&mut self, ctx: &Ctx, glyph: char) -> Result<()> {
@@ -1187,12 +1147,11 @@ impl Page for Controls {
         let row = self.rows.iter_mut().find(|row| {
             row.area.holds(x, y)
                 // The icon and the list button are not the track.
-                && x >= row.track.0 - ctx.px(THUMB) / 2.0
-                && x < row.track.0 + row.track.1 + ctx.px(THUMB) / 2.0
+                && row.slider.takes(ctx, x)
         })?;
-        let value = value_at(x, row.track.0, row.track.1);
+        let value = row.slider.value_at(x);
         self.held = Some((row.kind, value));
-        if let Err(err) = row.set(ctx, value) {
+        if let Err(err) = row.slider.press().and_then(|()| row.set(ctx, value)) {
             log::warn!("controls: {err}");
         }
         Some(row.action(value))
@@ -1201,7 +1160,7 @@ impl Page for Controls {
     fn drag(&mut self, ctx: &Ctx, x: f32) -> Option<Action> {
         let (kind, before) = self.held?;
         let row = self.rows.iter_mut().find(|row| row.kind == kind)?;
-        let value = value_at(x, row.track.0, row.track.1);
+        let value = row.slider.value_at(x);
         if value == before {
             return None;
         }
@@ -1214,6 +1173,49 @@ impl Page for Controls {
 
     fn release(&mut self) {
         self.held = None;
+        for row in &mut self.rows {
+            if let Err(err) = row.slider.release() {
+                log::warn!("controls: {err}");
+            }
+        }
+    }
+
+    fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        if let Some((_, grown, _)) = &self.open {
+            return grown.touch(ctx, x, y);
+        }
+        let none = (0.0, 0.0);
+        let t = &ctx.tokens;
+        if let Some(card) = self.cards.iter().find(|card| card.area.holds(x, y)) {
+            if matches!(card.about, About::Radio(_)) && card.button_area.holds(x, y) {
+                let round = card.button_area;
+                return Some(
+                    Spot::new(round.rect(), round.width / 2.0)
+                        .with(&card.button.visual, none)
+                        .with(card.icon.visual(), none),
+                );
+            }
+            let radius = ctx.px(t.radius.island_max - t.island.padding);
+            return Some(Spot::new(card.area.rect(), radius).with(&card.root, none));
+        }
+        let picker = self.rows.iter().filter_map(|row| row.picker);
+        if let Some(area) = picker.into_iter().find(|area| area.holds(x, y)) {
+            return Some(Spot::new(area.rect(), area.width / 2.0));
+        }
+        let switches = self.switches.iter().map(|(_, square)| square);
+        let power = self.power.iter().map(|(_, square)| square);
+        let modes = self.modes.iter().map(|(_, square)| square);
+        let layouts = self.layouts.iter().map(|(_, square, ..)| square);
+        switches
+            .chain(&self.tray)
+            .chain(power)
+            .chain(modes)
+            .chain(layouts)
+            .find(|square| square.area.holds(x, y))
+            .map(|square| {
+                let radius = ctx.px(t.radius.control);
+                Spot::new(square.area.rect(), radius).with(&square.root, none)
+            })
     }
 
     fn hover(&mut self, at: Option<(f32, f32)>) {
@@ -1221,10 +1223,9 @@ impl Page for Controls {
             grown.hover_at(at);
             return;
         }
-        for row in &self.rows {
-            let over = self.held.is_some_and(|(kind, _)| kind == row.kind)
-                || at.is_some_and(|(x, y)| row.area.holds(x, y));
-            if let Err(err) = row.thumb.visual.SetIsVisible(over) {
+        for row in &mut self.rows {
+            let over = at.is_some_and(|(x, y)| row.area.holds(x, y));
+            if let Err(err) = row.slider.hover(over) {
                 log::warn!("controls: {err}");
             }
         }
@@ -1256,7 +1257,7 @@ impl Page for Controls {
                 log::warn!("controls: {err}");
             }
         }
-        self.held = None;
+        self.release();
         if let Some((.., wash)) = self.armed.take()
             && let Err(err) = self
                 .body

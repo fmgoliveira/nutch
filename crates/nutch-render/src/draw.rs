@@ -2,10 +2,12 @@
 //! bitmaps. Sizes and positions are physical pixels.
 
 use nutch_core::store::Pixels;
-use nutch_core::tokens::Rgb;
+use nutch_core::surface::{RIM_LIGHT, rim_direction};
+use nutch_core::tokens::{Rgb, Spring};
 use windows::UI::Composition::{
     CompositionColorBrush, CompositionDrawingSurface, CompositionEllipseGeometry,
-    CompositionPathGeometry, CompositionRoundedRectangleGeometry, CompositionSpriteShape,
+    CompositionLinearGradientBrush, CompositionMappingMode, CompositionPathGeometry,
+    CompositionRadialGradientBrush, CompositionRoundedRectangleGeometry, CompositionSpriteShape,
     CompositionStretch, Compositor, ShapeVisual, SpriteVisual,
 };
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -127,6 +129,107 @@ pub fn outline(
     visual.SetSize(v2(size.0, size.1))?;
     visual.Shapes()?.Append(&shape)?;
     Ok(visual)
+}
+
+/// The lit edge of a small piece of glass whose size can change.
+pub struct Rim {
+    pub visual: ShapeVisual,
+    geometry: CompositionRoundedRectangleGeometry,
+    light: CompositionLinearGradientBrush,
+    stroke: f32,
+}
+
+impl Rim {
+    pub fn new(compositor: &Compositor, stroke: f32, color: (Rgb, f32)) -> Result<Self> {
+        let geometry = compositor.CreateRoundedRectangleGeometry()?;
+        let light = compositor.CreateLinearGradientBrush()?;
+        light.SetMappingMode(CompositionMappingMode::Absolute)?;
+        light.SetStartPoint(v2(0.0, 0.0))?;
+        for (offset, share) in RIM_LIGHT {
+            light
+                .ColorStops()?
+                .Append(&compositor.CreateColorGradientStopWithOffsetAndColor(
+                    offset,
+                    crate::with_opacity(color.0, color.1 * share),
+                )?)?;
+        }
+        let shape = compositor.CreateSpriteShapeWithGeometry(&geometry)?;
+        shape.SetStrokeBrush(&light)?;
+        shape.SetStrokeThickness(stroke)?;
+        let visual = compositor.CreateShapeVisual()?;
+        visual.Shapes()?.Append(&shape)?;
+        Ok(Self {
+            visual,
+            geometry,
+            light,
+            stroke,
+        })
+    }
+
+    pub fn set(&self, width: f32, height: f32, radius: f32) -> Result<()> {
+        let half = self.stroke / 2.0;
+        self.visual.SetSize(v2(width, height))?;
+        self.geometry.SetOffset(v2(half, half))?;
+        self.geometry
+            .SetSize(v2(width - self.stroke, height - self.stroke))?;
+        let radius = (radius - half).max(0.0);
+        self.geometry.SetCornerRadius(v2(radius, radius))?;
+        let (x, y) = rim_direction(width, height);
+        self.light.SetEndPoint(v2(x, y))
+    }
+}
+
+/// Light that spreads through a control from a point, inside its shape.
+pub struct Glow {
+    pub visual: SpriteVisual,
+    light: CompositionRadialGradientBrush,
+    clip: CompositionRoundedRectangleGeometry,
+}
+
+impl Glow {
+    pub fn new(compositor: &Compositor, color: Rgb, opacity: f32) -> Result<Self> {
+        let light = compositor.CreateRadialGradientBrush()?;
+        light.SetMappingMode(CompositionMappingMode::Absolute)?;
+        for (offset, share) in [(0.0, 1.0), (0.5, 0.4), (1.0, 0.0)] {
+            light
+                .ColorStops()?
+                .Append(&compositor.CreateColorGradientStopWithOffsetAndColor(
+                    offset,
+                    crate::with_opacity(color, opacity * share),
+                )?)?;
+        }
+        let clip = compositor.CreateRoundedRectangleGeometry()?;
+        let visual = compositor.CreateSpriteVisual()?;
+        visual.SetBrush(&light)?;
+        visual.SetClip(&compositor.CreateGeometricClipWithGeometry(&clip)?)?;
+        Ok(Self {
+            visual,
+            light,
+            clip,
+        })
+    }
+
+    pub fn set(&self, width: f32, height: f32, radius: f32) -> Result<()> {
+        self.visual.SetSize(v2(width, height))?;
+        self.clip.SetSize(v2(width, height))?;
+        self.clip.SetCornerRadius(v2(radius, radius))
+    }
+
+    /// Puts the light at a point, at once.
+    pub fn put(&self, x: f32, y: f32) -> Result<()> {
+        crate::anim::snap(&self.light, "EllipseCenter.X", x, 0)?;
+        crate::anim::snap(&self.light, "EllipseCenter.Y", y, 0)
+    }
+
+    /// Lets the light run after the pointer.
+    pub fn follow(&self, x: f32, y: f32, spring: Spring) -> Result<()> {
+        crate::anim::spring2(&self.light, "EllipseCenter", v2(x, y), spring)
+    }
+
+    /// Spreads or gathers the light.
+    pub fn reach(&self, radius: f32, spring: Spring) -> Result<()> {
+        crate::anim::spring2(&self.light, "EllipseRadius", v2(radius, radius), spring)
+    }
 }
 
 /// A solid lightning bolt filling a box of the given size: charging.

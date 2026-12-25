@@ -25,7 +25,9 @@ use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::Result;
 
 use super::Page;
+use super::sheet::face;
 use crate::ui::parts::glyph;
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container, jump, place};
 
 /// The title and the buttons over the list.
@@ -196,6 +198,8 @@ pub struct Inbox {
     /// The "Clear all" button and the bell: left and width.
     clear: Option<(f32, f32)>,
     bell: Option<(f32, f32)>,
+    /// What the two are drawn with, by their left edge.
+    faces: Vec<(f32, Vec<Visual>)>,
     height: f32,
     /// The island is open; while it is not, nothing is kept drawn.
     open: bool,
@@ -225,6 +229,7 @@ impl Inbox {
             shown: None,
             clear: None,
             bell: None,
+            faces: Vec::new(),
             height: size.min_height,
             open: false,
         };
@@ -285,6 +290,7 @@ impl Inbox {
         self.slots.clear();
         self.clear = None;
         self.bell = None;
+        self.faces.clear();
         self.shown = None;
         Ok(())
     }
@@ -329,7 +335,7 @@ impl Inbox {
             let label = ctx.label("Clear all", TypeToken::Compact, ctx.primary(), None)?;
             let width = label.size().0 + 2.0 * ctx.px(t.space[2]);
             end -= width;
-            button(end, width, ctx.px(PILL), false)?;
+            let back = button(end, width, ctx.px(PILL), false)?;
             place(
                 label.visual(),
                 end + (width - label.size().0) / 2.0,
@@ -337,12 +343,13 @@ impl Inbox {
             )?;
             children.InsertAtTop(label.visual())?;
             self.clear = Some((end, width));
+            self.faces.push((end, face(Some(&back), &[&label])));
             end -= ctx.px(t.space[1]);
         }
         if let Some(quiet) = ctx.store.dnd {
             let width = ctx.px(BUTTON);
             end -= width;
-            button(end, width, ctx.px(PILL), quiet)?;
+            let back = button(end, width, ctx.px(PILL), quiet)?;
             let icon = glyph(
                 ctx,
                 if quiet && !ctx.store.dnd_popups {
@@ -361,6 +368,7 @@ impl Inbox {
             )?;
             children.InsertAtTop(icon.visual())?;
             self.bell = Some((end, width));
+            self.faces.push((end, face(Some(&back), &[&icon])));
         }
 
         let link = ctx.label(
@@ -737,6 +745,33 @@ impl Page for Inbox {
 
     /// Scrolls while there is somewhere to scroll to; at the ends the wheel
     /// changes view again.
+    fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        let (size, t) = (sizes(ctx), &ctx.tokens);
+        let header = ctx.px(HEADER);
+        if y < size.left + header {
+            let (left, width) = [self.clear, self.bell]
+                .into_iter()
+                .flatten()
+                .find(|(left, width)| x >= *left && x < left + width)?;
+            let tall = ctx.px(PILL);
+            let top = size.left + ((header - tall) / 2.0).round();
+            let spot = Spot::new((left, top, width, tall), ctx.px(t.radius.control));
+            let (_, visuals) = self.faces.iter().find(|(at, _)| *at == left)?;
+            let visuals = visuals.iter();
+            return Some(visuals.fold(spot, |spot, visual| spot.with(visual, (0.0, 0.0))));
+        }
+        let (index, _) = self.at(y)?;
+        let slot = &self.slots[index];
+        let drawn = slot.drawn.as_ref()?;
+        let list = self.view.0 - self.scroll;
+        let tall = drawn.card.as_ref()?.0.visual.Size().ok()?.Y;
+        let rect = (size.left, list + slot.top, size.width, tall);
+        let radius = ctx.px(t.radius.island_max - t.island.padding);
+        Spot::new(rect, radius)
+            .with(&drawn.root, (0.0, list))
+            .within(self.view.0, self.view.1)
+    }
+
     fn wheel(&mut self, ctx: &Ctx, _x: f32, _y: f32, delta: i32) -> Option<Action> {
         let wanted = (self.scroll - delta as f32 / WHEEL_DELTA * ctx.px(STEP))
             .clamp(0.0, self.limit())

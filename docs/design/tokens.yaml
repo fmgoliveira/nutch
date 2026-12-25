@@ -13,6 +13,14 @@ color:
     gamma: 1.0               # < 1 lifts the darker tones of the backdrop under the ceiling
     lens: { pull: 0, width: 12, steps: 6, blur: 2, ceiling: 1.0 }   # bent backdrop along the edge: px pulled in at the edge (0 = flat glass), px wide, rings (one drawn layer each), blur and ceiling at the edge
     rim: { color: "#FFFFFF", opacity: 0, glow: 0, glow_width: 3 }   # light on the edge, from the upper left: 1 px line and a softer band inside it
+    touch:                   # controls answering the pointer as glass; hover and press 0 = off
+      hover: 0               # light under the pointer (0..1)
+      press: 0               # the same while the button is down
+      reach: 90              # px the light reaches
+      grow: 2                # px a pressed control grows on each side
+      thumb: { width: 30, height: 20 }   # the slider's thumb while held
+      magnify: 1.7           # how much larger the track looks through it
+      stretch: 0.28          # how far it stretches along a fast drag, of its width
     stroke: "#FFFFFF"        # 1 px inset hairline
     stroke_opacity: 0.10
     highlight: "#FFFFFF"     # 1 px top inner highlight
@@ -163,6 +171,8 @@ themes:
     color.glass.lens.ceiling: 0.95
     color.glass.rim.opacity: 0.85
     color.glass.rim.glow: 0.16
+    color.glass.touch.hover: 0.35
+    color.glass.touch.press: 1.0
     color.glass.stroke_opacity: 0.08
     color.glass.highlight_opacity: 0
     color.glass.shadow.opacity: 0.28

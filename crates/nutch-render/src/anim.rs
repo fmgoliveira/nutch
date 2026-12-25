@@ -123,6 +123,29 @@ pub fn spring<T: Interface>(object: &T, property: &str, to: f32, spec: Spring) -
     object.StartAnimation(&HSTRING::from(property), &animation)
 }
 
+/// Puts a scalar property at `from` and springs it to `to`. Nothing under
+/// reduced motion but `to`.
+pub fn spring_from<T: Interface>(
+    object: &T,
+    property: &str,
+    from: f32,
+    to: f32,
+    spec: Spring,
+) -> Result<()> {
+    if tokens::get().motion.reduced {
+        return snap(object, property, to, 0);
+    }
+    let object: CompositionObject = object.cast()?;
+    let animation = object.Compositor()?.CreateSpringScalarAnimation()?;
+    animation.SetDampingRatio(spec.damping)?;
+    animation.SetPeriod(period(spec))?;
+    let start: IReference<f32> = PropertyValue::CreateSingle(from)?.cast()?;
+    animation.SetInitialValue(&start)?;
+    let value: IReference<f32> = PropertyValue::CreateSingle(to)?.cast()?;
+    animation.SetFinalValue(&value)?;
+    object.StartAnimation(&HSTRING::from(property), &animation)
+}
+
 /// Springs both channels of a `Vector2` property such as `Size`.
 pub fn spring2<T: Interface>(object: &T, property: &str, to: Vector2, spec: Spring) -> Result<()> {
     spring(object, &format!("{property}.X"), to.X, spec)?;

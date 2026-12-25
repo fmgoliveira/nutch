@@ -13,7 +13,7 @@ use nutch_core::text::TypeToken;
 use nutch_render::anim;
 use nutch_render::draw::Panel;
 use nutch_render::layer::Layer;
-use windows::UI::Composition::{ContainerVisual, Visual};
+use windows::UI::Composition::{ContainerVisual, SpriteVisual, Visual};
 use windows::core::{Interface, Result};
 
 use super::Page;
@@ -21,6 +21,7 @@ use super::calendar::{Calendar, DateCard, Month, VIEW_HEIGHT};
 use super::detail::{Rect, spring_to, surface};
 use super::weather::WeatherTile;
 use crate::ui::parts::{Bar, art, glyph, media_color};
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container, place};
 
 /// `docs/DESIGN.md#expanded-views`: the columns are 1.4fr and 1fr.
@@ -67,6 +68,9 @@ pub struct Home {
 
     /// Where each control is, as (left, top, side) on the page.
     controls: Vec<(f32, f32, f32, Command)>,
+    /// The icons of those, and of the button below, in the same order.
+    faces: Vec<SpriteVisual>,
+    open_face: Option<SpriteVisual>,
     /// The progress bar as (left, middle, width) on the page, and the length of
     /// what plays, when its position can be set.
     seek: Option<(f32, f32, f32, u64)>,
@@ -103,6 +107,8 @@ impl Home {
             weather,
             shown: None,
             controls: Vec::new(),
+            faces: Vec::new(),
+            open_face: None,
             seek: None,
             open_app: None,
         })
@@ -276,10 +282,12 @@ impl Home {
             let button = glyph(ctx, OPEN_APP, TypeToken::IconMediaControls, ctx.secondary())?;
             place(button.visual(), at.0, at.1)?;
             self.tile.Children()?.InsertAtTop(button.visual())?;
+            self.open_face = Some(button.visual().clone());
             self.open_app = Some((left + at.0, top + at.1, icon, media.app.clone()));
         }
 
         self.controls.clear();
+        self.faces.clear();
         let middle = if media.playing { PAUSE } else { PLAY };
         // Shuffle and repeat take the accent while on, and are left out where
         // the player has neither.
@@ -312,6 +320,7 @@ impl Home {
             place(visual.visual(), bx, y)?;
             self.tile.Children()?.InsertAtTop(visual.visual())?;
             self.controls.push((left + bx, top + y, icon, command));
+            self.faces.push(visual.visual().clone());
         }
         Ok(())
     }
@@ -410,6 +419,41 @@ impl Page for Home {
         .into_iter()
         .filter_map(|visual| visual.cast().ok())
         .collect()
+    }
+
+    fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        if self.open {
+            return None;
+        }
+        let holds = |(left, top, width, height): Rect| {
+            x >= left && x < left + width && y >= top && y < top + height
+        };
+        let t = &ctx.tokens;
+        let radius = ctx.px(t.radius.island_max - t.island.padding);
+        let weather = self.weather.rect();
+        if holds(weather) {
+            return Some(Spot::new(weather, radius).with(&self.weather.root, (0.0, 0.0)));
+        }
+        self.shown.as_ref()?;
+        let date = Self::date_rect(ctx);
+        if !self.covered && holds(date) {
+            return Some(Spot::new(date, radius).with(&self.date.root, (0.0, 0.0)));
+        }
+        // Round, and as large as what takes the click.
+        let hit = ctx.px(t.size.hit_min);
+        let round = |left: f32, top: f32, side: f32| -> Rect {
+            let half = (hit - side) / 2.0;
+            (left - half, top - half, hit, hit)
+        };
+        let (left, top, ..) = Self::tile_rect(ctx);
+        let open = self.open_app.as_ref().zip(self.open_face.as_ref());
+        let open = open.map(|((left, top, side, _), face)| (round(*left, *top, *side), face));
+        let controls = self.controls.iter().zip(&self.faces);
+        controls
+            .map(|(&(left, top, side, _), face)| (round(left, top, side), face))
+            .chain(open)
+            .find(|(rect, _)| holds(*rect))
+            .map(|(rect, face)| Spot::new(rect, hit / 2.0).with(face, (left, top)))
     }
 
     fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {

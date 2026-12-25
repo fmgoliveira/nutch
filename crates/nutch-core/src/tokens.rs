@@ -122,6 +122,7 @@ pub struct Glass {
     pub gamma: f32,
     pub lens: Lens,
     pub rim: Rim,
+    pub touch: Touch,
     pub stroke: Rgb,
     pub stroke_opacity: f32,
     pub highlight: Rgb,
@@ -157,6 +158,39 @@ pub struct Rim {
     /// Of the softer band inside it, at its brightest.
     pub glow: f32,
     pub glow_width: f32,
+}
+
+/// How buttons, sliders and switches answer the pointer as glass does.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Touch {
+    /// The light under the pointer while it rests on a control, 0 to 1. With
+    /// `press` at 0 too, controls only do what they do in every theme.
+    pub hover: f32,
+    /// The same while the button is down.
+    pub press: f32,
+    /// How far that light reaches from the pointer.
+    pub reach: f32,
+    /// How many pixels a pressed control grows on each side.
+    pub grow: f32,
+    /// The slider's thumb while it is held: a clear piece of glass.
+    pub thumb: ThumbSize,
+    /// How much larger the track looks through it.
+    pub magnify: f32,
+    /// How far it stretches along a fast drag, as a share of its width.
+    pub stretch: f32,
+}
+
+impl Touch {
+    /// Whether controls answer at all.
+    pub fn on(&self) -> bool {
+        self.hover > 0.0 || self.press > 0.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ThumbSize {
+    pub width: f32,
+    pub height: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

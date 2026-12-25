@@ -17,6 +17,7 @@ use windows::core::Result;
 use super::Page;
 use super::phone_card::{self, Card, Front};
 use super::sheet::{self, Grown, Hit, Row, SILENCE, Sheet};
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container};
 
 pub const PHONE: char = '\u{E8EA}';
@@ -380,6 +381,14 @@ impl Page for Phone {
         let grown = self.grown.as_mut().filter(|grown| grown.scrolls(delta))?;
         grown.wheel(ctx, delta);
         Some(Action::Handled)
+    }
+
+    fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        match (&self.card, &self.grown) {
+            (Some(card), _) => card.touch(ctx, x, y),
+            (None, Some(grown)) => grown.touch(ctx, x, y),
+            (None, None) => None,
+        }
     }
 
     fn hover(&mut self, at: Option<(f32, f32)>) {

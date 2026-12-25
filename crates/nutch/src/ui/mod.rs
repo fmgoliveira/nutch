@@ -6,7 +6,9 @@ pub mod compact;
 pub mod pager;
 pub mod pages;
 pub mod parts;
+pub mod slider;
 pub mod strip;
+pub mod touch;
 pub mod widgets;
 
 use std::sync::Arc;

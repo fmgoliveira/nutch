@@ -18,6 +18,7 @@ use windows::core::Result;
 use super::Page;
 use super::detail::{Chart, Detail, Gauge, Grown, Rect};
 use super::tile::{Content, Line, Spark, Tile};
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container, place};
 
 /// `docs/DESIGN.md#expanded-views`: four equal tiles in the first row.
@@ -552,6 +553,23 @@ impl Page for System {
             tile.show(ctx, content)?;
         }
         self.grow(ctx)
+    }
+
+    fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        if self.open.is_some() {
+            return None;
+        }
+        let (id, tile, rect) = self
+            .tiles
+            .iter()
+            .find(|(_, _, (left, top, width, height))| {
+                x >= *left && x < left + width && y >= *top && y < top + height
+            })?;
+        // Script tiles have nothing more to show.
+        detail(ctx, id)?;
+        let t = &ctx.tokens;
+        let radius = ctx.px(t.radius.island_max - t.island.padding);
+        Some(Spot::new(*rect, radius).with(&tile.root, (0.0, 0.0)))
     }
 
     fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {

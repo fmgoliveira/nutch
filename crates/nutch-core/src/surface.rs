@@ -89,6 +89,27 @@ pub fn lens_steps(glass: &Glass) -> Vec<LensStep> {
 /// (position, share of its opacity).
 pub const RIM_LIGHT: [(f32, f32); 4] = [(0.0, 1.0), (0.38, 0.22), (0.66, 0.16), (1.0, 0.72)];
 
+/// Where the rim light's gradient ends, from the upper left corner: the point
+/// that leaves the other two corners exactly halfway, whatever the proportions.
+pub fn rim_direction(width: f32, height: f32) -> (f32, f32) {
+    let k = 2.0 * width * height / (width * width + height * height).max(1.0);
+    (height * k, width * k)
+}
+
+/// How much a control of the given size is scaled while pressed: `grow` pixels
+/// on each side of its longer axis, but never much on a small one.
+pub fn pressed_scale(width: f32, height: f32, grow: f32) -> f32 {
+    let longest = width.max(height).max(1.0);
+    (1.0 + 2.0 * grow / longest).min(1.1)
+}
+
+/// The stretch of a held thumb after a move of `moved` thumb widths, given the
+/// one before. Averaged, since pointer moves come in uneven steps.
+pub fn stretched(before: f32, moved: f32, most: f32) -> f32 {
+    let wanted = moved.abs().min(1.0) * most;
+    before + (wanted - before) * 0.4
+}
+
 /// An opaque grey noise tile of `side`x`side` BGRA pixels. Deterministic.
 pub fn noise_tile(side: usize) -> Vec<u8> {
     let mut state = 0x9E37_79B9_u32;
@@ -146,6 +167,34 @@ mod tests {
         assert!(last.ceiling > glass.ceiling && steps[0].ceiling <= 1.0);
         // The other themes have flat glass.
         assert!(lens_steps(&tokens::get().color.glass).is_empty());
+    }
+
+    #[test]
+    fn rim_light_meets_the_side_corners_halfway() {
+        let (width, height) = (430.0, 36.0);
+        let (x, y) = rim_direction(width, height);
+        let along = |px: f32, py: f32| (px * x + py * y) / (x * x + y * y);
+        assert!((along(width, 0.0) - 0.5).abs() < 1e-3);
+        assert!((along(0.0, height) - 0.5).abs() < 1e-3);
+        assert!((along(width, height) - 1.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_pressed_control_grows_by_pixels_not_by_share() {
+        let wide = pressed_scale(300.0, 60.0, 2.0);
+        assert!((wide * 300.0 - 304.0).abs() < 0.01);
+        assert!(pressed_scale(28.0, 28.0, 2.0) <= 1.1);
+        assert_eq!(pressed_scale(300.0, 60.0, 0.0), 1.0);
+    }
+
+    #[test]
+    fn a_thumb_stretches_with_speed_up_to_its_most() {
+        let mut stretch = 0.0;
+        for _ in 0..20 {
+            stretch = stretched(stretch, -5.0, 0.28);
+        }
+        assert!(stretch > 0.27 && stretch <= 0.28);
+        assert!(stretched(stretch, 0.0, 0.28) < stretch);
     }
 
     #[test]

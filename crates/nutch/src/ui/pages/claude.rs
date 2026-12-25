@@ -16,6 +16,7 @@ use windows::core::{Interface, Result};
 
 use super::Page;
 use crate::ui::parts::{Bar, glyph};
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container, place};
 
 /// The least and the most height of a session's card, and the space between.
@@ -382,6 +383,15 @@ impl Page for Claude {
     fn click(&mut self, _ctx: &Ctx, button: Button, _x: f32, y: f32) -> Option<Action> {
         let id = self.at(y)?.to_owned();
         (button == Button::Left).then_some(Action::FocusSession(id))
+    }
+
+    fn touch(&self, ctx: &Ctx, _x: f32, y: f32) -> Option<Spot> {
+        let id = self.at(y)?;
+        let (_, top, back) = self.rows.iter().find(|(other, ..)| other == id)?;
+        let t = &ctx.tokens;
+        let (padding, size) = (ctx.px(t.island.padding), back.visual.Size().ok()?);
+        let radius = ctx.px(t.radius.island_max - t.island.padding);
+        Some(Spot::new((padding, *top, size.X, size.Y), radius))
     }
 
     fn hover(&mut self, at: Option<(f32, f32)>) {

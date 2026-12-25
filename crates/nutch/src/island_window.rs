@@ -950,6 +950,19 @@ impl IslandWindow {
         }
     }
 
+    /// The pointer moved over the open view, whose controls may answer it.
+    pub fn glide(&mut self, shared: &Shared) {
+        if !self.expanded() {
+            return;
+        }
+        let (x, y) = self.hit.pointer();
+        let (x, y) = self.local(x, y);
+        let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        if let Some(content) = &mut self.content {
+            content.pager.glide(&ctx, x, y);
+        }
+    }
+
     /// The wheel over content that takes it for itself.
     pub fn wheel(&mut self, shared: &Shared, delta: i32) -> Option<Action> {
         if !self.expanded() {

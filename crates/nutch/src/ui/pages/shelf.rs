@@ -12,6 +12,7 @@ use windows::core::{Interface, Result};
 
 use super::Page;
 use crate::ui::parts::glyph;
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container, place};
 
 /// The thumbnail, and the tile it stands on.
@@ -301,6 +302,14 @@ impl Page for Shelf {
             log::warn!("shelf: {err}");
         }
         (self.scroll != before).then_some(Action::Handled)
+    }
+
+    fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        let cell = self.at(x, y)?;
+        let (top, height) = self.view;
+        let (width, tall) = self.tile;
+        let rect = (cell.left, top - self.scroll + cell.top, width, tall);
+        Spot::new(rect, ctx.px(ctx.tokens.radius.control)).within(top, height)
     }
 
     fn hover(&mut self, at: Option<(f32, f32)>) {

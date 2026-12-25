@@ -125,11 +125,21 @@ View order, visibility and contents are config (`views:`).
 | Meter ring | 14 px diameter, 2 px stroke, track `track`, fill `ink.primary` or `state.*` past thresholds. |
 | Tile | `tile` fill, radius `concentric` (14), padding 14. Hover → `tile.hover_opacity`. Press → scale 0.98 with `spring.pop`. |
 | Sparkline | 60 samples, 1.5 px stroke `ink.primary`, optional 12% area fill, last point dot 3 px. Redrawn only on new sample. |
-| Slider | Track 6 px `track`, fill `ink.primary`, thumb 14 px appears on hover. Wheel over slider adjusts by 2. |
+| Slider | Track 6 px `track`, fill `ink.primary`, thumb 14 px appears on hover, in Controls and in the Call view (`ui/slider.rs`). Wheel over slider adjusts by 2. |
 | Toggle tile | 18 px icon centered. On: background accent at `accent_tile_opacity`, icon `ink.primary`. Off: `tile`, icon `ink.secondary`. |
 | Media bars (compact) | 4 equalizer bars 3 px wide, 2 px apart, centred on a 14 px line, standing at 6, 12, 8 and 14 px. Only while playing, each swings between its own height and another (Composition keyframes, not timers); still under reduced motion. No art or title. |
 | Activity layouts | Lock key: a closed or open lock with CAPS, NUM or INS followed by on or off, bright when on and dim when off. Media also shows on play and pause. HUD: icon + bar + value. Media: art + title + muted artist + eq. Notification: app icon 34 px r10 + title + one-line body. Script: a centered title, with a muted body on a second line when there is one (72 px). BT: device icon + name + battery ring. |
 | Carousel indicator | Dots `indicator.dot`, gap `indicator.gap`, active `dot_active_width`; width animates with `spring.page`; old dot shrinks while new one grows. Only in Expanded. |
+
+### Glass controls
+
+In a theme with `color.glass.touch` on (`hyperglass`), controls answer the pointer the way Apple's Liquid Glass does: quiet at rest, alive when touched. The other themes keep the behavior above.
+
+- **Hover:** a soft light (`touch.hover`) under the pointer, inside the control's shape, that runs after it (`spring.morph`), and the control's edge lit as the island's rim is.
+- **Press:** the light spreads through the whole control (`touch.press`) while it swells by `touch.grow` px a side; letting go springs it back past its size (`spring.pop`). For buttons, pills, cards, tiles and list rows. A few only light up, without swelling: the arrow that opens a slider's list, device lines, app and tray icons, shelf files and sessions. The calendar's days and arrows do not answer yet.
+- **Slider:** the held thumb lifts into a clear 30 × 20 capsule (`touch.thumb`) that shows the track `touch.magnify` times larger, stretches along a fast drag (`touch.stretch`) and settles back into the thumb. The wheel and outside changes glide.
+- **Switch:** the knob glides over, stretched on the way, while the accent washes in or out.
+- No glass on glass: only the held thumb is a piece of glass of its own; everything else is light. Nothing is drawn or animated while the pointer is elsewhere. Under reduced motion only the light changes.
 
 ## Motion map
 

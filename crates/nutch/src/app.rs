@@ -2508,6 +2508,12 @@ impl App {
                     }
                 }
                 self.islands[island].hover(true);
+                if tokens::get().color.glass.touch.on() {
+                    self.with_island(island, |window, shared| {
+                        window.glide(shared);
+                        None::<()>
+                    });
+                }
                 let on_dots = self.islands[island].over_dots();
                 self.event(island, Event::OverDots(on_dots));
                 let over = self.islands[island].over_control();

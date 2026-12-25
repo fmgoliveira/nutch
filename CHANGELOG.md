@@ -6,7 +6,11 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ### Added
 
-- A `hyperglass` theme: clear, saturated glass whose edges bend what is behind them and catch the light, in place of a grey tint (D48). Accents and the album color work as in the other themes. Its strength is in the `color.glass.lens`, `rim`, `ceiling` and `gamma` tokens.
+- A `hyperglass` theme: clear, saturated glass whose edges bend what is behind them and catch the light, in place of a grey tint (D48). Accents and the album color work as in the other themes. Buttons, sliders and switches react to the pointer: light spreads from it, pressed controls swell and spring back, and a held slider thumb becomes a clear, stretching lens. Its strength is in the `color.glass.lens`, `rim`, `touch`, `ceiling` and `gamma` tokens.
+
+### Changed
+
+- The sliders of the Call view show their thumb on hover, as those of Controls do.
 
 ## [0.7.1] - 2026-12-23
 

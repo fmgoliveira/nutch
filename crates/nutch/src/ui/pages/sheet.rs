@@ -12,11 +12,12 @@ use nutch_render::anim;
 use nutch_render::draw::{Bitmap, Panel, v2};
 use nutch_render::layer::Layer;
 use nutch_render::text::TextVisual;
-use windows::UI::Composition::ContainerVisual;
-use windows::core::Result;
+use windows::UI::Composition::{ContainerVisual, Visual};
+use windows::core::{Interface, Result};
 
 use super::detail::{Rect, spring_to, surface};
 use crate::ui::parts::glyph;
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container, jump, place};
 
 const HEADER: f32 = 40.0;
@@ -188,6 +189,15 @@ struct Drawn {
     back: Option<Panel>,
     /// Each button's left edge, width and name.
     buttons: Vec<(f32, f32, char)>,
+    /// What each button, or each cell of a grid, is drawn with.
+    faces: Vec<Vec<Visual>>,
+}
+
+/// The visuals of one button.
+pub fn face(back: Option<&Panel>, words: &[&TextVisual]) -> Vec<Visual> {
+    let back = back.and_then(|panel| panel.visual.cast().ok());
+    let words = words.iter().filter_map(|text| text.visual().cast().ok());
+    back.into_iter().chain(words).collect()
 }
 
 struct Placed {
@@ -201,6 +211,8 @@ pub struct Grown {
     back: Panel,
     layer: Layer,
     header: ContainerVisual,
+    /// The buttons of the header: where each is and what it is drawn with.
+    header_faces: Vec<(Rect, Vec<Visual>)>,
     window: ContainerVisual,
     list: ContainerVisual,
     rows: Vec<Placed>,
@@ -247,6 +259,7 @@ impl Grown {
             back,
             layer,
             header,
+            header_faces: Vec::new(),
             window,
             list,
             rows: Vec::new(),
@@ -321,11 +334,12 @@ impl Grown {
         let t = &ctx.tokens;
         let children = self.header.Children()?;
         children.RemoveAll()?;
+        let mut faces = Vec::new();
         let (padding, height) = (ctx.px(t.island.padding), ctx.px(HEADER));
         let side = ctx.px(ROUND);
         let y = padding + ((height - side) / 2.0).round();
         // A round button with its icon.
-        let round = |icon: char, left: f32| -> Result<()> {
+        let round = |icon: char, left: f32| -> Result<(Rect, Vec<Visual>)> {
             let back = Panel::new(
                 ctx.compositor,
                 side,
@@ -344,9 +358,12 @@ impl Grown {
                 y + (side - h) / 2.0,
             )?;
             children.InsertAtTop(visual.visual())?;
-            Ok(())
+            Ok(((left, y, side, side), face(Some(&back), &[&visual])))
         };
-        round(if sheet.back { BACK } else { sheet.icon }, padding)?;
+        let first = round(if sheet.back { BACK } else { sheet.icon }, padding)?;
+        if sheet.back {
+            faces.push(first);
+        }
         let title = ctx.label(&sheet.title, TypeToken::Title, ctx.primary(), None)?;
         place(
             title.visual(),
@@ -356,25 +373,44 @@ impl Grown {
         children.InsertAtTop(title.visual())?;
         let places = header_places(ctx, sheet);
         if let Some(left) = places.gear {
-            round(GEAR, left)?;
+            faces.push(round(GEAR, left)?);
         }
         if let Some(left) = places.refresh {
-            round(REFRESH, left)?;
+            faces.push(round(REFRESH, left)?);
         }
         if let (Some(left), Some(on)) = (places.switch, sheet.switch) {
             let (width, tall) = (ctx.px(SWITCH.0), ctx.px(SWITCH.1));
             let y = padding + ((height - tall) / 2.0).round();
-            let (color, opacity) = if on {
-                (ctx.accent, 1.0)
-            } else {
-                (t.color.track.color, t.color.track.opacity)
-            };
-            let pill = Panel::new(ctx.compositor, width, tall, tall / 2.0, color, opacity)?;
-            if on {
-                pill.fill_with(&ctx.accents.solid)?;
+            // In a theme of glass a change is seen happening: the accent washes
+            // in or out while the knob glides over, stretched on the way.
+            let before = self.shown.as_ref().and_then(|old| old.switch);
+            let turning = t.color.glass.touch.on() && before == Some(!on);
+            let mut pills = Vec::with_capacity(2);
+            for accent in [false, true] {
+                if accent != on && !turning {
+                    continue;
+                }
+                let track = t.color.track;
+                let pill = Panel::new(
+                    ctx.compositor,
+                    width,
+                    tall,
+                    tall / 2.0,
+                    track.color,
+                    track.opacity,
+                )?;
+                if accent {
+                    pill.fill_with(&ctx.accents.solid)?;
+                    if turning {
+                        let (from, to) = if on { (0.0, 1.0) } else { (1.0, 0.0) };
+                        let fade = t.motion.duration.base;
+                        anim::ease(&pill.visual, "Opacity", Some(from), to, 0, fade)?;
+                    }
+                }
+                place(&pill.visual, left, y)?;
+                children.InsertAtTop(&pill.visual)?;
+                pills.push(pill);
             }
-            place(&pill.visual, left, y)?;
-            children.InsertAtTop(&pill.visual)?;
             let knob = ctx.px(KNOB);
             let gap = (tall - knob) / 2.0;
             let dot = Panel::new(
@@ -392,7 +428,23 @@ impl Grown {
             };
             place(&dot.visual, x, y + gap)?;
             children.InsertAtTop(&dot.visual)?;
+            if turning {
+                let other = 2.0 * left + width - knob - x;
+                let spring = t.motion.spring.pop;
+                let stretch = t.color.glass.touch.stretch;
+                dot.visual
+                    .SetCenterPoint(anim::center_point(knob / 2.0, knob / 2.0))?;
+                anim::spring_from(&dot.visual, "Offset.X", other, x, spring)?;
+                anim::spring_from(&dot.visual, "Scale.X", 1.0 + stretch, 1.0, spring)?;
+                anim::spring_from(&dot.visual, "Scale.Y", 1.0 - stretch / 2.0, 1.0, spring)?;
+            }
+            let mut visuals = face(Some(&dot), &[]);
+            for pill in &pills {
+                visuals.extend(face(Some(pill), &[]));
+            }
+            faces.push(((left, y, width, tall), visuals));
         }
+        self.header_faces = faces;
         Ok(())
     }
 
@@ -524,6 +576,79 @@ impl Grown {
         }
     }
 
+    /// The button or row at a point of the page (see [`crate::ui::touch`]).
+    pub fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        let hit = self.hit(ctx, x, y)?;
+        let t = &ctx.tokens;
+        let dress = |spot: Spot, faces: Option<&Vec<Visual>>, parent: (f32, f32)| {
+            let faces = faces.into_iter().flatten();
+            faces.fold(spot, |spot, visual| spot.with(visual, parent))
+        };
+        if y < ctx.px(t.island.padding) + ctx.px(HEADER) {
+            let (rect, visuals) = self
+                .header_faces
+                .iter()
+                .find(|((left, _, width, _), _)| x >= *left && x < left + width)?;
+            return Some(dress(
+                Spot::new(*rect, rect.3 / 2.0),
+                Some(visuals),
+                (0.0, 0.0),
+            ));
+        }
+        let (top, height) = self.view;
+        let list = top - self.scroll;
+        let placed = self
+            .rows
+            .iter()
+            .find(|p| y - list >= p.top && y - list < p.top + height_of(ctx, &p.row))?;
+        let drawn = placed.drawn.as_ref()?;
+        let (row_top, tall) = (list + placed.top, height_of(ctx, &placed.row));
+        let button = drawn
+            .buttons
+            .iter()
+            .position(|(left, width, _)| x >= *left && x < left + width);
+        let inside = (0.0, row_top);
+        let spot = match (&placed.row, hit) {
+            (Row::Cells(_), _) => {
+                let (left, width) = cell_places(ctx);
+                let column = ((x - left) / width).floor();
+                let tight = ctx.px(t.space[0]);
+                let rect = (
+                    left + column * width + tight / 2.0,
+                    row_top,
+                    width - tight,
+                    tall,
+                );
+                let spot = Spot::new(rect, ctx.px(t.radius.control));
+                dress(spot, drawn.faces.get(column as usize), inside)
+            }
+            (Row::Item { .. } | Row::Field { .. } | Row::Pills(_), _) if button.is_some() => {
+                let index = button?;
+                let (left, width, _) = drawn.buttons[index];
+                let side = ctx.px(PILL).min(tall);
+                // Pills stand at the top of their row, buttons in its middle.
+                let at = match placed.row {
+                    Row::Pills(_) => row_top,
+                    _ => row_top + ((tall - side) / 2.0).round(),
+                };
+                let spot = Spot::new((left, at, width, side), side / 2.0);
+                dress(spot, drawn.faces.get(index), inside)
+            }
+            (_, Hit::Row(_)) => {
+                let rect = (
+                    ctx.px(t.island.padding),
+                    row_top,
+                    row_width(ctx),
+                    drawn.root.Size().ok()?.Y,
+                );
+                let radius = ctx.px(t.radius.island_max - t.island.padding);
+                Spot::new(rect, radius).with(&drawn.root, (0.0, list))
+            }
+            _ => return None,
+        };
+        spot.within(top, height)
+    }
+
     pub fn hover_at(&self, at: Option<(f32, f32)>) {
         let (top, height) = self.view;
         let over = at.and_then(|(_, y)| {
@@ -623,6 +748,7 @@ fn draw_cells(ctx: &Ctx, cells: &[Cell]) -> Result<Drawn> {
     let children = root.Children()?;
     let tight = ctx.px(t.space[0]);
     let side = ctx.px(CELL_ICON);
+    let mut faces = Vec::with_capacity(cells.len());
     for (index, cell) in cells.iter().enumerate() {
         let x = left + index as f32 * width;
         let back = Panel::new(
@@ -635,10 +761,12 @@ fn draw_cells(ctx: &Ctx, cells: &[Cell]) -> Result<Drawn> {
         )?;
         place(&back.visual, x + tight / 2.0, 0.0)?;
         children.InsertAtTop(&back.visual)?;
+        let mut visuals = face(Some(&back), &[]);
         if let Some(pixels) = &cell.image {
             let bitmap = Bitmap::new(ctx.graphics, ctx.compositor, pixels, side, side, 0.0)?;
             place(&bitmap.visual, x + (width - side) / 2.0, ctx.px(CELL_TOP))?;
             children.InsertAtTop(&bitmap.visual)?;
+            visuals.extend(bitmap.visual.cast());
         }
         if !cell.label.is_empty() {
             let room = (width - 3.0 * tight) / ctx.scale;
@@ -649,12 +777,15 @@ fn draw_cells(ctx: &Ctx, cells: &[Cell]) -> Result<Drawn> {
                 height - label.size().1 - ctx.px(t.space[1]),
             )?;
             children.InsertAtTop(label.visual())?;
+            visuals.extend(face(None, &[&label]));
         }
+        faces.push(visuals);
     }
     Ok(Drawn {
         root,
         back: None,
         buttons: Vec::new(),
+        faces,
     })
 }
 
@@ -674,6 +805,7 @@ fn draw_pills(ctx: &Ctx, pills: &[(String, String)]) -> Result<Drawn> {
     let inside = ctx.px(t.space[2]);
     let mut x = padding;
     let mut buttons = Vec::new();
+    let mut faces = Vec::new();
     for (_, words) in pills {
         let label = ctx.label(words, TypeToken::Compact, ctx.primary(), None)?;
         let width = label.size().0 + 2.0 * inside;
@@ -686,12 +818,14 @@ fn draw_pills(ctx: &Ctx, pills: &[(String, String)]) -> Result<Drawn> {
         place(label.visual(), x + inside, (tall - label.size().1) / 2.0)?;
         children.InsertAtTop(label.visual())?;
         buttons.push((x, width, ' '));
+        faces.push(face(Some(&back), &[&label]));
         x += width + ctx.px(t.space[1]);
     }
     Ok(Drawn {
         root,
         back: None,
         buttons,
+        faces,
     })
 }
 
@@ -721,6 +855,7 @@ fn draw_words(ctx: &Ctx, text: &str, own: bool) -> Result<Drawn> {
         root,
         back: None,
         buttons: Vec::new(),
+        faces: Vec::new(),
     })
 }
 
@@ -744,6 +879,7 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
     let text_left = padding + inset + side + ctx.px(t.island.gap);
     let button = ctx.px(BUTTON);
     let mut drawn_buttons = Vec::new();
+    let mut faces = Vec::new();
 
     if let Row::Section(words) | Row::Note(words) = row {
         let label = ctx.label(
@@ -762,6 +898,7 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
             root,
             back: None,
             buttons: drawn_buttons,
+            faces,
         });
     }
 
@@ -841,12 +978,14 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
                     center(&label, end + (wide - label.size().0) / 2.0)?;
                     children.InsertAtTop(label.visual())?;
                     drawn_buttons.push((end, wide, name));
+                    faces.push(face(Some(&pill), &[&label]));
                 } else {
                     end -= button;
                     let visual = glyph(ctx, name, TypeToken::Icon, ctx.secondary())?;
                     center(&visual, end + (button - visual.size().0) / 2.0)?;
                     children.InsertAtTop(visual.visual())?;
                     drawn_buttons.push((end, button, name));
+                    faces.push(face(None, &[&visual]));
                 }
                 end -= tight;
             }
@@ -887,10 +1026,10 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
             place(&caret.visual, after, (height - tall) / 2.0)?;
             children.InsertAtTop(&caret.visual)?;
             let send = glyph(ctx, SUBMIT, TypeToken::IconMediaControls, ctx.primary())?;
-            center(
-                &send,
-                padding + width - inset - button + (button - send.size().0) / 2.0,
-            )?;
+            let at = padding + width - inset - button;
+            center(&send, at + (button - send.size().0) / 2.0)?;
+            drawn_buttons.push((at, button, SUBMIT));
+            faces.push(face(None, &[&send]));
             children.InsertAtTop(send.visual())?;
         }
         // Drawn above.
@@ -900,5 +1039,6 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
         root,
         back: Some(back),
         buttons: drawn_buttons,
+        faces,
     })
 }

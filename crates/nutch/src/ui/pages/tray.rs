@@ -15,6 +15,7 @@ use windows::core::Result;
 
 use super::Page;
 use crate::ui::parts::glyph;
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container, place};
 
 /// `docs/DESIGN.md#expanded-views`: 20 px icons in 36 px cells.
@@ -178,6 +179,14 @@ impl Page for Tray {
             button,
             double,
         })
+    }
+
+    fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        let key = self.at(ctx, x, y)?;
+        let (_, left, top, _) = self.cells.iter().find(|(other, ..)| *other == key)?;
+        let side = ctx.px(CELL);
+        let radius = ctx.px(ctx.tokens.radius.control);
+        Some(Spot::new((*left, *top, side, side), radius))
     }
 
     fn hover(&mut self, at: Option<(f32, f32)>) {

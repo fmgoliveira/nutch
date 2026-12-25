@@ -92,6 +92,11 @@ impl WeatherTile {
     }
 
     /// Whether it has grown over the date card's half.
+    /// Where the tile is on the page.
+    pub fn rect(&self) -> (f32, f32, f32, f32) {
+        self.rect
+    }
+
     pub fn covers(&self) -> bool {
         self.shown
             .as_ref()
