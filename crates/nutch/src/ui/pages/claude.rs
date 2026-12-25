@@ -181,7 +181,7 @@ impl Claude {
         let inset = ctx.px(INSET);
         let children = self.root.Children()?;
         let tile = &t.color.tile;
-        let back = Panel::new(
+        let back = Panel::surface(
             ctx.compositor,
             width,
             tall,
@@ -201,7 +201,7 @@ impl Claude {
             State::Working => (tile.color, tile.opacity, ctx.primary()),
             State::Idle => (tile.color, tile.opacity, ctx.secondary()),
         };
-        let circle = Panel::new(ctx.compositor, side, side, side / 2.0, fill, opacity)?;
+        let circle = Panel::surface(ctx.compositor, side, side, side / 2.0, fill, opacity)?;
         place(&circle.visual, left, middle(side))?;
         children.InsertAtTop(&circle.visual)?;
         if row.state == State::Working {
@@ -227,7 +227,7 @@ impl Claude {
             let high = ctx.px(PILL);
             let wide = (since.size().0 + 2.0 * ctx.px(t.space[1])).max(high);
             end -= wide;
-            let pill = Panel::new(
+            let pill = Panel::surface(
                 ctx.compositor,
                 wide,
                 high,
@@ -271,7 +271,7 @@ impl Claude {
         let (tall, inset) = (ctx.px(USAGE), ctx.px(INSET));
         let children = self.root.Children()?;
         let tile = &t.color.tile;
-        let back = Panel::new(
+        let back = Panel::surface(
             ctx.compositor,
             width,
             tall,

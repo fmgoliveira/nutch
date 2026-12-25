@@ -97,7 +97,7 @@ impl Shelf {
         let left = padding + (index % COLUMNS) as f32 * (width + gap);
         let top = (index / COLUMNS) as f32 * (tall + gap);
         let children = self.list.Children()?;
-        let back = Panel::new(
+        let back = Panel::surface(
             ctx.compositor,
             width,
             tall,

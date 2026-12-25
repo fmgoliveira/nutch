@@ -536,7 +536,7 @@ fn draw(ctx: &Ctx, entry: &Entry, height: f32) -> Result<Drawn> {
         });
     }
 
-    let back = Panel::new(
+    let back = Panel::surface(
         ctx.compositor,
         size.width,
         height,

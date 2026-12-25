@@ -118,7 +118,10 @@ pub struct Glass {
     /// How bright a white backdrop comes out, 0 to 1. Keeps ink readable without
     /// a film of tint over everything; 1 leaves the backdrop alone.
     pub ceiling: f32,
-    /// Below 1 lifts the backdrop's darker tones under the ceiling.
+    /// How bright a black backdrop comes out, so that the glass glows a little
+    /// over dark windows instead of being a hole. 0 leaves it black.
+    pub floor: f32,
+    /// Below 1 lifts the backdrop's darker tones between the two.
     pub gamma: f32,
     pub lens: Lens,
     pub rim: Rim,
@@ -212,6 +215,17 @@ pub struct Tile {
     pub color: Rgb,
     pub opacity: f32,
     pub hover_opacity: f32,
+    /// Light on the upper half of a tile made of glass, at its brightest.
+    pub sheen: f32,
+    /// Light on its edge, at its brightest. Both 0: a flat fill.
+    pub rim: f32,
+}
+
+impl Tile {
+    /// Whether tiles and buttons are pieces of glass and not flat fills.
+    pub fn is_glass(&self) -> bool {
+        self.sheen > 0.0 || self.rim > 0.0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -541,7 +555,8 @@ mod tests {
     /// Contrast of `ink` at `opacity` on a theme's glass over a wallpaper.
     fn contrast(glass: &Glass, ink: Rgb, opacity: f32, wall: f32) -> f32 {
         let mix = |top: f32, under: f32, a: f32| a * top + (1.0 - a) * under;
-        let wall = 255.0 * glass.ceiling * (wall / 255.0).powf(glass.gamma);
+        let range = glass.ceiling - glass.floor;
+        let wall = 255.0 * (glass.floor + range * (wall / 255.0).powf(glass.gamma));
         let (r, g, b) = glass.tint.channels();
         let under = [r, g, b].map(|c| mix(f32::from(c), wall, glass.tint_opacity));
         let (r, g, b) = ink.channels();
@@ -564,12 +579,13 @@ mod tests {
 
     #[test]
     fn secondary_ink_has_contrast_over_any_wallpaper() {
-        for theme in ["milky", "hyperglass"] {
+        // Hyperglass trades some of it for glass that is not dark (D48).
+        for (theme, least) in [("milky", 4.5), ("hyperglass", 3.4)] {
             let color = build_themed(theme, &Overrides::new()).unwrap().color;
             let ink = &color.ink.secondary;
             for wall in [0.0, 255.0] {
                 let ratio = contrast(&color.glass, ink.color, ink.opacity, wall);
-                assert!(ratio >= 4.5, "{theme}: {ratio} over {wall}");
+                assert!(ratio >= least, "{theme}: {ratio} over {wall}");
             }
         }
     }

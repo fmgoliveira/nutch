@@ -202,7 +202,7 @@ impl Home {
         self.tile.SetSize(nutch_render::draw::v2(width, height))?;
         place(&self.tile, left, top)?;
         let radius = ctx.px(t.radius.island_max - t.island.padding);
-        let back = Panel::new(
+        let back = Panel::surface(
             ctx.compositor,
             width,
             height,

@@ -154,7 +154,7 @@ mod tests {
         let theme = tokens::build_themed("hyperglass", &Default::default()).unwrap();
         let glass = &theme.color.glass;
         let steps = lens_steps(glass);
-        assert_eq!(steps.len(), 6);
+        assert_eq!(steps.len(), glass.lens.steps as usize);
         assert_eq!(steps[0].inset, 0.0);
         for pair in steps.windows(2) {
             assert!(pair[0].inset < pair[1].inset);
@@ -162,7 +162,7 @@ mod tests {
             assert!(pair[0].blur < pair[1].blur);
             assert!(pair[0].ceiling > pair[1].ceiling);
         }
-        let last = steps[5];
+        let last = steps[steps.len() - 1];
         assert!(last.inset < glass.lens.width && last.blur < glass.blur_radius);
         assert!(last.ceiling > glass.ceiling && steps[0].ceiling <= 1.0);
         // The other themes have flat glass.

@@ -193,11 +193,12 @@ pub fn flood(rgba: [f32; 4]) -> Result<IGraphicsEffectSource> {
     )
 }
 
-/// `amplitude * value ^ exponent` on red, green and blue.
+/// `amplitude * value ^ exponent + offset` on red, green and blue.
 pub fn gamma_transfer(
     source: IGraphicsEffectSource,
     amplitude: f32,
     exponent: f32,
+    offset: f32,
 ) -> Result<IGraphicsEffectSource> {
     // Amplitude, exponent, offset and "disable" per channel, then "clamp".
     let mut properties = Vec::with_capacity(17);
@@ -206,7 +207,7 @@ pub fn gamma_transfer(
         properties.extend([
             Property::Float(if alpha { 1.0 } else { amplitude }),
             Property::Float(if alpha { 1.0 } else { exponent }),
-            Property::Float(0.0),
+            Property::Float(if alpha { 0.0 } else { offset }),
             Property::Bool(alpha),
         ]);
     }

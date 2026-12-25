@@ -10,7 +10,8 @@ color:
     saturation: 1.7
     noise_opacity: 0.02
     ceiling: 1.0             # how bright a white backdrop comes out (0..1), before the tint
-    gamma: 1.0               # < 1 lifts the darker tones of the backdrop under the ceiling
+    floor: 0.0               # how bright a black backdrop comes out (0..1)
+    gamma: 1.0               # < 1 lifts the darker tones of the backdrop between the two
     lens: { pull: 0, width: 12, steps: 6, blur: 2, ceiling: 1.0 }   # bent backdrop along the edge: px pulled in at the edge (0 = flat glass), px wide, rings (one drawn layer each), blur and ceiling at the edge
     rim: { color: "#FFFFFF", opacity: 0, glow: 0, glow_width: 3 }   # light on the edge, from the upper left: 1 px line and a softer band inside it
     touch:                   # controls answering the pointer as glass; hover and press 0 = off
@@ -28,7 +29,7 @@ color:
     fallback: "#1C1E24"      # solid, used when blur is unavailable or disabled
     opaque: false            # true: the solid surface whatever appearance.surface says
     shadow: { color: "#000000", opacity: 0.35, blur: 32, offset_y: 12 }
-  tile: { color: "#FFFFFF", opacity: 0.06, hover_opacity: 0.09 }
+  tile: { color: "#FFFFFF", opacity: 0.06, hover_opacity: 0.09, sheen: 0, rim: 0 }   # sheen: light on the upper half, rim: on the edge; both 0 = a flat fill
   track: { color: "#FFFFFF", opacity: 0.14 }
   ink:
     primary: "#F4F6FA"
@@ -161,25 +162,32 @@ themes:
     color.glass.fallback: "#000000"
     color.glass.stroke_opacity: 0
     color.glass.highlight_opacity: 0
-  hyperglass:                  # thick clear glass: bent, lit edges; the ceiling keeps ink readable, not a tint
+  hyperglass:                  # thick clear glass: bent edges, luminous between floor and ceiling, tiles of glass
     color.glass.tint_opacity: 0
     color.glass.blur_radius: 10
     color.glass.saturation: 1.5
     color.glass.noise_opacity: 0
-    color.glass.ceiling: 0.39
-    color.glass.gamma: 0.8
-    color.glass.lens.pull: 18
-    color.glass.lens.ceiling: 0.95
-    color.glass.rim.opacity: 0.85
-    color.glass.rim.glow: 0.16
-    color.glass.touch.hover: 0.35
+    color.glass.floor: 0.15
+    color.glass.ceiling: 0.50
+    color.glass.gamma: 0.85
+    color.glass.lens.pull: 26
+    color.glass.lens.width: 16
+    color.glass.lens.steps: 8
+    color.glass.lens.ceiling: 0.64
+    color.glass.rim.opacity: 0.5
+    color.glass.rim.glow: 0.08
+    color.glass.touch.hover: 0.5
     color.glass.touch.press: 1.0
     color.glass.stroke_opacity: 0.08
     color.glass.highlight_opacity: 0
-    color.glass.shadow.opacity: 0.28
-    color.tile.opacity: 0.08
-    color.tile.hover_opacity: 0.12
-    color.ink.secondary.opacity: 0.86
+    color.glass.shadow.opacity: 0.22
+    color.tile.opacity: 0.07
+    color.tile.hover_opacity: 0.15
+    color.tile.sheen: 0.12
+    color.tile.rim: 0.42
+    color.ink.primary: "#FFFFFF"
+    color.ink.secondary.color: "#FFFFFF"
+    color.ink.secondary.opacity: 0.92
 
 behavior_defaults:
   hover_delay_ms: 250

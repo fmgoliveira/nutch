@@ -98,7 +98,7 @@ fn panel(
     radius: f32,
     color: (Rgb, f32),
 ) -> Result<Panel> {
-    let panel = Panel::new(
+    let panel = Panel::surface(
         ctx.compositor,
         area.width,
         area.height,

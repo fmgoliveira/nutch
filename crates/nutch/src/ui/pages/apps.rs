@@ -232,7 +232,7 @@ impl Apps {
                 };
                 let x = left + (index % per_line) as f32 * cell;
                 let at = y + (index / per_line) as f32 * cell;
-                let back = Panel::new(
+                let back = Panel::surface(
                     ctx.compositor,
                     cell,
                     cell,

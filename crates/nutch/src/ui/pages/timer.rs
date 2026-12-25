@@ -16,7 +16,7 @@ use nutch_core::timer::{
 };
 use nutch_core::tokens::Rgb;
 use nutch_render::anim;
-use nutch_render::draw::{Dial, Glow, Panel, v2};
+use nutch_render::draw::{Dial, Glow, Panel};
 use nutch_render::text::TextVisual;
 use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::{Interface, Result};
@@ -160,7 +160,7 @@ fn surface(ctx: &Ctx, area: Area, radius: f32, fill: Fill) -> Result<Panel> {
         tile.opacity
     };
     let (width, height) = (area.width, area.height);
-    let panel = Panel::new(ctx.compositor, width, height, radius, tile.color, opacity)?;
+    let panel = Panel::surface(ctx.compositor, width, height, radius, tile.color, opacity)?;
     match fill {
         Fill::Bare | Fill::Tile => {}
         Fill::Soft => panel.fill_with(&ctx.accents.soft)?,
@@ -251,7 +251,10 @@ impl Timer {
         face: (Option<char>, &str),
         fill: Fill,
     ) -> Result<()> {
-        let radius = area.height / 2.0;
+        let radius = match press {
+            Press::Type(_) => ctx.px(ctx.tokens.radius.control),
+            _ => area.height / 2.0,
+        };
         let back = surface(ctx, area, radius, fill)?;
         let ink = match fill {
             Fill::Bare => ctx.secondary(),
@@ -396,7 +399,7 @@ impl Timer {
         let light = Glow::new(ctx.compositor, ctx.accent, LIGHT)?;
         light.set(tile.width, tile.height, radius)?;
         light.put(tile.width / 2.0, tile.height / 2.0)?;
-        light.spread(tile.width * 0.62)?;
+        light.reach(tile.width * 0.62, 0)?;
         place(&light.visual, tile.left, tile.top)?;
         children.InsertAtTop(&light.visual)?;
         let side = ctx.px(RING);
@@ -458,10 +461,6 @@ impl Timer {
             let fill = if typing { Fill::Soft } else { Fill::Bare };
             self.knob(ctx, Press::Type(field), area, (None, ""), fill)?;
             if let Some(knob) = self.knobs.last_mut() {
-                knob.radius = ctx.px(ctx.tokens.radius.control);
-                knob.back
-                    .geometry
-                    .SetCornerRadius(v2(knob.radius, knob.radius))?;
                 knob.faces.push(label.visual().cast()?);
             }
             place(label.visual(), x, middle.1 - height / 2.0)?;
