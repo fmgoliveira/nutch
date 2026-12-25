@@ -1722,6 +1722,7 @@ dependencies = [
  "nutch-core",
  "nutch-phone",
  "nvml-wrapper",
+ "ring",
  "serde",
  "serde_json",
  "tungstenite",

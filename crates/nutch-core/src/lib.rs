@@ -37,6 +37,7 @@ pub mod provider;
 pub mod screenshots;
 pub mod script;
 pub mod secret;
+pub mod self_update;
 pub mod sessions;
 pub mod shape;
 pub mod shelf;

@@ -10,8 +10,8 @@ use nutch_core::tokens;
 use crate::ui::pages::{inbox, tray as tray_view};
 use nutch_providers::{
     apps, audio, bluetooth, brightness, claude, disk, dnd, glazewm, gpu, hooks, komorebi, media,
-    network, notifications, power, privacy, screenshots, scripts, stats, traffic, tray, updates,
-    weather, wyndow,
+    network, notifications, power, privacy, screenshots, scripts, self_update, stats, traffic,
+    tray, updates, weather, wyndow,
 };
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
@@ -51,6 +51,7 @@ pub struct Commands {
     pub dnd: Option<dnd::Commands>,
     pub notifications: Option<notifications::Commands>,
     pub updates: Option<updates::Commands>,
+    pub self_update: Option<self_update::Commands>,
 }
 
 /// Starts a polled provider, which waits until the screen asks for it.
@@ -182,6 +183,12 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         let (provider, handle) = updates::UpdatesProvider::new();
         start(host, Box::new(provider), tx, config);
         commands.updates = Some(handle);
+    }
+    // A debug build has nothing to be replaced with.
+    if config.widgets.updates.nutch.enabled && !cfg!(debug_assertions) {
+        let (provider, handle) = self_update::SelfUpdate::new();
+        start(host, Box::new(provider), tx, config);
+        commands.self_update = Some(handle);
     }
     // Popups for notifications stay away while Do not disturb is on.
     if (has_view(config, View::Tray) || controls) && config.widgets.tray.hook {

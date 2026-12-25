@@ -36,6 +36,7 @@ use nutch_core::notifications;
 use nutch_core::power::{self, Battery};
 use nutch_core::privacy::{self, Sensor};
 use nutch_core::provider::{Demand, Host};
+use nutch_core::self_update::{Moment, may_install};
 use nutch_core::sessions;
 #[cfg(debug_assertions)]
 use nutch_core::shape::Target;
@@ -46,6 +47,7 @@ use nutch_core::tokens::{self, Rgb};
 use nutch_core::updates::{self, Package, Source};
 use nutch_core::workspaces;
 use nutch_providers::audio;
+use nutch_providers::self_update;
 use nutch_providers::shell_icon;
 use nutch_providers::tray as tray_icons;
 use windows::System::DispatcherQueueController;
@@ -96,6 +98,10 @@ const CLAUDE: char = '\u{E99A}';
 /// have had time to answer too.
 const UPDATES_TIMER: usize = 9;
 const UPDATES_DELAY_MS: u32 = 90_000;
+/// One-shot controller timer that looks again whether an update of Nutch may be
+/// installed; armed only while one waits.
+const INSTALL_TIMER: usize = 15;
+const INSTALL_DELAY_MS: u32 = 600_000;
 /// The icon of pending updates.
 const DOWNLOAD: char = '\u{E896}';
 /// The icon of a layout switch.
@@ -248,6 +254,8 @@ struct App {
     dismissed: BTreeSet<u32>,
     /// The day the updates were last summed up.
     announced: Option<String>,
+    /// An update of Nutch is here and waits for a quiet moment.
+    update_ready: bool,
     /// The countdown to the next summary runs.
     summing: bool,
     /// The island taking typed text, and the window that has the keyboard.
@@ -616,6 +624,10 @@ impl App {
                 self.broadcast(Event::Escape);
                 system::open_overflow();
             }
+            Action::UpdateAll(Source::Nutch) => {
+                self.broadcast(Event::Escape);
+                self.update_nutch();
+            }
             Action::UpdateAll(source) => {
                 self.broadcast(Event::Escape);
                 let packages = self
@@ -746,7 +758,13 @@ impl App {
 
     /// Keeps what a source has to update.
     fn on_updates(&mut self, source: Source, packages: Vec<Package>) {
-        let pending = !packages.is_empty();
+        // One that installs by itself is announced once it has.
+        let own = source == Source::Nutch;
+        let quiet = own && self.updates_itself();
+        let pending = !packages.is_empty() && !quiet;
+        if own && packages.is_empty() {
+            self.update_ready = false;
+        }
         self.store.updates.insert(source, packages);
         self.refresh();
         let today = Local::now().date_naive().to_string();
@@ -756,14 +774,58 @@ impl App {
         }
     }
 
+    /// Whether new versions of Nutch install by themselves.
+    fn updates_itself(&self) -> bool {
+        self.config.widgets.updates.nutch.auto_install && self_update::from_setup()
+    }
+
+    /// Someone asked for the new version now.
+    fn update_nutch(&self) {
+        match &self.commands.self_update {
+            Some(commands) if self_update::from_setup() => commands.install(),
+            _ => system::open(nutch_core::self_update::PAGE),
+        }
+    }
+
+    /// Installs the update that waits, or looks again later.
+    fn install_when_quiet(&mut self) {
+        // Switched off meanwhile, it waits for a click.
+        if !self.update_ready || !self.updates_itself() {
+            return;
+        }
+        let shelf = &self.store.shelf;
+        let moment = Moment {
+            locked: self.locked,
+            idle_ms: system::idle_ms(),
+            call: self.store.call.is_some(),
+            fullscreen: system::fullscreen(),
+            timer: self.store.timer.is_active(),
+            files: self.copying.is_some()
+                || self.dragging
+                || self.dragging_out
+                || !self.store.phone.transfers.is_empty()
+                || (!self.config.widgets.shelf.persist && !shelf.is_empty()),
+        };
+        if !may_install(&moment) {
+            self.arm(INSTALL_TIMER, INSTALL_DELAY_MS);
+            return;
+        }
+        self.update_ready = false;
+        if let Some(commands) = &self.commands.self_update {
+            commands.install();
+        }
+    }
+
     /// Sums up the pending updates, the first time of the day.
     fn announce_updates(&mut self) {
         self.summing = false;
         let today = Local::now().date_naive().to_string();
+        let quiet = self.updates_itself();
         let text = updates::summary(
             self.store
                 .updates
                 .iter()
+                .filter(|(source, _)| **source != Source::Nutch || !quiet)
                 .map(|(source, list)| (source, list.len())),
         );
         if text.is_empty() {
@@ -2053,6 +2115,13 @@ impl App {
             Msg::Bluetooth(state) => self.on_bluetooth(state),
             Msg::Notifications(inbox) => self.on_notifications(inbox),
             Msg::Updates(source, packages) => self.on_updates(source, packages),
+            Msg::UpdateReady => {
+                self.update_ready = true;
+                self.install_when_quiet();
+            }
+            Msg::UpdateNote(text) => {
+                self.activity(Kind::UpdatesAvailable, nutch_core::self_update::note(text));
+            }
             Msg::Tray(icons) => {
                 self.store.tray = icons;
                 self.refresh();
@@ -2369,6 +2438,10 @@ impl App {
         if self.config.widgets.shelf.persist && !kept {
             shelf_files::save(&self.store.shelf);
         }
+        if !self.config.widgets.updates.nutch.enabled {
+            self.store.updates.remove(&Source::Nutch);
+            self.update_ready = false;
+        }
         // The audio provider starts afresh and says if a call is on.
         self.store.call = None;
         // So do the sources of the privacy dots, and what is on is not news.
@@ -2437,7 +2510,12 @@ impl App {
 
     fn session(&mut self, event: usize) {
         match event {
-            session_event::LOCKED => self.locked = true,
+            session_event::LOCKED => {
+                self.locked = true;
+                if self.update_ready {
+                    self.install_when_quiet();
+                }
+            }
             session_event::UNLOCKED => self.locked = false,
             session_event::DISPLAY_OFF => self.display_off = true,
             session_event::DISPLAY_ON => self.display_off = false,
@@ -2853,6 +2931,11 @@ impl App {
                 let _ = unsafe { KillTimer(controller, UPDATES_TIMER) };
                 self.announce_updates();
             }
+            INSTALL_TIMER => {
+                // SAFETY: this countdown fires once.
+                let _ = unsafe { KillTimer(controller, INSTALL_TIMER) };
+                self.install_when_quiet();
+            }
             LOCK_TIMER => {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, LOCK_TIMER) };
@@ -3005,6 +3088,7 @@ pub fn run(config: Config, config_error: Option<ConfigError>) -> Result<()> {
         pinned: None,
         typing: None,
         announced: None,
+        update_ready: false,
         summing: false,
         seen: BTreeSet::new(),
         looking: false,
@@ -3045,6 +3129,15 @@ pub fn run(config: Config, config_error: Option<ConfigError>) -> Result<()> {
 
     let tx = crate::bus::start(deliver)?;
     let _watcher = watch_config(&app.config, tx.clone());
+    let updated = match self_update::outcome() {
+        Some(Ok(version)) => Some(format!("Nutch was updated to {version}")),
+        Some(Err(version)) => Some(format!("Nutch {version} could not be installed")),
+        None => None,
+    };
+    if let Some(text) = updated {
+        log::info!("self update: {text}");
+        let _ = tx.send(Msg::UpdateNote(text));
+    }
     if let Some(err) = config_error {
         // Shown once the message loop runs; the receiver is there until then.
         let _ = tx.send(Msg::ConfigError(err));

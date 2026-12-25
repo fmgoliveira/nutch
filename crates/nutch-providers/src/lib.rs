@@ -37,6 +37,7 @@ pub mod privacy;
 pub mod processes;
 pub mod screenshots;
 pub mod scripts;
+pub mod self_update;
 pub mod shell_icon;
 pub mod stats;
 pub mod traffic;

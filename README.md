@@ -61,7 +61,7 @@ The island stays small while you work and grows when you rest the pointer on it.
 
 Download `nutch-<version>-setup.exe` from [Releases](https://github.com/fmgoliveira/nutch/releases) and run it. It isn't signed by a publisher Windows knows, so SmartScreen may warn about it: choose "More info", then "Run anyway".
 
-It installs for your user alone, without administrator rights: it copies Nutch to `%LOCALAPPDATA%\Programs\nutch`, lists it in Settings > Apps and the Start menu, starts it with Windows and starts it now. To update, run the installer of the newer version; your settings stay.
+It installs for your user alone, without administrator rights: it copies Nutch to `%LOCALAPPDATA%\Programs\nutch`, lists it in Settings > Apps and the Start menu, starts it with Windows and starts it now. It looks for a new version on GitHub once a day and installs it while you are away; Settings > Widgets > Nutch updates turns either off. Running the installer of a newer version works too. Your settings stay.
 
 Notifications need one more step. The Inbox then says "Notifications are off. Click to allow them."; the click asks for administrator rights once, to trust the release's certificate, registers Nutch's package identity and restarts Nutch (see below for why). The identity stays through updates. If the weather says "Allow location", the click opens Windows' location settings: turn on location for desktop apps.
 

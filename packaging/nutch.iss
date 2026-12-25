@@ -86,7 +86,7 @@ Type: files; Name: "{app}\nutch_trayhook.old*"
 
 [Code]
 var
-  Fresh: Boolean;
+  Fresh, Replacing, Finished: Boolean;
 
 function IsFreshInstall: Boolean;
 begin
@@ -118,8 +118,22 @@ end;
 // An install made by install.ps1 has its own entry in the installed apps.
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if CurStep = ssInstall then
+    Replacing := True;
+  if CurStep = ssDone then
+    Finished := True;
   if CurStep = ssPostInstall then
     RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Nutch');
+end;
+
+// Nutch updates itself with a silent install. One that fails after closing the
+// island must not leave the user without it.
+procedure DeinitializeSetup;
+var
+  Code: Integer;
+begin
+  if Replacing and not Finished and WizardSilent then
+    Exec(ExpandConstant('{localappdata}\Programs\nutch\nutch.exe'), '', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
 // "Allow notifications" trusted the release's certificate for the whole machine;

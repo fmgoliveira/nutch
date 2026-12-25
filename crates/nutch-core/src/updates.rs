@@ -1,10 +1,12 @@
-//! Pending updates of winget, scoop and Windows Update: reading what their
+//! Pending updates of Nutch, winget, scoop and Windows Update: reading what their
 //! commands print, what is left out, and what "Update all" runs.
 
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Source {
+    /// Nutch itself, from its GitHub releases.
+    Nutch,
     Winget,
     Scoop,
     Windows,
@@ -13,6 +15,7 @@ pub enum Source {
 impl Source {
     pub fn name(self) -> &'static str {
         match self {
+            Source::Nutch => "Nutch",
             Source::Winget => "winget",
             Source::Scoop => "scoop",
             Source::Windows => "Windows Update",
@@ -236,7 +239,7 @@ pub fn script(source: Source, packages: &[Package], refused: Option<&str>) -> Op
         Source::Scoop => safe
             .map(|package| format!("scoop update '{}'", package.id))
             .collect(),
-        Source::Windows => Vec::new(),
+        Source::Nutch | Source::Windows => Vec::new(),
     };
     (!lines.is_empty()).then(|| {
         let event = done_event(source);

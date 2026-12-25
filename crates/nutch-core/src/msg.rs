@@ -37,6 +37,10 @@ pub enum Msg {
     Notifications(crate::notifications::Inbox),
     /// What one source has to update.
     Updates(crate::updates::Source, Vec<crate::updates::Package>),
+    /// Nutch's own update is here and checked, for when nobody is there.
+    UpdateReady,
+    /// A word on Nutch's own update.
+    UpdateNote(String),
     /// The Wi-Fi networks, while they are being looked at.
     WifiScan(crate::wifi::Scan),
     /// The paired and nearby devices, while they are being managed.

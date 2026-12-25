@@ -52,7 +52,11 @@ Windows must allow access to notifications (Settings > Privacy & security > Noti
 
 ## Updates
 
-`widgets.updates` has a block per source, each with `interval` (at least 5m) and `exclude`:
+`widgets.updates` has a block for Nutch itself and one per source.
+
+`widgets.updates.nutch` (D57) asks GitHub for the latest release, once per `interval` (at least 1h, 24h by default) and not in between; the answer is kept across restarts. `enabled: false` never asks. With `auto_install`, a new version is downloaded, checked against the SHA-256 GitHub publishes for it, and installed while nobody is there: the session is locked or nothing was touched for 5 minutes, with no call, fullscreen app, running timer or focus session, file transfer, or files on a shelf that is not kept. Nutch then restarts and says so in a popup. Without it, the Inbox shows the version and its button installs it. An update that did not work is not tried again by itself; the button still does. Only a Nutch installed with the setup program is replaced; for any other copy the button opens the download page.
+
+The sources each have `interval` (at least 5m) and `exclude`:
 
 - `winget`: `winget upgrade --include-unknown`; `exclude` takes ids or names.
 - `scoop`: `scoop update` (refreshes the buckets, upgrades nothing) and `scoop status`; held apps are left out; `exclude` takes names.
@@ -291,7 +295,7 @@ widgets:               # per-widget options; each widget issue defines its block
   weather: { units: metric, interval: 10m, location: auto }  # auto | { lat, lon, name }
   stats: { cpu_interval: 2s, ram_interval: 5s, gpu_interval: 2s, history: 60, disk_volumes: [C, D, E, F], gpus: [] }
   traffic: { interval: 1s }
-  updates: { winget: { interval: 4h, exclude: [Microsoft.Edge] }, scoop: { interval: 4h }, windows_update: { interval: 24h } }
+  updates: { nutch: { enabled: true, interval: 24h, auto_install: true }, winget: { interval: 4h, exclude: [Microsoft.Edge] }, scoop: { interval: 4h }, windows_update: { interval: 24h } }
   bluetooth: { aliases: { "DOQAUS LIFE 4": headphones, "Buds": headphones }, only_connected: true }
   privacy: { camera: true, microphone: true, ignore: [], slot: right }   # dots while an app uses either; slot: left | center | right
   hidden: []                     # widgets left off the closed island, e.g. [wifi]

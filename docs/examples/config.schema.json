@@ -284,6 +284,11 @@
           "interval": "1s"
         },
         "updates": {
+          "nutch": {
+            "enabled": true,
+            "interval": "24h",
+            "auto_install": true
+          },
           "winget": {
             "interval": "4h",
             "exclude": [
@@ -1101,6 +1106,11 @@
         "updates": {
           "$ref": "#/$defs/Updates",
           "default": {
+            "nutch": {
+              "enabled": true,
+              "interval": "24h",
+              "auto_install": true
+            },
             "winget": {
               "interval": "4h",
               "exclude": [
@@ -1825,6 +1835,14 @@
     "Updates": {
       "type": "object",
       "properties": {
+        "nutch": {
+          "$ref": "#/$defs/NutchUpdate",
+          "default": {
+            "enabled": true,
+            "interval": "24h",
+            "auto_install": true
+          }
+        },
         "winget": {
           "$ref": "#/$defs/Winget",
           "default": {
@@ -1847,6 +1865,28 @@
             "interval": "24h",
             "exclude": []
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "NutchUpdate": {
+      "description": "Nutch's own updates, from its GitHub releases (D57).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Off, GitHub is never asked.",
+          "type": "boolean",
+          "default": true
+        },
+        "interval": {
+          "description": "At least 1h.",
+          "$ref": "#/$defs/Duration",
+          "default": "24h"
+        },
+        "auto_install": {
+          "description": "Install while nobody is at the PC. Off, a click in the Inbox does.",
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false

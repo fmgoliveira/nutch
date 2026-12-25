@@ -13,6 +13,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 - Claude usage says when a limit will run out, if that is before it resets (`widgets.claude.forecast`, D51).
 - Login codes: a notification with a one-time code comes as a popup, and a click copies the code (activity `login.code`, D52).
 - A new screenshot comes out of the island: drag it anywhere, or click to put it on the shelf (`widgets.screenshots`, D53).
+- Nutch updates itself: it looks for a new version on GitHub once a day and installs it while you are away, or with a click in the Inbox (`widgets.updates.nutch`, D57). Copies that did not come from the installer are only told.
 
 ### Changed
 

@@ -871,6 +871,34 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
         );
         layout_labels(ui, w, state);
     });
+    section(ui, "Nutch updates", |ui| {
+        let nutch = &mut w.updates.nutch;
+        toggle(
+            ui,
+            '\u{E895}',
+            "Look for new versions",
+            "Asks GitHub; off, it is never asked",
+            &mut nutch.enabled,
+        );
+        if nutch.enabled {
+            divider(ui);
+            duration(
+                ui,
+                '\u{E916}',
+                "Look every",
+                "At least 1h",
+                &mut nutch.interval,
+            );
+            divider(ui);
+            toggle(
+                ui,
+                '\u{E896}',
+                "Install them by itself",
+                "While you are away; off, with a click in the Inbox. Only for a Nutch from the installer",
+                &mut nutch.auto_install,
+            );
+        }
+    });
     section(ui, "Update checks", |ui| {
         duration(
             ui,

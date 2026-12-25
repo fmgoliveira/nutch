@@ -1089,9 +1089,32 @@ impl Default for WindowsUpdate {
     }
 }
 
+/// Nutch's own updates, from its GitHub releases (D57).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct NutchUpdate {
+    /// Off, GitHub is never asked.
+    pub enabled: bool,
+    /// At least 1h.
+    pub interval: Dur,
+    /// Install while nobody is at the PC. Off, a click in the Inbox does.
+    pub auto_install: bool,
+}
+
+impl Default for NutchUpdate {
+    fn default() -> Self {
+        NutchUpdate {
+            enabled: true,
+            interval: Dur::secs(24 * 3600),
+            auto_install: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Updates {
+    pub nutch: NutchUpdate,
     pub winget: Winget,
     pub scoop: Scoop,
     pub windows_update: WindowsUpdate,

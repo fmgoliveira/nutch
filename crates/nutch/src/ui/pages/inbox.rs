@@ -625,7 +625,10 @@ fn draw(ctx: &Ctx, entry: &Entry, height: f32) -> Result<Drawn> {
         Entry::Updates(source, packages) => {
             let room = text_width(ctx, false) - button - size.padding;
             let title = ctx.paragraph(
-                &format!("{} \u{b7} {}", source.name(), packages.len()),
+                &match (source, packages.first()) {
+                    (Source::Nutch, Some(one)) => format!("Nutch {}", one.version),
+                    _ => format!("{} \u{b7} {}", source.name(), packages.len()),
+                },
                 TypeToken::Body,
                 ctx.primary(),
                 room,

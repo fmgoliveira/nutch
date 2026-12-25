@@ -19,6 +19,8 @@ log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ureq.workspace = true
+# Already there for TLS; checks the installer of an update.
+ring = "0.17"
 windows-core.workspace = true
 windows-collections.workspace = true
 windows = { workspace = true, features = [

@@ -11,6 +11,7 @@ use windows::Win32::System::Threading::{CREATE_NEW_CONSOLE, CREATE_NO_WINDOW};
 use crate::system;
 
 pub fn run(source: Source, packages: &[Package]) {
+    // Nutch's own has its own way; see `App::update_nutch`.
     if source == Source::Windows {
         system::open("ms-settings:windowsupdate");
         return;
