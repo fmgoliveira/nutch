@@ -2,7 +2,7 @@
 
 pub mod anim;
 pub mod draw;
-mod effect;
+pub mod effect;
 mod flare;
 pub mod glass;
 pub mod graphics;

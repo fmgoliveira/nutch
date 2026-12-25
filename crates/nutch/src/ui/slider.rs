@@ -96,7 +96,8 @@ impl Slider {
 
         let (thumb, lens) = if color.glass.touch.on() {
             let lens = Lens::new(ctx, parent, (left, middle), &values)?;
-            // The bar gives way as far as the glass is there.
+            // The bar gives way as far as the glass is there. What is empty of it
+            // starts at the edge: both are translucent and would add up.
             let half = format!("({} * glass.Scale.X * jelly.Scale.X)", lens.width / 2.0);
             let tuck = ctx.px(TUCK);
             let names: [(&str, &CompositionObject); 3] = [
@@ -113,9 +114,8 @@ impl Slider {
                 ),
                 &names,
             )?;
-            let from = format!(
-                "Clamp((at.thumb + {half} - {tuck}) * Min(glass.Opacity * 3, 1), 0, {width})"
-            );
+            let from =
+                format!("Clamp((at.thumb + {half}) * Min(glass.Opacity * 3, 1), 0, {width})");
             anim::bind(&track.geometry, "Offset.X", &from, &names)?;
             anim::bind(
                 &track.geometry,
