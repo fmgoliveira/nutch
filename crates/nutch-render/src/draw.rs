@@ -310,6 +310,11 @@ impl Ring {
         self.value.SetTrimOffset(0.0)
     }
 
+    /// Empties the ring from `fraction` in `duration_ms`, all in DWM.
+    pub fn drain(&self, fraction: f32, duration_ms: u64) -> Result<()> {
+        crate::anim::linear(&self.value, "TrimEnd", fraction, 0.0, duration_ms)
+    }
+
     pub fn set(&self, fraction: f32, color: Rgb) -> Result<()> {
         self.value.SetTrimEnd(fraction.clamp(0.0, 1.0))?;
         self.brush.SetColor(crate::opaque(color))

@@ -825,7 +825,12 @@ impl IslandWindow {
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
         let compact = self.content.as_ref()?.compact.tick(&ctx);
         // The open Claude view counts minutes, the Call view seconds.
+        let timer = self
+            .shows_timer(ctx.config)
+            .then(|| ctx.store.timer.tick(crate::app::timer_now()))
+            .flatten();
         compact
+            .max(timer)
             .max(self.showing(View::Claude).then_some(Tick::Minute))
             .max(self.showing(View::Call).then_some(Tick::Second))
     }
@@ -1047,6 +1052,14 @@ impl IslandWindow {
             && [&slots.left, &slots.center, &slots.right]
                 .into_iter()
                 .any(|slot| slot.iter().any(|widget| widget == name))
+    }
+
+    /// Whether the time left of a timer is on screen: in the chip or in its
+    /// view.
+    pub fn shows_timer(&self, config: &Config) -> bool {
+        let chip = matches!(self.state.visible(), Visible::Compact | Visible::Peek)
+            && !config.widgets.hidden.iter().any(|hidden| hidden == "timer");
+        config.widgets.timer.enabled && (chip || self.showing(View::Timer))
     }
 
     pub fn expanded(&self) -> bool {
