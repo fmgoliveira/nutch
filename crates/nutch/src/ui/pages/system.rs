@@ -4,7 +4,7 @@
 
 use chrono::Utc;
 use nutch_core::action::Action;
-use nutch_core::claude::until;
+use nutch_core::claude::{forecast, until};
 use nutch_core::config::{Render, View};
 use nutch_core::gpu::Fan;
 use nutch_core::hit::Button;
@@ -395,11 +395,13 @@ fn script(ctx: &Ctx, id: &str) -> Content {
     }
 }
 
-/// Every limit with its use and the time until it starts over.
+/// Every limit with its use and the time until it starts over, or until it runs
+/// out where that comes first.
 fn claude(ctx: &Ctx) -> Content {
     let usage = ctx.store.claude.as_ref();
     let stale = usage.is_some_and(|usage| usage.stale);
     let now = Utc::now();
+    let forecasts = ctx.config.widgets.claude.forecast;
     let lines = usage
         .and_then(|usage| usage.record.as_ref())
         .map(|record| {
@@ -407,7 +409,11 @@ fn claude(ctx: &Ctx) -> Content {
                 .limits()
                 .map(|(name, limit)| Line {
                     label: name.to_owned(),
-                    note: until(limit.resets_at.as_deref(), now).unwrap_or_default(),
+                    note: forecasts
+                        .then(|| forecast(limit, name, stale, now))
+                        .flatten()
+                        .or_else(|| until(limit.resets_at.as_deref(), now))
+                        .unwrap_or_default(),
                     value: format!("{:.0}%", limit.percent),
                     level: level(limit.percent, &ctx.tokens.color.thresholds),
                     meter: Some(limit.percent / 100.0),
