@@ -22,6 +22,7 @@ mod iphone;
 mod job;
 pub mod komorebi;
 pub mod media;
+mod mixer;
 pub mod network;
 pub mod notifications;
 mod nvml;

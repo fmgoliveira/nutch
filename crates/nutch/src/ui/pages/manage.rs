@@ -14,6 +14,7 @@ use nutch_core::wifi;
 use super::sheet::{
     CONNECT, Cell, DISCONNECT, Hit, LOCKED, NO, PAIR, REMOVE, Row, Sheet, YES, grid,
 };
+use crate::hud;
 use crate::ui::Ctx;
 
 const WIFI: char = '\u{E701}';
@@ -88,11 +89,11 @@ impl Manage {
     }
 
     /// What to tell the providers when it opens.
-    pub fn opened(&self) -> Option<Action> {
+    pub fn opened(&self, ctx: &Ctx) -> Option<Action> {
         match self.kind {
             Kind::Wifi => Some(Action::Wifi(wifi::Command::Scan)),
             Kind::Bluetooth => Some(Action::Bluetooth(bluetooth::Command::Watch(true))),
-            Kind::Ethernet | Kind::Devices(_) | Kind::Tray => None,
+            kind => watches_apps(ctx, kind).then_some(Action::WatchApps(true)),
         }
     }
 
@@ -373,6 +374,12 @@ impl Manage {
             }
             (Hit::Row(key), Kind::Bluetooth) => self.device(ctx, &key, None),
             (Hit::Button(key, button), Kind::Bluetooth) => self.device(ctx, &key, Some(button)),
+            (Hit::Mute(key), Kind::Devices(_)) => {
+                match ctx.store.app_volumes.iter().find(|app| app.key == key) {
+                    Some(app) => Outcome::Do(Action::AppMute(key, !app.level.muted)),
+                    None => Outcome::Nothing,
+                }
+            }
             (Hit::Row(key), Kind::Devices(_)) => match key.strip_prefix("d:") {
                 Some(id) => Outcome::DoAndClose(Action::AudioDevice(id.to_owned())),
                 None => Outcome::Nothing,
@@ -547,7 +554,14 @@ fn ethernet(ctx: &Ctx) -> Sheet {
     }
 }
 
-/// The outputs or microphones, the one in use ticked.
+/// Whether a grown control lists the volumes of the apps: the output devices,
+/// unless `widgets.controls.app_volumes` is off.
+pub fn watches_apps(ctx: &Ctx, kind: Kind) -> bool {
+    kind == Kind::Devices(Slider::Volume) && ctx.config.widgets.controls.app_volumes
+}
+
+/// The outputs or microphones, the one in use ticked, and under the outputs
+/// the volume of each app.
 fn devices(ctx: &Ctx, slider: Slider) -> Sheet {
     let devices = &ctx.store.devices;
     let (list, current, icon, title) = if slider == Slider::Mic {
@@ -555,7 +569,7 @@ fn devices(ctx: &Ctx, slider: Slider) -> Sheet {
     } else {
         (&devices.outputs, &devices.output, SPEAKER, "Output")
     };
-    let rows = list
+    let mut rows: Vec<Row> = list
         .iter()
         .map(|device| {
             let chosen = current.as_deref() == Some(device.id.as_str());
@@ -569,6 +583,16 @@ fn devices(ctx: &Ctx, slider: Slider) -> Sheet {
             }
         })
         .collect();
+    if watches_apps(ctx, Kind::Devices(slider)) && !ctx.store.app_volumes.is_empty() {
+        rows.push(Row::Section("Apps".to_owned()));
+        rows.extend(ctx.store.app_volumes.iter().map(|app| Row::Level {
+            key: app.key.clone(),
+            icon: hud::volume(app.level),
+            title: app.name.clone(),
+            percent: app.level.percent,
+            muted: app.level.muted,
+        }));
+    }
     Sheet {
         view: false,
         back: true,
