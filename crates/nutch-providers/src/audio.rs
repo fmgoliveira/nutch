@@ -46,6 +46,11 @@ pub enum Command {
     SetDefault(String),
     /// Mutes the microphones the call captures from.
     SetCallMute(bool),
+    /// Follow the volumes of the apps, or stop.
+    WatchApps(bool),
+    /// The volume of an app by its key, 0 to 100.
+    SetAppVolume(String, u8),
+    SetAppMute(String, bool),
 }
 
 pub(crate) enum Signal {
@@ -435,6 +440,7 @@ fn run(
                         watch.set_mute(muted);
                     }
                 }
+                Command::WatchApps(_) | Command::SetAppVolume(..) | Command::SetAppMute(..) => {}
             },
             Ok(Signal::Stop) | Err(RecvTimeoutError::Disconnected) => break,
         }

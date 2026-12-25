@@ -66,6 +66,9 @@ activities:            # per activity kind: enabled, duration, priority
   power.low:           { enabled: true, duration: 4.0s, priority: 5, at: [20, 10] }
   claude.threshold:    { enabled: true, duration: 3.0s, priority: 4, at: [80, 95] }
   notification:        { enabled: true, duration: 4.0s, priority: 4 }
+  login.code:          { enabled: true, duration: 10s, priority: 4 }    # a one-time code in a notification; a click copies it
+  screenshot.taken:    { enabled: true, duration: 6s, priority: 4 }
+  timer.done:          { enabled: true, duration: 10s, priority: 5 }
   phone.notification:  { enabled: true, duration: 4.0s, priority: 4 }   # what the linked phone shows
   phone.low:           { enabled: true, duration: 4.0s, priority: 5, at: [20] }
   phone.call:          { enabled: true, duration: 10s, priority: 5 }
@@ -94,7 +97,7 @@ widgets:               # per-widget options; each widget issue defines its block
     show: dots                    # dots | names (unnamed workspaces go by their number, from 1)
     hide_empty_workspaces: false  # the displayed and focused ones stay
     mark_occupied: false          # workspaces with windows drawn brighter than empty ones
-  claude: { interval: 60s, cache_ttl: 120s, ring: five_hour, thresholds: [80, 95] }
+  claude: { interval: 60s, cache_ttl: 120s, ring: five_hour, thresholds: [80, 95], forecast: true }   # forecast: when a limit will run out, if before its reset
   weather: { units: metric, interval: 10m, location: auto }  # auto | { lat, lon, name }
   stats: { cpu_interval: 2s, ram_interval: 5s, gpu_interval: 2s, history: 60, disk_volumes: [C, D, E, F], gpus: [] }
   traffic: { interval: 1s }
@@ -115,6 +118,17 @@ widgets:               # per-widget options; each widget issue defines its block
     toggles: [wifi, bluetooth, dnd, mic_mute]
     sliders: [volume, brightness, mic]
     power: [lock, sleep, restart, shutdown]
+    app_volumes: true             # the volume of each app under the output devices
+    brightness: island            # island | all, the monitors the slider moves
+  codes: { enabled: true }        # one-time codes in notifications as a popup to copy from
+  screenshots: { enabled: true, folder: "" }   # a popup to drag a new screenshot from; empty = Windows' Screenshots folder
+  timer:                          # the Timer view and focus mode
+    enabled: true
+    presets: [5m, 10m, 25m]       # at most four
+    focus: 25m
+    break: 5m
+    focus_dnd: true               # Do not disturb during a focus session
+    sound: true                   # at the end
   phone:                         # the linked phone, see "Phone"
     enabled: true                # nothing runs until a phone is linked
     name: ""                     # this PC on the phone; empty = the computer's name

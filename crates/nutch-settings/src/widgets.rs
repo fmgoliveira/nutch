@@ -15,9 +15,10 @@ use crate::fields::{duration, levels, list, note, split, text, typed};
 use crate::theme;
 
 /// The widgets that can be left off the closed island.
-const HIDEABLE: [(&str, &str, char); 13] = [
+const HIDEABLE: [(&str, &str, char); 14] = [
     ("call", "Call timer", '\u{E717}'),
     ("privacy", "Privacy dots", '\u{E722}'),
+    ("timer", "Timer", '\u{E916}'),
     ("shelf", "File shelf", '\u{E7B8}'),
     ("workspaces", "Workspaces", '\u{E8A9}'),
     ("media", "Media bars", '\u{E8D6}'),
@@ -198,6 +199,88 @@ fn privacy(ui: &mut Ui, widgets: &mut Widgets) {
         "Unless the Layout page places them",
         &mut privacy.slot,
     );
+}
+
+/// One-time codes in notifications.
+fn codes(ui: &mut Ui, widgets: &mut Widgets) {
+    toggle(
+        ui,
+        '\u{E8D7}',
+        "Offer codes to copy",
+        "A notification with a one-time code comes as a popup; a click copies it",
+        &mut widgets.codes.enabled,
+    );
+}
+
+fn screenshots(ui: &mut Ui, widgets: &mut Widgets) {
+    let shots = &mut widgets.screenshots;
+    toggle(
+        ui,
+        '\u{E722}',
+        "Show new screenshots",
+        "Drag one out of the popup, or click to put it on the shelf",
+        &mut shots.enabled,
+    );
+    divider(ui);
+    text(
+        ui,
+        '\u{E8B7}',
+        "Folder",
+        "Where they are saved; empty for Windows' own",
+        &mut shots.folder,
+        300.0,
+    );
+}
+
+fn timer(ui: &mut Ui, widgets: &mut Widgets) {
+    let timer = &mut widgets.timer;
+    toggle(
+        ui,
+        '\u{E916}',
+        "Timer",
+        "The Timer view, and the time left beside the clock",
+        &mut timer.enabled,
+    );
+    divider(ui);
+    row(
+        ui,
+        '\u{E916}',
+        "Presets",
+        "Up to four, such as 5m, 1h",
+        |ui| {
+            typed(
+                ui,
+                "timer presets",
+                &mut timer.presets,
+                220.0,
+                |presets| {
+                    let words: Vec<String> = presets.iter().map(Dur::to_string).collect();
+                    words.join(", ")
+                },
+                |text| {
+                    let presets: Option<Vec<Dur>> = split(text)
+                        .iter()
+                        .map(|word| Dur::parse(word).ok())
+                        .collect();
+                    presets.filter(|presets| presets.len() <= 4)
+                },
+            );
+        },
+    );
+    divider(ui);
+    duration(ui, '\u{E708}', "Focus for", "", &mut timer.focus);
+    divider(ui);
+    duration(ui, '\u{EC32}', "Break of", "", &mut timer.rest);
+    divider(ui);
+    toggle(
+        ui,
+        '\u{E708}',
+        "Do not disturb during focus",
+        "It goes back to what it was afterwards",
+        &mut timer.focus_dnd,
+    );
+    divider(ui);
+    toggle(ui, '\u{E767}', "Sound at the end", "", &mut timer.sound);
 }
 
 /// Claude Code's sessions: the rows, and the hooks that feed them.
@@ -722,6 +805,14 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
         row(ui, '\u{E7BA}', "Warn at", "Percent, with commas", |ui| {
             levels(ui, "claude levels", &mut w.claude.thresholds);
         });
+        divider(ui);
+        toggle(
+            ui,
+            '\u{E916}',
+            "Forecast",
+            "When a limit will run out, if before it starts over",
+            &mut w.claude.forecast,
+        );
     });
     section(ui, "System view", |ui| {
         duration(ui, '\u{EEA1}', "CPU every", "", &mut w.stats.cpu_interval);
@@ -905,10 +996,30 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
                 list(ui, name, value, 300.0);
             });
         }
+        toggle(
+            ui,
+            '\u{E767}',
+            "Volume of each app",
+            "Under the output devices",
+            &mut w.controls.app_volumes,
+        );
+        divider(ui);
+        choice(
+            ui,
+            '\u{E706}',
+            "Brightness slider moves",
+            "The monitor its island is on, or all of them",
+            &mut w.controls.brightness,
+        );
     });
     section(ui, "Claude Code", |ui| sessions(ui, config, state));
     section(ui, "Calls", |ui| call(ui, &mut config.widgets));
     section(ui, "Privacy dots", |ui| privacy(ui, &mut config.widgets));
     section(ui, "File shelf", |ui| shelf(ui, &mut config.widgets));
+    section(ui, "Timer and focus", |ui| timer(ui, &mut config.widgets));
+    section(ui, "Login codes", |ui| codes(ui, &mut config.widgets));
+    section(ui, "Screenshots", |ui| {
+        screenshots(ui, &mut config.widgets);
+    });
     scripts(ui, config);
 }

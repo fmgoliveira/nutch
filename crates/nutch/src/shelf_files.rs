@@ -244,9 +244,9 @@ pub fn save_virtual(files: Vec<Virtual>, shelf: &Shelf, max_mb: u64, tx: Sender<
 }
 
 /// Drags `paths` out of `window`, which holds the pressed button. Returns
-/// whether the target moved them. Runs a message loop of its own, so the
+/// whether the target moved them, which `copy_only` does not let it. Runs a message loop of its own, so the
 /// application must not be borrowed.
-pub fn drag_out(window: HWND, paths: &[String]) -> windows::core::Result<bool> {
+pub fn drag_out(window: HWND, paths: &[String], copy_only: bool) -> windows::core::Result<bool> {
     let mut lists: Vec<*mut ITEMIDLIST> = Vec::with_capacity(paths.len());
     let result = (|| {
         for path in paths {
@@ -260,12 +260,12 @@ pub fn drag_out(window: HWND, paths: &[String]) -> windows::core::Result<bool> {
         unsafe {
             let items = SHCreateShellItemArrayFromIDLists(&borrowed)?;
             let data: IDataObject = items.BindToHandler(None, &BHID_DataObject)?;
-            let effect = SHDoDragDrop(
-                Some(window),
-                &data,
-                None,
-                DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK,
-            )?;
+            let allowed = if copy_only {
+                DROPEFFECT_COPY
+            } else {
+                DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK
+            };
+            let effect = SHDoDragDrop(Some(window), &data, None, allowed)?;
             Ok(effect == DROPEFFECT_MOVE)
         }
     })();

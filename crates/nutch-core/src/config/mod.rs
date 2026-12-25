@@ -307,6 +307,8 @@ pub enum View {
     Apps,
     /// The linked phone.
     Phone,
+    /// The timer and focus mode.
+    Timer,
 }
 
 /// What there is to show right now, which decides the views offered.
@@ -322,13 +324,16 @@ pub struct Present {
     pub shelf: bool,
     /// A phone is paired, or being paired.
     pub phone: bool,
+    /// `widgets.timer` is on.
+    pub timer: bool,
 }
 
 /// The views an island offers right now. While no player has anything loaded,
 /// Home shows the month, so the Calendar view beside it is left out. The
 /// Controls view holds the tray, so a Tray view beside it is left out too.
 /// The Phone, Shelf and Claude views exist only while there is a linked phone,
-/// files or a session, and then also in a profile that does not list them, after the others. So
+/// files or a session, and then also in a profile that does not list them, after the others. The
+/// Timer view is there, before those, unless `widgets.timer` is off. So
 /// does the Call view while a call is on, but before the others. A view in
 /// `hidden` is left out.
 pub fn shown_views(views: &[View], hidden: &[View], present: Present) -> Vec<View> {
@@ -343,7 +348,11 @@ pub fn shown_views(views: &[View], hidden: &[View], present: Present) -> Vec<Vie
         .filter(|&view| view != View::Call || present.call)
         .filter(|&view| view != View::Shelf || present.shelf)
         .filter(|&view| view != View::Phone || present.phone)
+        .filter(|&view| view != View::Timer || present.timer)
         .collect();
+    if present.timer && !shown.contains(&View::Timer) {
+        shown.push(View::Timer);
+    }
     if present.phone && !shown.contains(&View::Phone) {
         shown.push(View::Phone);
     }
@@ -361,7 +370,13 @@ pub fn shown_views(views: &[View], hidden: &[View], present: Present) -> Vec<Vie
 }
 
 /// The views that come on their own while they have something to show.
-pub const OWN_VIEWS: [View; 4] = [View::Call, View::Phone, View::Shelf, View::Claude];
+pub const OWN_VIEWS: [View; 5] = [
+    View::Call,
+    View::Timer,
+    View::Phone,
+    View::Shelf,
+    View::Claude,
+];
 
 impl Profile {
     /// The views in the order they would show with everything present.
@@ -371,7 +386,7 @@ impl Profile {
         if !views.contains(&View::Call) {
             views.insert(0, View::Call);
         }
-        for view in [View::Phone, View::Shelf, View::Claude] {
+        for view in [View::Timer, View::Phone, View::Shelf, View::Claude] {
             if !views.contains(&view) {
                 views.push(view);
             }
@@ -401,7 +416,7 @@ pub struct Profile {
     pub compact: CompactSlots,
     pub views: Vec<View>,
     /// Views never shown here, for those that come on their own: `call`,
-    /// `phone`, `shelf` and `claude`.
+    /// `timer`, `phone`, `shelf` and `claude`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hidden_views: Vec<View>,
 }
@@ -510,6 +525,14 @@ pub struct Activities {
     #[serde(rename = "privacy.started")]
     pub privacy_started: ActivityOverride,
     pub notification: ActivityOverride,
+    /// A notification with a one-time code in it.
+    #[serde(rename = "login.code")]
+    pub login_code: ActivityOverride,
+    #[serde(rename = "screenshot.taken")]
+    pub screenshot_taken: ActivityOverride,
+    /// A timer, a focus session or its break ran out.
+    #[serde(rename = "timer.done")]
+    pub timer_done: ActivityOverride,
     #[serde(rename = "phone.notification")]
     pub phone_notification: ActivityOverride,
     #[serde(rename = "phone.low")]
@@ -645,6 +668,8 @@ pub struct Claude {
     pub cache_ttl: Dur,
     pub ring: ClaudeRing,
     pub thresholds: Vec<u8>,
+    /// Say when a limit will run out, where that is before it starts over.
+    pub forecast: bool,
     pub sessions: ClaudeSessions,
 }
 
@@ -841,6 +866,68 @@ impl Default for Privacy {
     }
 }
 
+/// The popup of a one-time code in a notification (D52).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Codes {
+    pub enabled: bool,
+}
+
+impl Default for Codes {
+    fn default() -> Self {
+        Codes { enabled: true }
+    }
+}
+
+/// The popup of a new screenshot (D53).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Screenshots {
+    pub enabled: bool,
+    /// Where screenshots are saved; empty for Windows' Screenshots folder.
+    pub folder: String,
+}
+
+impl Default for Screenshots {
+    fn default() -> Self {
+        Screenshots {
+            enabled: true,
+            folder: String::new(),
+        }
+    }
+}
+
+/// The timer and focus mode (D54). Off, there is no Timer view or chip.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Timer {
+    pub enabled: bool,
+    /// Lengths to start with one click, at most four.
+    pub presets: Vec<Dur>,
+    pub focus: Dur,
+    /// The break offered after a focus session.
+    #[serde(rename = "break")]
+    pub rest: Dur,
+    /// Do not disturb is on during a focus session.
+    pub focus_dnd: bool,
+    /// Windows' notification sound at the end.
+    pub sound: bool,
+}
+
+impl Default for Timer {
+    fn default() -> Self {
+        let minutes = |minutes: u64| Dur::secs(minutes * 60);
+        Timer {
+            enabled: true,
+            presets: vec![minutes(5), minutes(10), minutes(25)],
+            focus: minutes(25),
+            rest: minutes(5),
+            focus_dnd: true,
+            sound: true,
+        }
+    }
+}
+
 /// Claude Code's sessions, fed by its hooks (D27).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -869,6 +956,7 @@ impl Default for Claude {
             cache_ttl: Dur::secs(120),
             ring: ClaudeRing::FiveHour,
             thresholds: vec![80, 95],
+            forecast: true,
             sessions: ClaudeSessions::default(),
         }
     }
@@ -1046,6 +1134,21 @@ pub struct Controls {
     pub toggles: Vec<String>,
     pub sliders: Vec<String>,
     pub power: Vec<String>,
+    /// The volume of each app under the output devices.
+    pub app_volumes: bool,
+    /// Which monitors the brightness slider moves.
+    pub brightness: BrightnessOf,
+}
+
+/// The monitors a brightness slider belongs to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum BrightnessOf {
+    /// The one its island is on.
+    #[default]
+    Island,
+    /// Every monitor that can be set.
+    All,
 }
 
 impl Default for Controls {
@@ -1054,6 +1157,8 @@ impl Default for Controls {
             toggles: names(&["wifi", "bluetooth", "dnd", "mic_mute"]),
             sliders: names(&["volume", "brightness", "mic"]),
             power: names(&["lock", "sleep", "restart", "shutdown"]),
+            app_volumes: true,
+            brightness: BrightnessOf::Island,
         }
     }
 }
@@ -1182,6 +1287,9 @@ pub struct Widgets {
     pub claude: Claude,
     pub call: Call,
     pub privacy: Privacy,
+    pub codes: Codes,
+    pub screenshots: Screenshots,
+    pub timer: Timer,
     pub shelf: Shelf,
     pub phone: Phone,
     pub weather: Weather,
@@ -1250,7 +1358,7 @@ fn script_interval() -> Dur {
 }
 
 /// The widget names that are Nutch's own, which a script cannot take.
-pub const WIDGET_NAMES: [&str; 17] = [
+pub const WIDGET_NAMES: [&str; 18] = [
     "workspaces",
     "media",
     "active_window",
@@ -1263,6 +1371,7 @@ pub const WIDGET_NAMES: [&str; 17] = [
     "phone_battery",
     "phone_badge",
     "privacy",
+    "timer",
     "claude",
     "cpu",
     "ram",
@@ -1396,6 +1505,16 @@ impl Config {
             return Err(ConfigError::new(
                 "widgets.phone.drag: shelf and phone need different keys",
             ));
+        }
+        let timer = &self.widgets.timer;
+        if timer.presets.len() > 4 {
+            return Err(ConfigError::new("widgets.timer.presets takes at most four"));
+        }
+        let lengths = timer.presets.iter().chain([&timer.focus, &timer.rest]);
+        for length in lengths {
+            if !(1_000..=86_400_000).contains(&length.as_millis()) {
+                return Err(ConfigError::new("widgets.timer: a length is 1s to 24h"));
+            }
         }
         Hotkey::parse(&self.widgets.call.mute_hotkey).map_err(ConfigError::new)?;
         let sessions = &self.widgets.claude.sessions;

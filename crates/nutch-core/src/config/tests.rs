@@ -232,6 +232,7 @@ fn a_view_that_comes_on_its_own_can_be_hidden_and_shown_again() {
             View::Home,
             View::Tray,
             View::Controls,
+            View::Timer,
             View::Phone,
             View::Shelf,
             View::Claude
@@ -279,4 +280,22 @@ fn the_phone_view_comes_with_a_phone() {
     assert_eq!(shown, [View::Home, View::Controls, View::Phone]);
     let hidden = shown_views(&views, &[View::Phone], present(true));
     assert_eq!(hidden, views);
+}
+
+#[test]
+fn the_timer_view_goes_with_its_switch() {
+    let views = [View::Home, View::Controls];
+    let present = |timer| Present {
+        timer,
+        phone: true,
+        ..Present::default()
+    };
+    let shown = shown_views(&views, &[], present(true));
+    let own = [View::Timer, View::Phone];
+    assert_eq!(shown, [&views[..], &own[..]].concat());
+    let off = shown_views(&[View::Timer, View::Home], &[], present(false));
+    assert_eq!(off, [View::Home, View::Phone]);
+    assert!(Config::parse("widgets: { timer: { focus: 0s } }").is_err());
+    let five = "widgets: { timer: { presets: [1m, 2m, 3m, 4m, 5m] } }";
+    assert!(Config::parse(five).is_err());
 }

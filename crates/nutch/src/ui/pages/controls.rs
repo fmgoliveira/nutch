@@ -392,6 +392,8 @@ impl Square {
 
 struct Row {
     kind: Slider,
+    /// The device name of this island's monitor, which brightness is for.
+    device: String,
     area: Area,
     icon: TextVisual,
     glyph: Option<char>,
@@ -429,6 +431,7 @@ impl Row {
         }
         let mut row = Self {
             kind,
+            device: ctx.device.to_owned(),
             area,
             icon,
             glyph: None,
@@ -467,7 +470,7 @@ impl Row {
     fn action(&self, value: u8) -> Action {
         match self.kind {
             Slider::Volume => Action::Volume(value),
-            Slider::Brightness => Action::Brightness(value),
+            Slider::Brightness => Action::Brightness(self.device.clone(), value),
             Slider::Mic => Action::MicVolume(value),
         }
     }
@@ -503,7 +506,7 @@ fn level(ctx: &Ctx, kind: Slider) -> Option<Level> {
     match kind {
         Slider::Volume => ctx.store.audio.output,
         Slider::Mic => ctx.store.audio.input,
-        Slider::Brightness => ctx.store.brightness.map(|percent| Level {
+        Slider::Brightness => ctx.store.brightness_of(ctx.device).map(|percent| Level {
             percent,
             muted: false,
         }),

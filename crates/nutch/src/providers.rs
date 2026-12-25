@@ -10,8 +10,8 @@ use nutch_core::tokens;
 use crate::ui::pages::{inbox, tray as tray_view};
 use nutch_providers::{
     apps, audio, bluetooth, brightness, claude, disk, dnd, glazewm, gpu, hooks, komorebi, media,
-    network, notifications, power, privacy, scripts, stats, traffic, tray, updates, weather,
-    wyndow,
+    network, notifications, power, privacy, screenshots, scripts, stats, traffic, tray, updates,
+    weather, wyndow,
 };
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
@@ -195,10 +195,17 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         let provider = apps::AppsProvider::new(side);
         start_idle(host, Box::new(provider), tx, config);
     }
-    if toggle("dnd") || inbox {
+    let focus = config.widgets.timer.enabled && config.widgets.timer.focus_dnd;
+    if toggle("dnd") || inbox || focus {
         let (provider, handle) = dnd::DndProvider::new();
         start(host, Box::new(provider), tx, config);
         commands.dnd = Some(handle);
+    }
+    let shots = &config.activities.screenshot_taken;
+    if config.widgets.screenshots.enabled && shots.enabled.unwrap_or(true) {
+        let side = (crate::ui::activity::SHOT * scale).round() as u32;
+        let provider = screenshots::ScreenshotsProvider::new(side);
+        start(host, Box::new(provider), tx, config);
     }
     let activities = &config.activities;
     if controls

@@ -15,6 +15,7 @@ mod sheet;
 pub mod shelf;
 mod system;
 mod tile;
+mod timer;
 pub mod tray;
 mod weather;
 
@@ -117,5 +118,6 @@ pub fn create(ctx: &Ctx, view: View) -> Result<Box<dyn Page>> {
         View::Phone => Box::new(phone::Phone::new(ctx)?),
         View::Shelf => Box::new(shelf::Shelf::new(ctx)?),
         View::Apps => Box::new(apps::Apps::new(ctx)?),
+        View::Timer => Box::new(timer::Timer::new(ctx)?),
     })
 }

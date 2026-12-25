@@ -1,6 +1,8 @@
 //! The UI thread: dispatcher queue, compositor, island windows, message loop.
 
 mod phone;
+mod popups;
+mod timer;
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
@@ -159,6 +161,8 @@ struct DragOut {
     window: HWND,
     ids: Vec<u64>,
     paths: Vec<String>,
+    /// The target may not move the files away.
+    copy_only: bool,
 }
 
 /// The file drag over an island.
@@ -510,11 +514,25 @@ impl App {
                 self.audio(audio::Command::SetVolume(percent));
             }
             Action::MicVolume(percent) => self.audio(audio::Command::SetMicVolume(percent)),
-            Action::Brightness(percent) => {
+            Action::Brightness(device, percent) => {
                 if let Some(brightness) = &self.commands.brightness {
-                    brightness.set(percent);
+                    brightness.set(device, percent);
                 }
             }
+            Action::WatchApps(on) => {
+                self.audio(audio::Command::WatchApps(on));
+                if !on {
+                    self.store.app_volumes.clear();
+                }
+                self.refresh();
+            }
+            Action::AppVolume(key, percent) => {
+                self.audio(audio::Command::SetAppVolume(key, percent));
+            }
+            Action::AppMute(key, muted) => self.audio(audio::Command::SetAppMute(key, muted)),
+            Action::Timer(command) => self.timer_command(command),
+            Action::UsePopup => self.use_popup(),
+            Action::ClosePopup => self.close_popup(),
             Action::AudioDevice(id) => {
                 self.audio(audio::Command::SetDefault(id));
                 // The list closes now; the new device arrives on its own.
@@ -952,18 +970,27 @@ impl App {
         let items: Vec<_> = match armed.source {
             DragSource::All => shelf.items().to_vec(),
             DragSource::One(id) => shelf.get(id).cloned().into_iter().collect(),
+            DragSource::Shot => Vec::new(),
         };
         let Some(window) = self.islands.get(armed.island) else {
             return;
         };
-        if items.is_empty() {
+        let shot = (armed.source == DragSource::Shot)
+            .then(|| self.popup_shot())
+            .flatten();
+        if items.is_empty() && shot.is_none() {
             return;
         }
         self.drag_out = Some(DragOut {
+            copy_only: shot.is_some(),
             island: armed.island,
             window: window.hit.window().hwnd(),
             ids: items.iter().map(|item| item.id).collect(),
-            paths: items.into_iter().map(|item| item.path).collect(),
+            paths: items
+                .into_iter()
+                .map(|item| item.path)
+                .chain(shot)
+                .collect(),
         });
         self.dragging_out = true;
         self.event(armed.island, Event::ControlUsed);
@@ -971,6 +998,10 @@ impl App {
 
     fn dragged_out(&mut self, island: usize, ids: &[u64], moved: bool) {
         self.dragging_out = false;
+        // Only the popup's own drag has no ids.
+        if ids.is_empty() {
+            self.finish_popup(Kind::Screenshot);
+        }
         let rule = self.config.widgets.shelf.remove_on_drag_out;
         let left = self
             .store
@@ -1261,6 +1292,7 @@ impl App {
         self.mark_read();
         self.watch_shelf();
         self.watch_phone_view();
+        self.watch_popup();
     }
 
     fn broadcast(&mut self, event: Event) {
@@ -2024,6 +2056,16 @@ impl App {
                     );
                 }
             }
+            Msg::Monitors(panel, monitors) => {
+                self.store.panel = panel;
+                self.store.monitors = monitors;
+                self.refresh();
+            }
+            Msg::AppVolumes(volumes) => {
+                self.store.app_volumes = volumes;
+                self.refresh();
+            }
+            Msg::Screenshot(path, picture) => self.on_screenshot(path, picture),
             Msg::Cpu(percent, processor) => {
                 let length = self.config.widgets.stats.history as usize;
                 self.store.stats.cpu.push(percent, length);
@@ -2319,6 +2361,11 @@ impl App {
         self.refresh();
         let kind = self.scheduler.current().map(|activity| activity.kind);
         self.broadcast(Event::Activity(kind));
+        self.arm_activity();
+    }
+
+    /// Sets the countdown to the end of what shows.
+    fn arm_activity(&self) {
         let now = self.now_ms();
         // SAFETY: timers on our own window.
         unsafe {
@@ -2355,6 +2402,9 @@ impl App {
             self.update_demand();
             // Catches the clocks up, and stops or restarts their timer.
             self.refresh();
+            if !paused {
+                self.check_timer();
+            }
         }
     }
 
@@ -2764,6 +2814,11 @@ impl App {
                 self.watch_sessions();
             }
             phone::HOTSPOT_TIMER => self.hotspot_timeout(),
+            timer::TIMER_END => {
+                // SAFETY: this countdown fires once.
+                let _ = unsafe { KillTimer(controller, timer::TIMER_END) };
+                self.check_timer();
+            }
             phone::PAIRING_TIMER => self.pairing_over(),
             ACTIVITY_TIMER => {
                 let now = self.now_ms();
@@ -2978,7 +3033,7 @@ fn message_loop() -> Result<()> {
         let consumed = with_app(|app| app.window_message(&message)) == Some(true);
         // Run here: a drag runs a message loop of its own.
         if let Some(drag) = with_app(|app| app.drag_out.take()).flatten() {
-            let moved = shelf_files::drag_out(drag.window, &drag.paths)
+            let moved = shelf_files::drag_out(drag.window, &drag.paths, drag.copy_only)
                 .inspect_err(|err| log::warn!("drag: {err}"))
                 .unwrap_or(false);
             with_app(|app| app.dragged_out(drag.island, &drag.ids, moved));

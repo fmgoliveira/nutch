@@ -45,8 +45,15 @@ pub enum Msg {
     Tray(std::sync::Arc<Vec<crate::tray::Icon>>),
     /// The open app windows, while the Apps view is on screen.
     Apps(Arc<crate::apps::Apps>),
-    /// The panel brightness, and whether it is a change.
+    /// The internal panel's brightness, and whether it is a change.
     Brightness(u8, bool),
+    /// The device name of the internal panel's monitor, if one is known, and
+    /// the brightness of each external monitor that can be set.
+    Monitors(Option<String>, std::collections::BTreeMap<String, u8>),
+    /// The volumes of the apps, while they are followed.
+    AppVolumes(Vec<crate::store::AppVolume>),
+    /// A screenshot was saved here, with a small picture of it.
+    Screenshot(String, Option<Arc<crate::store::Pixels>>),
     /// The battery, or `None` without one.
     Battery(Option<Battery>),
     Network(Network),

@@ -23,6 +23,8 @@ const DROP: char = '\u{E896}';
 const PHONE: char = '\u{E8EA}';
 /// `docs/DESIGN.md#components`: the diameter of a meter ring.
 const RING: f32 = 14.0;
+/// The largest side of a screenshot's picture.
+pub const SHOT: f32 = 48.0;
 /// `docs/DESIGN.md#privacy-dots`: the diameter of a dot.
 const DOT: f32 = 6.0;
 
@@ -63,10 +65,26 @@ impl ActivityView {
             Payload::Drop { .. }
             | Payload::Note { body: Some(_), .. }
             | Payload::Card { body: Some(_), .. }
+            | Payload::Code { .. }
+            | Payload::Shot { .. }
             | Payload::Toast { .. } => size.height_double,
             Payload::Uses(ref rows) if rows.len() > 1 => size.height_double,
             _ => size.height_single,
         }
+    }
+
+    /// One centered line.
+    fn line(&self, ctx: &Ctx, text: &str) -> Result<()> {
+        let size = self.root.Size()?;
+        let room = (size.X - 2.0 * ctx.px(ctx.tokens.island.padding)) / ctx.scale;
+        let words = ctx.label(text, TypeToken::Body, ctx.primary(), Some(room))?;
+        let (width, height) = words.size();
+        place(
+            words.visual(),
+            ((size.X - width) / 2.0).round(),
+            (size.Y - height) / 2.0,
+        )?;
+        self.root.Children()?.InsertAtTop(words.visual())
     }
 
     /// Shows `activity`, rebuilding only when it changed.
@@ -103,6 +121,11 @@ impl ActivityView {
         self.root.Children()?.RemoveAll()?;
         let padding = ctx.px(ctx.tokens.island.padding);
         match &activity.payload {
+            Payload::Code { from, copied, .. } => {
+                let text = if *copied { "Copied" } else { from };
+                self.line(ctx, text)?;
+            }
+            Payload::Shot { .. } => self.line(ctx, "Screenshot")?,
             Payload::Drop { files, over, to } => {
                 let t = &ctx.tokens;
                 if *over {

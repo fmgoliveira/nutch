@@ -32,6 +32,7 @@ mod poll;
 pub mod power;
 pub mod privacy;
 pub mod processes;
+pub mod screenshots;
 pub mod scripts;
 pub mod shell_icon;
 pub mod stats;

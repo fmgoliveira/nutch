@@ -13,6 +13,7 @@ mod privacy;
 mod script;
 mod shelf;
 mod stat;
+mod timer;
 mod workspaces;
 
 use nutch_core::action::Action;
@@ -76,6 +77,7 @@ pub fn create(ctx: &Ctx, name: &str) -> Option<Result<Box<dyn Item>>> {
         "battery" => Some(boxed(battery::BatteryItem::new(ctx))),
         "media" => Some(boxed(media::Bars::new(ctx))),
         "call" => Some(boxed(call::Chip::new(ctx))),
+        "timer" => Some(boxed(timer::Chip::new(ctx))),
         "privacy" => Some(boxed(privacy::Dots::new(ctx))),
         "shelf" => Some(boxed(shelf::Parked::new(ctx))),
         "claude" => Some(boxed(claude::Claude::new(ctx))),

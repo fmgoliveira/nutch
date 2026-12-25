@@ -113,6 +113,10 @@ impl Compact {
                 SlotName::Right => right.insert(0, call),
             }
         }
+        // The timer's chip stands beside the clock too, while a timer runs.
+        if ctx.config.widgets.timer.enabled && !listed("timer") {
+            center.push("timer".to_owned());
+        }
         // The shelf glyph joins the right of every profile that does not
         // place it itself.
         if !listed("shelf") {

@@ -27,8 +27,8 @@ enum Signal {
 pub struct Commands(Sender<Signal>);
 
 impl Commands {
-    /// Sets the brightness, 0 to 100.
-    pub fn set(&self, percent: u8) {
+    /// Sets the brightness of the monitor of this device name, 0 to 100.
+    pub fn set(&self, _device: String, percent: u8) {
         // The receiver only goes away on shutdown.
         let _ = self.0.send(Signal::Set(percent));
     }

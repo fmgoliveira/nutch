@@ -46,6 +46,8 @@ pub enum DragSource {
     All,
     /// One file, from its tile.
     One(u64),
+    /// The screenshot of the popup.
+    Shot,
 }
 
 /// `docs/DESIGN.md#call-mode`: the red of the stroke while a call is muted.
@@ -362,6 +364,7 @@ impl IslandWindow {
                 .drags(x, (shape.right - shape.left) as f32)
                 .then_some(DragSource::All),
             Visible::Expanded(_) => content.pager.drags(x, y).map(DragSource::One),
+            Visible::Activity(Kind::Screenshot) => Some(DragSource::Shot),
             _ => None,
         }
     }
@@ -894,6 +897,11 @@ impl IslandWindow {
     }
 
     /// Whether the pointer rests on a compact control.
+    /// Whether a popup that takes clicks shows.
+    pub fn interactive_popup(&self) -> bool {
+        matches!(self.state.visible(), Visible::Activity(kind) if kind.is_interactive())
+    }
+
     pub fn over_control(&mut self) -> bool {
         if self.state.visible() == Visible::Explain {
             return true;
@@ -985,9 +993,16 @@ impl IslandWindow {
         let visible = self.state.visible();
         let shape = self.hit_shape();
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        let popup = self.interactive_popup();
         let content = self.content.as_mut()?;
         if visible == Visible::Explain {
             return content.compact.click_explained(&ctx, button);
+        }
+        if popup {
+            return Some(match button {
+                Button::Left => Action::UsePopup,
+                Button::Right | Button::Middle => Action::ClosePopup,
+            });
         }
         match layer_for(visible) {
             LayerKind::Compact => content.compact.click(
@@ -1047,6 +1062,7 @@ fn present(shared: &Shared) -> Present {
         call: shared.store.call.is_some(),
         shelf: !shared.store.shelf.is_empty(),
         phone: shared.store.phone.is_present(),
+        timer: shared.config.widgets.timer.enabled,
     }
 }
 
