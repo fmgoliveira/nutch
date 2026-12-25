@@ -16,9 +16,12 @@ use nutch_core::accent;
 use nutch_core::action::Action;
 use nutch_core::activity::{DropTo, Kind, Payload, Scheduler};
 use nutch_core::bluetooth::{self, Bluetooth};
+use nutch_core::brightness::targets;
 use nutch_core::call::Call;
 use nutch_core::clock::{self, Tick};
-use nutch_core::config::{Config, HotkeyScope, Shape, View, WheelMonitor, WindowManager, file};
+use nutch_core::config::{
+    BrightnessOf, Config, HotkeyScope, Shape, View, WheelMonitor, WindowManager, file,
+};
 use nutch_core::fullscreen;
 use nutch_core::geometry::scale_for_dpi;
 use nutch_core::hit::{Button, PointerEvent};
@@ -515,6 +518,12 @@ impl App {
             }
             Action::MicVolume(percent) => self.audio(audio::Command::SetMicVolume(percent)),
             Action::Brightness(device, percent) => {
+                let all = self.config.widgets.controls.brightness == BrightnessOf::All;
+                let monitors = &mut self.store.monitors;
+                // Shown at once: the monitor takes a moment, and says nothing.
+                for name in targets(all, &device, self.store.panel.as_deref(), monitors).external {
+                    monitors.insert(name, percent);
+                }
                 if let Some(brightness) = &self.commands.brightness {
                     brightness.set(device, percent);
                 }
@@ -1664,6 +1673,9 @@ impl App {
         // The open windows are only followed while somebody looks at them.
         let apps = self.islands.iter().any(|w| w.showing(View::Apps));
         self.providers.set_demand("apps", wanted(apps));
+        // External monitors are read when their slider comes on screen.
+        let controls = self.controls_open();
+        self.providers.set_demand("brightness", wanted(controls));
         // What was only stored while unseen is drawn when it comes on screen.
         let seen = system || ring;
         if seen && !self.stats_seen {
@@ -2769,6 +2781,9 @@ impl App {
                 // SAFETY: stops the one-shot countdown on our own window.
                 if let Err(err) = unsafe { KillTimer(controller, REBUILD_TIMER) } {
                     log::warn!("KillTimer failed: {err}");
+                }
+                if let Some(brightness) = &self.commands.brightness {
+                    brightness.displays_changed();
                 }
                 self.rebuild();
             }

@@ -224,8 +224,13 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         start(host, Box::new(provider), tx, config);
     }
     if controls || activities.display_brightness.enabled.unwrap_or(true) {
-        let (provider, handle) = brightness::BrightnessProvider::new();
-        start(host, Box::new(provider), tx, config);
+        // Monitors over DDC/CI are only asked about where a slider shows them.
+        let sliders = &config.widgets.controls.sliders;
+        let slider = controls && sliders.iter().any(|name| name == "brightness");
+        let (provider, handle) = brightness::BrightnessProvider::new(slider);
+        // Started idle: the monitors are read while the view is looked at.
+        // The panel's events come either way.
+        start_idle(host, Box::new(provider), tx, config);
         commands.brightness = Some(handle);
     }
     let activities = &config.activities;

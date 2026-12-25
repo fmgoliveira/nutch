@@ -5,6 +5,7 @@ pub mod action;
 pub mod activity;
 pub mod apps;
 pub mod bluetooth;
+pub mod brightness;
 pub mod calendar;
 pub mod call;
 pub mod claude;
