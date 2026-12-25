@@ -18,6 +18,7 @@ use nutch_core::activity::{DropTo, Kind, Payload, Scheduler};
 use nutch_core::bluetooth::{self, Bluetooth};
 use nutch_core::call::Call;
 use nutch_core::clock::{self, Tick};
+use nutch_core::codes;
 use nutch_core::config::{Config, HotkeyScope, Shape, View, WheelMonitor, WindowManager, file};
 use nutch_core::fullscreen;
 use nutch_core::geometry::scale_for_dpi;
@@ -210,6 +211,8 @@ struct App {
     /// Where providers send; set once the bus is up.
     bus: Option<Sender<Msg>>,
     scheduler: Scheduler,
+    /// The code last offered, to tell its repeat.
+    codes: codes::Recent,
     expanded_input: Option<ExpandedInput>,
     win_events: Option<WinEvents>,
     drag_watch: Option<DragWatch>,
@@ -711,6 +714,9 @@ impl App {
             return;
         }
         for new in notifications::arrived(before.list(), inbox.list()) {
+            if self.offer_code(&new.title, &new.body, &new.app_name) {
+                continue;
+            }
             self.activity(
                 Kind::Notification,
                 Payload::Toast {
@@ -2956,6 +2962,7 @@ pub fn run(config: Config) -> Result<()> {
         dismissed: BTreeSet::new(),
         menu: None,
         scheduler: Scheduler::default(),
+        codes: codes::Recent::default(),
         privacy: privacy::Tracker::new(Instant::now()),
         expanded_input: None,
         win_events: None,

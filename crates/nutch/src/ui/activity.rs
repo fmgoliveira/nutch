@@ -122,9 +122,36 @@ impl ActivityView {
         self.root.Children()?.RemoveAll()?;
         let padding = ctx.px(ctx.tokens.island.padding);
         match &activity.payload {
-            Payload::Code { from, copied, .. } => {
-                let text = if *copied { "Copied" } else { from };
-                self.line(ctx, text)?;
+            Payload::Code { code, from, copied } => {
+                let room = size.X - 2.0 * padding;
+                let digits = ctx.label(
+                    &code.0,
+                    TypeToken::DisplayLg,
+                    ctx.primary(),
+                    Some(room / ctx.scale),
+                )?;
+                let what = if *copied { "Copied" } else { "Click to copy" };
+                let what = ctx.label(what, TypeToken::Caption, ctx.secondary(), None)?;
+                let gap = ctx.px(ctx.tokens.island.gap);
+                let left = (room - what.size().0 - gap) / ctx.scale;
+                let from = (!from.is_empty())
+                    .then(|| ctx.label(from, TypeToken::Caption, ctx.primary(), Some(left)))
+                    .transpose()?;
+                let under = from.as_ref().map_or(0.0, |from| from.size().0 + gap);
+                let (width, height) = digits.size();
+                let tight = ctx.px(ctx.tokens.space[0]);
+                let y = ((size.Y - height - tight - what.size().1) / 2.0).round();
+                let x = ((size.X - under - what.size().0) / 2.0).round();
+                let below = y + height + tight;
+                place(digits.visual(), ((size.X - width) / 2.0).round(), y)?;
+                place(what.visual(), x + under, below)?;
+                let children = self.root.Children()?;
+                children.InsertAtTop(digits.visual())?;
+                children.InsertAtTop(what.visual())?;
+                if let Some(from) = from {
+                    place(from.visual(), x, below)?;
+                    children.InsertAtTop(from.visual())?;
+                }
             }
             Payload::Shot { picture, .. } => {
                 // The picture keeps its shape inside a square of `SHOT`.

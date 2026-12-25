@@ -27,6 +27,7 @@ pub mod notifications;
 mod nvml;
 pub mod phone;
 mod phone_clipboard;
+pub use phone_clipboard::write as write_clipboard;
 mod policy;
 mod poll;
 pub mod power;
