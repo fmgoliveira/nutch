@@ -434,7 +434,7 @@ impl Ring {
     }
 }
 
-/// A large ring with round ends that fills clockwise from the top, its color
+/// A large ring with round ends, lit clockwise from the top, its color
 /// running from one end of the circle to the other.
 pub struct Dial {
     pub visual: ShapeVisual,

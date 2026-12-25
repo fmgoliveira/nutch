@@ -41,7 +41,7 @@ const DISC: f32 = 40.0;
 /// How much lighter the ring's far end is than its near one, and the least the
 /// near one is where a white window shows through the dial.
 const SHEEN: f32 = 0.22;
-const CLEAR: f32 = 0.72;
+const CLEAR: f32 = 0.80;
 /// The accent behind the dial.
 const LIGHT: f32 = 0.20;
 const UP: char = '\u{E70E}';
