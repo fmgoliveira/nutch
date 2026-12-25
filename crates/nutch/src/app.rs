@@ -1033,6 +1033,9 @@ impl App {
             self.shelf_changed(&left);
         }
         // The drag took the button's release and the pointer's leaving.
+        if let Some(window) = self.islands.get_mut(island) {
+            window.release();
+        }
         let outside = gestures::cursor().is_some_and(|(x, y)| {
             self.islands
                 .get(island)

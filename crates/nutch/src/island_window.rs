@@ -590,6 +590,9 @@ impl IslandWindow {
             content.pager.enter()?;
         }
         if let Some(content) = &mut self.content {
+            if wanted != LayerKind::Activity {
+                content.activity.unlight();
+            }
             for (kind, layer) in content.layers() {
                 if kind != wanted {
                     layer.hide()?;
@@ -932,13 +935,19 @@ impl IslandWindow {
     /// The left button went down. Returns what a view wants done if it takes
     /// the press to drag with.
     pub fn press(&mut self, shared: &Shared) -> Option<Action> {
-        if !self.expanded() {
+        let popup = self.popup_answers();
+        if !popup && !self.expanded() {
             return None;
         }
         let (x, y) = self.hit.pointer();
         let (x, y) = self.local(x, y);
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
-        self.content.as_mut()?.pager.press(&ctx, x, y)
+        let content = self.content.as_mut()?;
+        if popup {
+            content.activity.press(&ctx, x, y);
+            return None;
+        }
+        content.pager.press(&ctx, x, y)
     }
 
     pub fn drag(&mut self, shared: &Shared) -> Option<Action> {
@@ -951,6 +960,7 @@ impl IslandWindow {
     pub fn release(&mut self) {
         if let Some(content) = &mut self.content {
             content.pager.release();
+            content.activity.release();
         }
     }
 
@@ -960,19 +970,32 @@ impl IslandWindow {
         let at = (over && self.expanded()).then(|| self.local(x, y));
         if let Some(content) = &mut self.content {
             content.pager.hover(at);
+            if !over {
+                content.activity.unlight();
+            }
         }
     }
 
-    /// The pointer moved over the open view, whose controls may answer it.
+    /// Whether a popup shows that a click does something with.
+    fn popup_answers(&self) -> bool {
+        layer_for(self.state.visible()) == LayerKind::Activity && !self.state.strip_rests()
+    }
+
+    /// The pointer moved over the open view or a popup, which may answer it.
     pub fn glide(&mut self, shared: &Shared) {
-        if !self.expanded() {
+        let popup = self.popup_answers();
+        if !popup && !self.expanded() {
             return;
         }
         let (x, y) = self.hit.pointer();
         let (x, y) = self.local(x, y);
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
         if let Some(content) = &mut self.content {
-            content.pager.glide(&ctx, x, y);
+            if popup {
+                content.activity.glide(&ctx, x, y);
+            } else {
+                content.pager.glide(&ctx, x, y);
+            }
         }
     }
 
@@ -1000,6 +1023,9 @@ impl IslandWindow {
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
         let popup = self.interactive_popup();
         let content = self.content.as_mut()?;
+        if button == Button::Left {
+            content.activity.release();
+        }
         if visible == Visible::Explain {
             return content.compact.click_explained(&ctx, button);
         }
