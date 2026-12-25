@@ -121,6 +121,8 @@ States: `Hidden`, `Compact`, `Peek`, `Explain`, `DropTarget`, `Activity(kind)`, 
 | Compact | wheel | stays, focuses the next or previous workspace (`nutch_core::workspaces::wheel`) of the island's monitor, or with Komorebi of the monitor `widgets.workspaces.wheel_monitor` names |
 | Compact | activity arrives | Activity(kind) for its duration, then back |
 | Activity | higher-priority activity | Activity(new), old one resumes if time remains |
+| Compact, showing a popup to use (code, screenshot, finished timer) | pointer enter | stays; its time waits, and nothing takes its place while the pointer is on it |
+| such a popup, pointer on it | it ends | Peek, which only a click opens |
 | Expanded | activity arrives | stays Expanded; activity queued or dropped by its config |
 | any visible | ghost modifier held while pointer over island, or drag over island | Ghost |
 | Ghost | modifier released AND pointer left, or drag ended | previous |
@@ -146,10 +148,14 @@ The state machine is a pure function `(State, Event, Config) -> (State, Vec<Effe
 | Fullscreen | Foreground window rect equals monitor rect and is not the desktop/shell; plus `SHQueryUserNotificationState` | Push (on foreground/location change) |
 | Media | WinRT `GlobalSystemMediaTransportControlsSessionManager`: `CurrentSessionChanged`, `MediaPropertiesChanged`, `PlaybackInfoChanged`, `TimelinePropertiesChanged` | Push. Thumbnail decoded with WIC at display size only. |
 | Volume / mic | Core Audio `IMMDeviceEnumerator`, `IAudioEndpointVolume::RegisterControlChangeNotify`, `IMMNotificationClient` for device changes; the default device is set with the undocumented `IPolicyConfig` | Push |
+| App volumes | `IAudioSessionManager2` and `IAudioSessionEvents` of the default output, on the audio thread | Push, only while the output list is open |
 | Do not disturb | Undocumented `IQuietHoursSettings`, changes on the `WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED` state | Push |
 | Radios | `Windows.Devices.Radios` `StateChanged` (Wi-Fi on the network thread, Bluetooth on its own) | Push |
 | Power mode | `PowerGetEffectiveOverlayScheme` / `PowerSetActiveOverlayScheme`, reread on effective power mode notifications | Push |
 | Brightness | WMI `WmiMonitorBrightnessEvent` (root\wmi) for internal panels | Push |
+| External monitor brightness | DDC/CI through `dxva2` (`GetMonitorBrightness`, `SetMonitorBrightness`) on the brightness thread, tens of milliseconds a call; the internal panel's monitor from `QueryDisplayConfig` | Read when Controls opens and after a display change |
+| Screenshots | `notify` on `FOLDERID_Screenshots` (or the configured folder); the thumbnail from the icon helper process | Push |
+| Timer | Wall-clock end in `timer.json`; one one-shot `SetTimer` for the end, checked again on unlock, display on and clock change; `PlaySoundW` | Push |
 | Battery / power | `RegisterPowerSettingNotification` (`GUID_BATTERY_PERCENTAGE_REMAINING`, `GUID_ACDC_POWER_SOURCE`, `GUID_POWER_SAVING_STATUS`), `GetSystemPowerStatus`, WinRT `Battery.AggregateBattery.ReportUpdated` for watts | Push |
 | Wi-Fi | `WlanRegisterNotification` (ACM + MSM), `WlanQueryInterface` for SSID/signal | Push |
 | Network status | WinRT `NetworkInformation.NetworkStatusChanged` | Push |

@@ -27,14 +27,16 @@ The island stays small while you work and grows when you rest the pointer on it.
 - **Popups.** Volume, brightness, mic mute, Caps/Num Lock, track changes, Bluetooth devices, charging, low battery, layout switches and notifications grow out of the island for a moment and go back.
 - **Home.** The playing media with album art, seek, shuffle and repeat, the weather (Open-Meteo, with an hourly forecast on click) and a calendar. The album colour tints the glass.
 - **System.** CPU, memory, GPUs, network and disks as tiles with live history. A click grows a tile into full details.
-- **Controls.** Wi-Fi and Bluetooth managed in place (join, pair, forget), Do not disturb, mic mute, volume, brightness and mic sliders with device switching, the system tray, keyboard layouts and power actions.
+- **Controls.** Wi-Fi and Bluetooth managed in place (join, pair, forget), Do not disturb, mic mute, volume, brightness (external monitors too) and mic sliders with device switching, the volume of each app, the system tray, keyboard layouts and power actions.
 - **Inbox.** Windows' notification centre as cards grouped by app, plus pending winget, Scoop and Windows updates with "Update all".
 - **Calls.** In a Teams, Discord, WhatsApp or browser call the island shows a timer and a mute button that mutes the system mic.
 - **Your phone.** Links with an Android phone or an iPhone through the free KDE Connect app: its notifications in the Inbox with replies, low battery warnings, a shared clipboard, files both ways (Ctrl + drag onto the island), texts, who is calling, its music, ringing a lost phone and joining its hotspot.
+- **Timer and focus.** A timer with presets and a focus mode that keeps notifications away, with the time left beside the clock.
+- **Codes and screenshots.** A login code in a notification is one click from the clipboard, and a new screenshot can be dragged straight out of the island.
 - **Privacy dots.** A dot while an app uses the camera or the microphone, and a popup with the app's name.
 - **File shelf.** Drag files onto the island to park them, then drag them out somewhere else.
 - **Open apps.** An optional view of the open windows, as the taskbar would list them: your monitor by Komorebi workspace, the other monitors and untiled windows apart. Click to bring one up, middle-click to close it.
-- **Claude Code.** Usage rings for the 5-hour and weekly limits and, through Claude Code hooks, a live list of sessions that are working or waiting for you.
+- **Claude Code.** Usage rings for the 5-hour and weekly limits, when they will run out and, through Claude Code hooks, a live list of sessions that are working or waiting for you.
 - **Your own widgets.** Any script that prints JSON can be a widget, and a local hook endpoint lets other tools push values and popups (`docs/SCRIPTS.md`).
 - **Getting out of the way.** Clicks beside the island go through. Hold Alt over it to see and click through it, drag things across it, stash it with `Win+Alt+N`, hide it in fullscreen apps, or shrink it to a thin line for chosen apps.
 - **Themes.** Glass (default), milky light glass, solid graphite, OLED black and hyperglass (clear, with bent and lit edges), with or without a shadow, a floating pill or an attached notch, the Windows accent or your own.

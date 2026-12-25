@@ -7,6 +7,12 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 ### Added
 
 - A `hyperglass` theme: clear, saturated glass whose edges bend what is behind them and catch the light, in place of a grey tint (D48). Accents and the album color work as in the other themes. Buttons, sliders and switches react to the pointer: light spreads from it, pressed controls swell and spring back, and a held slider thumb becomes a clear, stretching lens. Its strength is in the `color.glass.lens`, `rim`, `touch`, `ceiling` and `gamma` tokens.
+- A Timer view (`widgets.timer`, D54): a timer with presets, and a focus mode that turns Do not disturb on for 25 minutes and offers a 5 minute break. The time left stands beside the clock. One switch removes all of it.
+- The volume of each app under the output devices (`widgets.controls.app_volumes`, D49).
+- The brightness slider sets external monitors too, over DDC/CI: each island its own, or all of them together (`widgets.controls.brightness`, D50).
+- Claude usage says when a limit will run out, if that is before it resets (`widgets.claude.forecast`, D51).
+- Login codes: a notification with a one-time code comes as a popup, and a click copies the code (`widgets.codes`, D52).
+- A new screenshot comes out of the island: drag it anywhere, or click to put it on the shelf (`widgets.screenshots`, D53).
 
 ### Changed
 

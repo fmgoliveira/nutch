@@ -54,6 +54,17 @@ Laid out like Windows 11 Settings: a page list with icons on the left, then a ti
 - **Cards:** up to 4, each a `tile` card (52 to 68 px) with a 36 px status circle (working: the tool's icon inside a sweeping accent ring; needs you: solid `state.warn`; idle: a muted check), the project name in `body` over the action or reason in `caption` (`state.warn` while it needs you), and the time since the prompt in a pill. At the bottom, two tiles side by side for the 5 h and 7 d usage: the name, the figure in `display_md` and a 4 px bar (color by threshold).
 - **Popups:** `claude.needs_you` and `claude.done`: the Claude glyph, the project as title, the reason as the muted second line (72 px).
 
+The forecast of a limit follows its tile's name as a `caption` in `state.warn`.
+
+## Timer view
+
+- **Card:** one `tile` card. Idle: the length in `display_lg` between 40 px minus and plus buttons, preset pills 88 x 32 px (the chosen one on `accent.soft`), then Start (accent) and Focus, 120 x 36 px. Running: a 128 px ring, three meter strokes wide, that empties clockwise from the top as one Composition animation, the time and what it is for inside, and Pause or Resume (accent), +1 min and Stop.
+- **Compact:** the glyph (timer, focus or break) and the time left beside the clock while one runs; the secondary ink while paused.
+
+## Popups to use
+
+Login codes, screenshots and finished timers stay under the pointer and take a click. Code: the code in `display_lg`, under it the sender and "Click to copy", then "Copied" for a second, in `caption`. Screenshot: its picture within 48 px (radius `control`), a title and a `caption`. Timer: a glyph on a tile beside two lines.
+
 ## Call mode
 
 - **Compact chip:** joins a slot during a call (`widgets.call.slot`, centre by default, after the clock, which stays; on the left or right, at the end nearest the centre): mic glyph + timer (`compact` type, tabular figures). Live: glyph `state.good`. Muted: mic-off glyph `state.crit` and the island stroke cross-faded to `state.crit` at 60%. No words.
@@ -125,7 +136,7 @@ View order, visibility and contents are config (`views:`).
 | Meter ring | 14 px diameter, 2 px stroke, track `track`, fill `ink.primary` or `state.*` past thresholds. |
 | Tile | `tile` fill, radius `concentric` (14), padding 14. Hover → `tile.hover_opacity`. Press → scale 0.98 with `spring.pop`. |
 | Sparkline | 60 samples, 1.5 px stroke `ink.primary`, optional 12% area fill, last point dot 3 px. Redrawn only on new sample. |
-| Slider | Track 6 px `track`, fill `ink.primary`, thumb 14 px appears on hover, in Controls and in the Call view (`ui/slider.rs`). Wheel over slider adjusts by 2. |
+| Slider | Track 6 px `track`, fill `ink.primary`, thumb 14 px appears on hover, in Controls and in the Call view (`ui/slider.rs`). Wheel over slider adjusts by 2. A volume row in a device list has a 28 px icon circle that mutes, the app's name and the slider under it. |
 | Toggle tile | 18 px icon centered. On: background accent at `accent_tile_opacity`, icon `ink.primary`. Off: `tile`, icon `ink.secondary`. |
 | Media bars (compact) | 4 equalizer bars 3 px wide, 2 px apart, centred on a 14 px line, standing at 6, 12, 8 and 14 px. Only while playing, each swings between its own height and another (Composition keyframes, not timers); still under reduced motion. No art or title. |
 | Activity layouts | Lock key: a closed or open lock with CAPS, NUM or INS followed by on or off, bright when on and dim when off. Media also shows on play and pause. HUD: icon + bar + value. Media: art + title + muted artist + eq. Notification: app icon 34 px r10 + title + one-line body. Script: a centered title, with a muted body on a second line when there is one (72 px). BT: device icon + name + battery ring. |

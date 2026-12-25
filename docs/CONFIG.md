@@ -15,7 +15,7 @@ Each monitor takes the profile named for its device (`\.\DISPLAY2`), else `prima
 
 Compact widget names: `workspaces`, `media`, `active_window`, `clock`, `wifi`, `bluetooth`, `language`, `battery`, the optional `phone_battery` and `phone_badge` (see Phone), and the optional stat rings `cpu` and `ram` (the widget's icon and a ring). CPU and memory are sampled every `widgets.stats.cpu_interval` and `ram_interval` while the System view is open or a ring is on screen. With a System view in some profile they, and the network, are otherwise sampled every 5 s so the sparklines are already full; nothing is redrawn meanwhile. Sparklines keep the last `widgets.stats.history` samples. The System view's GPU tiles are read every `widgets.stats.gpu_interval`, only while that view is open. Their order is `widgets.stats.gpus`, a list of parts of adapter names (such as `[RTX, 6700]`, case ignored): an adapter whose name holds an earlier entry comes first, and adapters that match none come after them in vendor order. With the list empty (the default), that vendor order is all: the Intel adapter first, then the NVIDIA one, then any other. The network tile reads every `widgets.traffic.interval` while open, and the disk tile (`widgets.stats.disk_volumes`, every 60 s; an empty list leaves the tile out).
 
-The `call`, `phone`, `shelf` and `claude` views come on their own while there is a call, a linked phone, a parked file or a session, whether or not a profile lists them; listing one places it, and `hidden_views: [call, phone, shelf, claude]` in a profile leaves it out there. The settings app's Layout page does both. On the closed island, `widgets.hidden` takes `shelf` (the glyph), `call` (the timer), `privacy` (the dots) and `claude` (the ring).
+The `call`, `phone`, `shelf` and `claude` views come on their own while there is a call, a linked phone, a parked file or a session, and `timer` unless `widgets.timer.enabled` is off, whether or not a profile lists them; listing one places it, and `hidden_views: [call, timer, phone, shelf, claude]` in a profile leaves it out there. The settings app's Layout page does both. On the closed island, `widgets.hidden` takes `shelf` (the glyph), `call` (the call's timer), `timer` (the time left), `privacy` (the dots) and `claude` (the ring).
 
 ## Weather
 
@@ -26,7 +26,9 @@ The Home view's right tile. With `widgets.weather.location: auto` Windows is ask
 `widgets.controls` lists, in order, what the Controls view shows; unknown names are ignored and whatever the machine does not have is left out.
 
 - `toggles`: `wifi`, `bluetooth`, `dnd` (Do not disturb) and `mic_mute`. Each is a card with a round button, lit with the accent while on, and a click on the button switches it. A click elsewhere on the Wi-Fi or Bluetooth card grows it over the view (the grown header has the switch and a button to Windows settings); DND and mic mute have nothing to open, so their whole card switches; a right click on the DND card flips it between full and "Nutch only" (see the Inbox). While the connection is wired, an Ethernet card stands between Wi-Fi and Bluetooth (with `wifi` listed); there is nothing to switch, so a click anywhere grows it (network name, IP address and link speed, with a button to Windows' Ethernet settings), and a right or middle click opens those settings. A right click switches a radio, or opens the Windows settings of the others; a middle click opens settings.
-- `sliders`: `volume`, `brightness` (internal panels only) and `mic`. Dragging, clicking or the wheel (steps of 2) sets them; the chevron of volume and mic grows the device list, and a click makes one the default.
+- `sliders`: `volume`, `brightness` and `mic`. Dragging, clicking or the wheel (steps of 2) sets them; the chevron of volume and mic grows the device list, and a click makes one the default.
+- `app_volumes`: under the output devices, the volume of each app that plays or has played, with its icon as the mute button. Followed only while that list is open.
+- `brightness`: which monitors the brightness slider moves: `island` (the one its island is on) or `all`. External monitors need DDC/CI, which some have switched off in their own menu and many docks and adapters block; without it there is no slider. They are read when Controls opens, so a change made with the monitor's buttons shows the next time.
 - `power`: `lock`, `sleep`, `restart` and `shutdown`. Restart and shutdown need a second click within 3 s.
 
 **Wi-Fi** lists the networks in range: click one to join (a new secured network asks for the password in place; Enter sends, Esc gives up, Ctrl+V pastes), the cross disconnects, and the bin forgets a saved one (twice within 3 s). Company (802.1X) networks open Windows settings. Windows lists networks only with location access.
@@ -94,6 +96,8 @@ Settings: Widgets, "Apps view".
 
 The `claude` widget is a ring of the 5-hour or 7-day usage (`widgets.claude.ring`); right-click switches, middle-click fetches now, and a dot marks figures that are stale because Claude Code's token has expired and could not be renewed. Nutch reads the token from `%CLAUDE_CONFIG_DIR%` or `~/.claude/.credentials.json`, never logs it, and sends it only to Anthropic. When the token is 30 s past expiry and Claude Code has not renewed it, Nutch renews it the way Claude Code does and writes the new tokens back into that file (only if the file did not change meanwhile); if Anthropic refuses the renewal, the dot stays until you sign in to Claude Code again. It asks every `interval`, unless the cached answer is younger than `cache_ttl`; when the service answers "too many requests" it waits `cache_ttl`, then twice as long each time, up to 15 minutes (a middle-click still asks). A limit whose reset time has passed reads 0 % until the next answer. Without a credentials file the widget and its System view tile are absent. The `claude.threshold` popup fires when the 5-hour, 7-day or a per-model limit goes up past a level of `activities.claude.threshold.at`, or of `widgets.claude.thresholds` when `at` is not set.
 
+With `forecast`, the System view's tile and the Claude view say when a limit will run out at the pace so far, if that is before it starts over.
+
 ## Script widgets and hooks
 
 `scripts:` is a list of `{ id, command, mode, interval, render, slot, view }`; only `id` is required (`mode` defaults to `interval`, `interval` to 30s, `render` to `text`). `hooks: { enabled, port }` opens the local endpoint. The protocol is in [`SCRIPTS.md`](SCRIPTS.md).
@@ -113,6 +117,22 @@ A dot on the closed island while an app uses the camera (green) or the microphon
 The microphone of the call that is on has no dot, since the call timer stands for it; its camera has one, and so does any other app that listens meanwhile. `privacy.started` pops up the app's name when it takes a device, except a call app's microphone (`call.started` says that) and one that had the device less than 10 s ago. `ignore` lists the apps that are not shown, such as a noise filter that always holds the microphone: each by its name as the dots show it (`NVIDIA Container`) or by its executable (`nvcontainer.exe`), case ignored.
 
 A program counts for the camera while it gets pictures, not while it only has it open, and for the microphone while it records from any input device. Exclusive low-level drivers (ASIO) do not go through Windows and are not seen.
+
+## Timer and focus
+
+`widgets.timer.enabled: false` removes the Timer view and the time beside the clock. `presets` (at most four), `focus` and `break` are lengths from `1s` to `24h`. The wheel over the time, or minus and plus, sets another length. On the closed island, a click on the time left opens the view and a middle click pauses. A profile that lists `timer` places it.
+
+With `focus_dnd`, a focus session turns Do not disturb on in full and puts it back afterwards, unless you changed it meanwhile. At its end, a click on the popup (`timer.done`) starts the break. `sound` plays Windows' notification sound at the end. A timer goes on through sleep and restarts.
+
+## Login codes
+
+A notification from Windows or the linked phone that holds a one-time code comes as a popup with the code in place of its toast. A click copies it, out of the clipboard history and of the phone's clipboard. `widgets.codes.enabled: false`, or the activity `login.code` off, brings the toast back. Do not disturb holds it as any notification. Android 15 and later may hide codes from KDE Connect ("Sensitive notification content hidden").
+
+## Screenshots
+
+A picture that comes into the Screenshots folder (Win+Shift+S, Win+Print Screen) pops up: drag it out as a copy, or click to put it on the shelf. It needs Snipping Tool's "Automatically save original screenshots", on by default in Windows 11. `widgets.screenshots.folder` watches another folder, which must exist when Nutch starts.
+
+The popups of codes, screenshots and timers stay while the pointer is on them; a right or middle click closes them.
 
 ## File shelf
 
@@ -233,6 +253,9 @@ activities:            # per activity kind: enabled, duration, priority
   power.low:           { enabled: true, duration: 4.0s, priority: 5, at: [20, 10] }
   claude.threshold:    { enabled: true, duration: 3.0s, priority: 4, at: [80, 95] }
   notification:        { enabled: true, duration: 4.0s, priority: 4 }
+  login.code:          { enabled: true, duration: 10s, priority: 4 }    # a one-time code in a notification; a click copies it
+  screenshot.taken:    { enabled: true, duration: 6s, priority: 4 }
+  timer.done:          { enabled: true, duration: 10s, priority: 5 }
   phone.notification:  { enabled: true, duration: 4.0s, priority: 4 }   # what the linked phone shows
   phone.low:           { enabled: true, duration: 4.0s, priority: 5, at: [20] }
   phone.call:          { enabled: true, duration: 10s, priority: 5 }
@@ -263,7 +286,7 @@ widgets:               # per-widget options; each widget issue defines its block
     show: dots                    # dots | names (unnamed workspaces go by their number, from 1)
     hide_empty_workspaces: false  # the displayed and focused ones stay
     mark_occupied: false          # workspaces with windows drawn brighter than empty ones
-  claude: { interval: 60s, cache_ttl: 120s, ring: five_hour, thresholds: [80, 95] }
+  claude: { interval: 60s, cache_ttl: 120s, ring: five_hour, thresholds: [80, 95], forecast: true }
   weather: { units: metric, interval: 10m, location: auto }  # auto | { lat, lon, name }
   stats: { cpu_interval: 2s, ram_interval: 5s, gpu_interval: 2s, history: 60, disk_volumes: [C, D, E, F], gpus: [] }
   traffic: { interval: 1s }
@@ -284,6 +307,17 @@ widgets:               # per-widget options; each widget issue defines its block
     toggles: [wifi, bluetooth, dnd, mic_mute]
     sliders: [volume, brightness, mic]
     power: [lock, sleep, restart, shutdown]
+    app_volumes: true             # the volume of each app under the output devices
+    brightness: island            # island | all, the monitors the slider moves
+  codes: { enabled: true }        # one-time codes in notifications as a popup to copy from
+  screenshots: { enabled: true, folder: "" }   # a popup to drag a new screenshot from; empty = Windows' Screenshots folder
+  timer:                          # the Timer view and focus mode
+    enabled: true
+    presets: [5m, 10m, 25m]       # at most four
+    focus: 25m
+    break: 5m
+    focus_dnd: true               # Do not disturb during a focus session
+    sound: true                   # at the end
   phone:                         # the linked phone, see "Phone"
     enabled: true                # nothing runs until a phone is linked
     name: ""                     # this PC on the phone; empty = the computer's name

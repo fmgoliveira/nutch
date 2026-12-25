@@ -74,20 +74,6 @@ impl ActivityView {
         }
     }
 
-    /// One centered line.
-    fn line(&self, ctx: &Ctx, text: &str) -> Result<()> {
-        let size = self.root.Size()?;
-        let room = (size.X - 2.0 * ctx.px(ctx.tokens.island.padding)) / ctx.scale;
-        let words = ctx.label(text, TypeToken::Body, ctx.primary(), Some(room))?;
-        let (width, height) = words.size();
-        place(
-            words.visual(),
-            ((size.X - width) / 2.0).round(),
-            (size.Y - height) / 2.0,
-        )?;
-        self.root.Children()?.InsertAtTop(words.visual())
-    }
-
     /// Shows `activity`, rebuilding only when it changed.
     pub fn update(&mut self, ctx: &Ctx, activity: &Activity) -> Result<()> {
         let wanted = (activity.kind, activity.payload.clone());

@@ -1292,10 +1292,11 @@ impl App {
             self.refresh();
         }
         // The time left was not kept up while it was out of sight.
-        if self
-            .islands
-            .get(island)
-            .is_some_and(|window| window.shows_timer(&self.config) != timed)
+        if self.store.timer.is_active()
+            && self
+                .islands
+                .get(island)
+                .is_some_and(|window| window.shows_timer(&self.config) != timed)
         {
             self.refresh();
         }
