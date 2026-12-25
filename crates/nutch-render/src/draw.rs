@@ -439,6 +439,8 @@ impl Ring {
 pub struct Dial {
     pub visual: ShapeVisual,
     value: CompositionEllipseGeometry,
+    /// The share of the circle the two round ends take.
+    ends: f32,
 }
 
 impl Dial {
@@ -453,9 +455,7 @@ impl Dial {
         let middle = diameter / 2.0;
         let visual = compositor.CreateShapeVisual()?;
         visual.SetSize(v2(diameter, diameter))?;
-        // The circle begins at three o'clock; this one begins at the top.
         visual.SetCenterPoint(crate::anim::center_point(middle, middle))?;
-        visual.SetRotationAngleInDegrees(-90.0)?;
         let ellipse = || -> Result<_> {
             let geometry = compositor.CreateEllipseGeometry()?;
             geometry.SetCenter(v2(middle, middle))?;
@@ -482,16 +482,31 @@ impl Dial {
         front.SetStrokeBrush(&color)?;
         front.SetStrokeStartCap(CompositionStrokeCap::Round)?;
         front.SetStrokeEndCap(CompositionStrokeCap::Round)?;
-        Ok(Self { visual, value })
+        Ok(Self {
+            visual,
+            value,
+            ends: stroke / (std::f32::consts::TAU * radius),
+        })
+    }
+
+    /// Closes the circle.
+    pub fn fill(&self) -> Result<()> {
+        self.value.SetTrimEnd(1.0)
+    }
+
+    /// Where the line ends for `fraction`, so that the round ends show a gap
+    /// from the first moment.
+    fn end(&self, fraction: f32) -> f32 {
+        fraction.clamp(0.0, 1.0) * (1.0 - self.ends)
     }
 
     pub fn set(&self, fraction: f32) -> Result<()> {
-        self.value.SetTrimEnd(fraction.clamp(0.0, 1.0))
+        self.value.SetTrimEnd(self.end(fraction))
     }
 
     /// Empties it from `fraction` in `duration_ms`, all in DWM.
     pub fn drain(&self, fraction: f32, duration_ms: u64) -> Result<()> {
-        crate::anim::linear(&self.value, "TrimEnd", fraction, 0.0, duration_ms)
+        crate::anim::linear(&self.value, "TrimEnd", self.end(fraction), 0.0, duration_ms)
     }
 }
 

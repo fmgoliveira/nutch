@@ -59,7 +59,7 @@ The forecast of a limit follows its tile's name as a `caption` in `state.warn`.
 
 ## Timer view
 
-- **Dial:** a tile 200 px wide with the accent as a soft light behind a 166 px ring, 8 px thick with round ends, running from the accent to a lighter one. Idle it is full, around the parts of the length in `display_xl` (minutes and seconds; from an hour up also hours, in `display_md`), each with an arrow over and under it. The part being typed stands on `accent.soft`. Running, the ring empties clockwise from the top as one Composition animation, around the time left and the whole length as a `caption`.
+- **Dial:** a tile 200 px wide with the accent as a soft light behind a 166 px ring, 8 px thick with round ends, running from the accent to a lighter one (in glass themes both are lifted, to stand out over a white window). Idle it is full, around the parts of the length in `display_xl` (minutes and seconds; from an hour up also hours, in `display_md`), each with an arrow over and under it. The part being typed stands on `accent.soft`. Running, the ring empties clockwise from the top as one Composition animation, around the time left and the whole length as a `caption`.
 - **Buttons:** three rows beside the dial. Idle: the presets (40 px pills, the chosen one on `accent.soft`), Start (48 px, accent), and a card with a round icon that starts a focus session. Running: +1 min and Stop, Pause or Resume (accent), and the card saying what runs and when it ends. The large button never moves; the content fades and the ring springs in when a timer starts or ends.
 - **Compact:** the glyph (timer, focus or break) and the time left beside the clock while one runs; the secondary ink while paused.
 

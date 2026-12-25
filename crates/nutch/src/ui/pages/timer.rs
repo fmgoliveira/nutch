@@ -38,8 +38,10 @@ const SMALL: f32 = 40.0;
 const LARGE: f32 = 48.0;
 /// The round icon on the card.
 const DISC: f32 = 40.0;
-/// How much lighter the ring's far end is than the accent.
+/// How much lighter the ring's far end is than its near one, and the least the
+/// near one is where a white window shows through the dial.
 const SHEEN: f32 = 0.22;
+const CLEAR: f32 = 0.72;
 /// The accent behind the dial.
 const LIGHT: f32 = 0.20;
 const UP: char = '\u{E70E}';
@@ -389,8 +391,9 @@ impl Timer {
         Ok(())
     }
 
-    /// The dial's tile, its light and its ring with `fraction` of it filled.
-    fn ring(&mut self, ctx: &Ctx, tile: Area, fraction: f32) -> Result<()> {
+    /// The dial's tile, its light and its ring, with `fraction` of it left or
+    /// closed.
+    fn ring(&mut self, ctx: &Ctx, tile: Area, fraction: Option<f32>) -> Result<()> {
         let t = &ctx.tokens;
         let radius = ctx.px(t.radius.island_max - t.island.padding);
         let back = surface(ctx, tile, radius, Fill::Tile)?;
@@ -404,13 +407,22 @@ impl Timer {
         children.InsertAtTop(&light.visual)?;
         let side = ctx.px(RING);
         let track = (t.color.track.color, t.color.track.opacity);
-        let lighter = (ctx.accent.lightness() + SHEEN).min(1.0);
-        let fill = (ctx.accent, ctx.accent.lifted(t.color.ink.primary, lighter));
+        let ink = t.color.ink.primary;
+        let near = if t.color.tile.is_glass() {
+            ctx.accent.lifted(ink, CLEAR)
+        } else {
+            ctx.accent
+        };
+        let far = near.lifted(ink, (near.lightness() + SHEEN).min(1.0));
+        let fill = (near, far);
         let dial = Dial::new(ctx.compositor, side, ctx.px(STROKE), track, fill)?;
         let (x, y) = tile.middle();
         place(&dial.visual, x - side / 2.0, y - side / 2.0)?;
         children.InsertAtTop(&dial.visual)?;
-        dial.set(fraction)?;
+        match fraction {
+            Some(fraction) => dial.set(fraction)?,
+            None => dial.fill()?,
+        }
         self.dial = Some(dial);
         Ok(())
     }
@@ -493,7 +505,7 @@ impl Timer {
     }
 
     fn idle(&mut self, ctx: &Ctx, shown: &Shown, tile: Area, rows: [Area; 3]) -> Result<()> {
-        self.ring(ctx, tile, 1.0)?;
+        self.ring(ctx, tile, None)?;
         self.parts(ctx, shown, tile.middle())?;
         let presets: Vec<_> = shown
             .presets
@@ -524,7 +536,7 @@ impl Timer {
 
     fn running(&mut self, ctx: &Ctx, run: &Run, tile: Area, rows: [Area; 3]) -> Result<()> {
         let now = timer_now();
-        self.ring(ctx, tile, run.fraction(now))?;
+        self.ring(ctx, tile, Some(run.fraction(now)))?;
         if let Some(dial) = &self.dial
             && !run.paused()
             && !ctx.tokens.motion.reduced
