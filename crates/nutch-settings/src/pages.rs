@@ -118,7 +118,7 @@ pub fn appearance(ui: &mut Ui, config: &mut Config) {
             ui,
             '\u{E771}',
             "Theme",
-            "Dark glass, light glass, solid graphite or OLED black",
+            "Dark or light glass, clear hyperglass, solid graphite or OLED black",
             &mut a.theme,
         );
         divider(ui);

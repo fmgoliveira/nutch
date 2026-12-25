@@ -167,7 +167,7 @@ While a listed executable is in front: `hide` hides the island on that monitor; 
 
 ```yaml
 appearance:
-  theme: glass           # glass | milky | graphite | oled (themes in docs/design/tokens.yaml; oled = pure black, no edges, D43)
+  theme: glass           # glass | milky | graphite | oled | hyperglass (themes in docs/design/tokens.yaml; oled = pure black, no edges, D43; hyperglass = clear, bent and lit edges, D48)
   shape: pill            # pill | notch                      (D17)
   offset_top: 5          # 0..32 for pill; ignored for notch (D6)
   spacing: 12            # 0..32, space between the items of the closed island

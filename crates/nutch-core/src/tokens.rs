@@ -115,6 +115,13 @@ pub struct Glass {
     pub blur_radius: f32,
     pub saturation: f32,
     pub noise_opacity: f32,
+    /// How bright a white backdrop comes out, 0 to 1. Keeps ink readable without
+    /// a film of tint over everything; 1 leaves the backdrop alone.
+    pub ceiling: f32,
+    /// Below 1 lifts the backdrop's darker tones under the ceiling.
+    pub gamma: f32,
+    pub lens: Lens,
+    pub rim: Rim,
     pub stroke: Rgb,
     pub stroke_opacity: f32,
     pub highlight: Rgb,
@@ -123,6 +130,33 @@ pub struct Glass {
     /// The solid surface whatever `appearance.surface` says.
     pub opaque: bool,
     pub shadow: Shadow,
+}
+
+/// The bent backdrop along the edge of thick glass.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Lens {
+    /// How far in the edge reaches for what it shows. 0 for flat glass.
+    pub pull: f32,
+    /// How wide the bent edge is.
+    pub width: f32,
+    /// How many rings the bend is made of. Each is one more layer to draw.
+    pub steps: u32,
+    /// The blur at the very edge, which grows to `blur_radius` inwards.
+    pub blur: f32,
+    /// The ceiling at the very edge, where no ink is, which falls to the
+    /// glass's own inwards.
+    pub ceiling: f32,
+}
+
+/// The light caught by the edge of the glass.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Rim {
+    pub color: Rgb,
+    /// Of the 1 px line, at its brightest.
+    pub opacity: f32,
+    /// Of the softer band inside it, at its brightest.
+    pub glow: f32,
+    pub glow_width: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -469,13 +503,10 @@ mod tests {
         assert_eq!(tokens.color.glass.tint_opacity, 0.5);
     }
 
-    /// Contrast of `ink` at `opacity` on milky glass over a wallpaper.
-    fn contrast(ink: Rgb, opacity: f32, wall: f32) -> f32 {
-        let glass = &build_themed("milky", &Overrides::new())
-            .unwrap()
-            .color
-            .glass;
+    /// Contrast of `ink` at `opacity` on a theme's glass over a wallpaper.
+    fn contrast(glass: &Glass, ink: Rgb, opacity: f32, wall: f32) -> f32 {
         let mix = |top: f32, under: f32, a: f32| a * top + (1.0 - a) * under;
+        let wall = 255.0 * glass.ceiling * (wall / 255.0).powf(glass.gamma);
         let (r, g, b) = glass.tint.channels();
         let under = [r, g, b].map(|c| mix(f32::from(c), wall, glass.tint_opacity));
         let (r, g, b) = ink.channels();
@@ -492,19 +523,19 @@ mod tests {
             });
             0.2126 * r + 0.7152 * g + 0.0722 * b
         };
-        (luminance(under) + 0.05) / (luminance(over) + 0.05)
+        let (one, other) = (luminance(under), luminance(over));
+        (one.max(other) + 0.05) / (one.min(other) + 0.05)
     }
 
     #[test]
-    fn milky_secondary_ink_has_contrast_over_any_wallpaper() {
-        let ink = build_themed("milky", &Overrides::new())
-            .unwrap()
-            .color
-            .ink
-            .secondary;
-        for wall in [0.0, 255.0] {
-            let ratio = contrast(ink.color, ink.opacity, wall);
-            assert!(ratio >= 4.5, "{ratio} over {wall}");
+    fn secondary_ink_has_contrast_over_any_wallpaper() {
+        for theme in ["milky", "hyperglass"] {
+            let color = build_themed(theme, &Overrides::new()).unwrap().color;
+            let ink = &color.ink.secondary;
+            for wall in [0.0, 255.0] {
+                let ratio = contrast(&color.glass, ink.color, ink.opacity, wall);
+                assert!(ratio >= 4.5, "{theme}: {ratio} over {wall}");
+            }
         }
     }
 

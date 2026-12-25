@@ -11,7 +11,8 @@ use windows::Graphics::Effects::{
 use windows::Win32::Foundation::E_BOUNDS;
 use windows::Win32::Graphics::Direct2D::{
     CLSID_D2D1Border, CLSID_D2D1ColorMatrix, CLSID_D2D1Composite, CLSID_D2D1Flood,
-    CLSID_D2D1GaussianBlur, CLSID_D2D1Opacity,
+    CLSID_D2D1GammaTransfer, CLSID_D2D1GaussianBlur, CLSID_D2D1Opacity,
+    CLSID_D2D12DAffineTransform,
 };
 use windows::Win32::System::WinRT::Graphics::Direct2D::{
     GRAPHICS_EFFECT_PROPERTY_MAPPING, GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT,
@@ -190,6 +191,47 @@ pub fn flood(rgba: [f32; 4]) -> Result<IGraphicsEffectSource> {
         vec![Property::Floats(rgba.to_vec())],
         Vec::new(),
     )
+}
+
+/// `amplitude * value ^ exponent` on red, green and blue.
+pub fn gamma_transfer(
+    source: IGraphicsEffectSource,
+    amplitude: f32,
+    exponent: f32,
+) -> Result<IGraphicsEffectSource> {
+    // Amplitude, exponent, offset and "disable" per channel, then "clamp".
+    let mut properties = Vec::with_capacity(17);
+    for channel in 0..4 {
+        let alpha = channel == 3;
+        properties.extend([
+            Property::Float(if alpha { 1.0 } else { amplitude }),
+            Property::Float(if alpha { 1.0 } else { exponent }),
+            Property::Float(0.0),
+            Property::Bool(alpha),
+        ]);
+    }
+    properties.push(Property::Bool(true));
+    effect(CLSID_D2D1GammaTransfer, properties, vec![source])
+}
+
+/// A 2D transform named `lens` whose `TransformMatrix` can be animated.
+pub fn animatable_transform(source: IGraphicsEffectSource) -> Result<IGraphicsEffect> {
+    let properties = vec![
+        // Linear interpolation; hard border so nothing fades to clear.
+        Property::Uint(1),
+        Property::Uint(1),
+        Property::Floats(vec![1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
+        Property::Float(0.0),
+    ];
+    let transform: IGraphicsEffect = named(
+        CLSID_D2D12DAffineTransform,
+        properties,
+        vec![source],
+        vec![("TransformMatrix", 2)],
+    )?
+    .cast()?;
+    transform.SetName(&HSTRING::from("lens"))?;
+    Ok(transform)
 }
 
 /// Draws each source over the one before it.

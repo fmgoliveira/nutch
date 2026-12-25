@@ -4,7 +4,7 @@ Values live in `docs/design/tokens.yaml`. This file describes how to use them. T
 
 ## Principles
 
-1. **Glass, not chrome.** One acrylic surface, a hairline stroke, a 1 px top highlight. No borders inside, separation comes from `tile` fills and spacing.
+1. **Glass, not chrome.** One acrylic surface, a hairline stroke, a 1 px top highlight. No borders inside, separation comes from `tile` fills and spacing. In the `hyperglass` theme the surface is clear and its edge does the work: the backdrop bends over the outer `color.glass.lens.width`, and the rim (`color.glass.rim`) is lit from the upper left and again at the lower right (D48).
 2. **Icons over words.** Labels are icons (Segoe Fluent Icons). Text is only for values.
 3. **Comfortable spacing.** 16 px island padding, 12 px gaps, 4 px grid.
 4. **Motion is physical.** Shape changes are springs; opacity and color are short eases. Everything is interruptible.

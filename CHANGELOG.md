@@ -4,6 +4,10 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- A `hyperglass` theme: clear, saturated glass whose edges bend what is behind them and catch the light, in place of a grey tint (D48). Accents and the album color work as in the other themes. Its strength is in the `color.glass.lens`, `rim`, `ceiling` and `gamma` tokens.
+
 ## [0.7.1] - 2026-12-23
 
 ### Changed

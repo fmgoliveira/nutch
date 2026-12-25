@@ -1,12 +1,14 @@
 //! The acrylic brush: the host backdrop, blurred and saturated, under the tint
-//! and a tiled noise texture.
+//! and a tiled noise texture. A theme can cap how bright the backdrop gets and
+//! bend it at the edge (`color.glass.lens`).
 
-use nutch_core::surface::{noise_tile, saturation_matrix};
-use nutch_core::tokens;
-use windows::Graphics::Effects::IGraphicsEffect;
+use nutch_core::surface::{LensStep, lens_steps, noise_tile, saturation_matrix};
+use nutch_core::tokens::{self, Glass};
+use windows::Graphics::Effects::{IGraphicsEffect, IGraphicsEffectSource};
 use windows::UI::Composition::{
-    CompositionBrush, CompositionDrawingSurface, CompositionEffectFactoryLoadStatus,
-    CompositionEffectSourceParameter, CompositionStretch, Compositor,
+    CompositionBrush, CompositionDrawingSurface, CompositionEffectBrush, CompositionEffectFactory,
+    CompositionEffectFactoryLoadStatus, CompositionEffectSourceParameter, CompositionStretch,
+    Compositor,
 };
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT,
@@ -15,7 +17,7 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_BITMAP_PROPERTIES1, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-use windows::core::{Interface, Result, h};
+use windows::core::{HSTRING, Interface, Result, h};
 
 use crate::effect;
 use crate::graphics::{self, Graphics};
@@ -71,18 +73,77 @@ pub fn noise_surface(graphics: &Graphics) -> Result<CompositionDrawingSurface> {
     Ok(surface)
 }
 
-/// Builds the acrylic brush for a monitor at `scale`. The window must have
+/// The glass of one window: the brush for its middle and, where the theme has
+/// a lens, the brushes for its edge from the outside in.
+pub struct Material {
+    pub brush: CompositionBrush,
+    pub lens: Vec<LensBrush>,
+}
+
+/// One step of the lens. Its `lens.TransformMatrix` pulls the backdrop in.
+pub struct LensBrush {
+    pub brush: CompositionEffectBrush,
+    pub step: LensStep,
+}
+
+/// Builds the glass for a monitor at `scale`. The window must have
 /// `DWMWA_USE_HOSTBACKDROPBRUSH` set.
 pub fn acrylic(
     compositor: &Compositor,
     noise: &CompositionDrawingSurface,
     scale: f32,
-) -> Result<CompositionBrush> {
-    let source = |name| -> Result<_> { CompositionEffectSourceParameter::Create(name)?.cast() };
-
+) -> Result<Material> {
     let glass = tokens::get().color.glass.clone();
-    let blurred = effect::gaussian_blur(source(h!("backdrop"))?, glass.blur_radius * scale)?;
-    let saturated = effect::color_matrix(blurred, saturation_matrix())?;
+    let factory = factory(
+        compositor,
+        &finish(&glass, blurred(&glass, scale)?, glass.ceiling)?,
+        &[],
+    )?;
+    let brush = connect(compositor, &factory, noise)?.cast()?;
+    let lens = lens_steps(&glass)
+        .into_iter()
+        .map(|step| lens_brush(compositor, noise, scale, &glass, step))
+        .collect::<Result<Vec<_>>>()
+        // The glass is whole without it, only flat.
+        .inspect_err(|err| log::warn!("the glass has no lens: {err}"))
+        .unwrap_or_default();
+    Ok(Material { brush, lens })
+}
+
+fn source(name: &HSTRING) -> Result<IGraphicsEffectSource> {
+    CompositionEffectSourceParameter::Create(name)?.cast()
+}
+
+fn blurred(glass: &Glass, scale: f32) -> Result<IGraphicsEffectSource> {
+    effect::gaussian_blur(source(h!("backdrop"))?, glass.blur_radius * scale)
+}
+
+fn lens_brush(
+    compositor: &Compositor,
+    noise: &CompositionDrawingSurface,
+    scale: f32,
+    glass: &Glass,
+    step: LensStep,
+) -> Result<LensBrush> {
+    let blurred = effect::gaussian_blur(source(h!("backdrop"))?, step.blur * scale)?;
+    let bent = effect::animatable_transform(blurred)?.cast()?;
+    let factory = factory(
+        compositor,
+        &finish(glass, bent, step.ceiling)?,
+        &["lens.TransformMatrix"],
+    )?;
+    Ok(LensBrush {
+        brush: connect(compositor, &factory, noise)?,
+        step,
+    })
+}
+
+/// What every part of the glass does to the backdrop once it is blurred.
+fn finish(glass: &Glass, backdrop: IGraphicsEffectSource, ceiling: f32) -> Result<IGraphicsEffect> {
+    let mut color = effect::color_matrix(backdrop, saturation_matrix())?;
+    if ceiling < 1.0 || glass.gamma != 1.0 {
+        color = effect::gamma_transfer(color, ceiling, glass.gamma)?;
+    }
     let (r, g, b) = glass.tint.channels();
     let tint = effect::flood([
         f32::from(r) / 255.0,
@@ -91,9 +152,23 @@ pub fn acrylic(
         glass.tint_opacity,
     ])?;
     let grain = effect::opacity(effect::tile(source(h!("noise"))?)?, glass.noise_opacity)?;
-    let graph: IGraphicsEffect = effect::composite(vec![saturated, tint, grain])?.cast()?;
+    effect::composite(vec![color, tint, grain])?.cast()
+}
 
-    let factory = compositor.CreateEffectFactory(&graph)?;
+fn factory(
+    compositor: &Compositor,
+    graph: &IGraphicsEffect,
+    animatable: &[&str],
+) -> Result<CompositionEffectFactory> {
+    let factory = if animatable.is_empty() {
+        compositor.CreateEffectFactory(graph)?
+    } else {
+        let names: Vec<HSTRING> = animatable.iter().map(|name| HSTRING::from(*name)).collect();
+        compositor.CreateEffectFactoryWithProperties(
+            graph,
+            &windows_collections::IIterable::<HSTRING>::from(names),
+        )?
+    };
     // `Pending` is normal right after creation; the effect loads on its own.
     let status = factory.LoadStatus()?;
     if status != CompositionEffectFactoryLoadStatus::Success
@@ -102,6 +177,15 @@ pub fn acrylic(
         factory.ExtendedError()?.ok()?;
         return Err(windows::Win32::Foundation::E_FAIL.into());
     }
+    Ok(factory)
+}
+
+/// A brush of `factory` over the host backdrop and the noise.
+fn connect(
+    compositor: &Compositor,
+    factory: &CompositionEffectFactory,
+    noise: &CompositionDrawingSurface,
+) -> Result<CompositionEffectBrush> {
     let brush = factory.CreateBrush()?;
     brush.SetSourceParameter(h!("backdrop"), &compositor.CreateHostBackdropBrush()?)?;
 
@@ -111,6 +195,5 @@ pub fn acrylic(
     grain_brush.SetHorizontalAlignmentRatio(0.0)?;
     grain_brush.SetVerticalAlignmentRatio(0.0)?;
     brush.SetSourceParameter(h!("noise"), &grain_brush)?;
-
-    brush.cast()
+    Ok(brush)
 }

@@ -414,7 +414,8 @@
         "glass",
         "milky",
         "graphite",
-        "oled"
+        "oled",
+        "hyperglass"
       ]
     },
     "Shape": {

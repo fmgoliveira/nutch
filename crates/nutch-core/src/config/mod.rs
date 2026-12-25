@@ -74,6 +74,7 @@ pub enum Theme {
     Milky,
     Graphite,
     Oled,
+    Hyperglass,
 }
 
 impl Theme {
@@ -84,6 +85,7 @@ impl Theme {
             Theme::Milky => "milky",
             Theme::Graphite => "graphite",
             Theme::Oled => "oled",
+            Theme::Hyperglass => "hyperglass",
         }
     }
 }

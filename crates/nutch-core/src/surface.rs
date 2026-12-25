@@ -1,7 +1,7 @@
 //! Choosing between the acrylic and the solid surface, and the glass math.
 
 use crate::config::Surface;
-use crate::tokens;
+use crate::tokens::{self, Glass};
 
 /// Whether to show acrylic. A failure to build the effect is handled by the
 /// renderer, which then only has the solid surface.
@@ -48,6 +48,47 @@ pub fn saturation_matrix() -> [f32; 20] {
     ]
 }
 
+/// One ring of the glass lens, in device-independent pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LensStep {
+    /// How far inside the edge the ring starts.
+    pub inset: f32,
+    /// How much further in the backdrop it shows lies.
+    pub pull: f32,
+    pub blur: f32,
+    pub ceiling: f32,
+}
+
+/// The rings of a lens, from the edge in: the bend falls off as on a rounded
+/// edge, steep outside and flat where it meets the middle, and the blur grows
+/// to the middle's and its brightness falls to it. Empty without a lens.
+pub fn lens_steps(glass: &Glass) -> Vec<LensStep> {
+    let lens = &glass.lens;
+    if lens.pull <= 0.0 || lens.width <= 0.0 {
+        return Vec::new();
+    }
+    // Each ring is a layer DWM draws; more would not be seen.
+    let steps = lens.steps.min(12);
+    (0..steps)
+        .map(|step| {
+            let start = step as f32 / steps as f32;
+            // The ring stands for its middle.
+            let along = (step as f32 + 0.5) / steps as f32;
+            let bend = (1.0 - along).powi(2);
+            LensStep {
+                inset: start * lens.width,
+                pull: lens.pull * bend,
+                blur: lens.blur + (glass.blur_radius - lens.blur) * along,
+                ceiling: glass.ceiling + (lens.ceiling - glass.ceiling) * bend,
+            }
+        })
+        .collect()
+}
+
+/// The rim light from the upper left corner to the lower right one, as
+/// (position, share of its opacity).
+pub const RIM_LIGHT: [(f32, f32); 4] = [(0.0, 1.0), (0.38, 0.22), (0.66, 0.16), (1.0, 0.72)];
+
 /// An opaque grey noise tile of `side`x`side` BGRA pixels. Deterministic.
 pub fn noise_tile(side: usize) -> Vec<u8> {
     let mut state = 0x9E37_79B9_u32;
@@ -85,6 +126,26 @@ mod tests {
             assert!((grey - 1.0).abs() < 1e-5, "channel {channel}: {grey}");
         }
         assert_eq!(m[15], 1.0);
+    }
+
+    #[test]
+    fn the_lens_bends_most_at_the_edge() {
+        let theme = tokens::build_themed("hyperglass", &Default::default()).unwrap();
+        let glass = &theme.color.glass;
+        let steps = lens_steps(glass);
+        assert_eq!(steps.len(), 6);
+        assert_eq!(steps[0].inset, 0.0);
+        for pair in steps.windows(2) {
+            assert!(pair[0].inset < pair[1].inset);
+            assert!(pair[0].pull > pair[1].pull);
+            assert!(pair[0].blur < pair[1].blur);
+            assert!(pair[0].ceiling > pair[1].ceiling);
+        }
+        let last = steps[5];
+        assert!(last.inset < glass.lens.width && last.blur < glass.blur_radius);
+        assert!(last.ceiling > glass.ceiling && steps[0].ceiling <= 1.0);
+        // The other themes have flat glass.
+        assert!(lens_steps(&tokens::get().color.glass).is_empty());
     }
 
     #[test]

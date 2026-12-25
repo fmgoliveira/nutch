@@ -9,6 +9,10 @@ color:
     blur_radius: 30
     saturation: 1.7
     noise_opacity: 0.02
+    ceiling: 1.0             # how bright a white backdrop comes out (0..1), before the tint
+    gamma: 1.0               # < 1 lifts the darker tones of the backdrop under the ceiling
+    lens: { pull: 0, width: 12, steps: 6, blur: 2, ceiling: 1.0 }   # bent backdrop along the edge: px pulled in at the edge (0 = flat glass), px wide, rings (one drawn layer each), blur and ceiling at the edge
+    rim: { color: "#FFFFFF", opacity: 0, glow: 0, glow_width: 3 }   # light on the edge, from the upper left: 1 px line and a softer band inside it
     stroke: "#FFFFFF"        # 1 px inset hairline
     stroke_opacity: 0.10
     highlight: "#FFFFFF"     # 1 px top inner highlight
@@ -148,6 +152,23 @@ themes:
     color.glass.fallback: "#000000"
     color.glass.stroke_opacity: 0
     color.glass.highlight_opacity: 0
+  hyperglass:                  # thick clear glass: bent, lit edges; the ceiling keeps ink readable, not a tint
+    color.glass.tint_opacity: 0
+    color.glass.blur_radius: 10
+    color.glass.saturation: 1.5
+    color.glass.noise_opacity: 0
+    color.glass.ceiling: 0.39
+    color.glass.gamma: 0.8
+    color.glass.lens.pull: 18
+    color.glass.lens.ceiling: 0.95
+    color.glass.rim.opacity: 0.85
+    color.glass.rim.glow: 0.16
+    color.glass.stroke_opacity: 0.08
+    color.glass.highlight_opacity: 0
+    color.glass.shadow.opacity: 0.28
+    color.tile.opacity: 0.08
+    color.tile.hover_opacity: 0.12
+    color.ink.secondary.opacity: 0.86
 
 behavior_defaults:
   hover_delay_ms: 250
