@@ -74,6 +74,7 @@ pub struct Home {
     /// The progress bar as (left, middle, width) on the page, and the length of
     /// what plays, when its position can be set.
     seek: Option<(f32, f32, f32, u64)>,
+    seek_face: Option<ContainerVisual>,
     /// The button that brings up the player, as (left, top, side), and the
     /// player's id.
     open_app: Option<(f32, f32, f32, String)>,
@@ -110,6 +111,7 @@ impl Home {
             faces: Vec::new(),
             open_face: None,
             seek: None,
+            seek_face: None,
             open_app: None,
         })
     }
@@ -259,6 +261,7 @@ impl Home {
             let middle = top + y + ctx.px(PROGRESS) / 2.0;
             (left + x, middle, column, media.duration_ms)
         });
+        self.seek_face = Some(bar.root.clone());
         y = controls_at;
         self.tile.Children()?.InsertAtTop(title.visual())?;
         self.tile.Children()?.InsertAtTop(artist.visual())?;
@@ -373,6 +376,7 @@ impl Page for Home {
                 self.tile.Children()?.RemoveAll()?;
                 self.controls.clear();
                 self.seek = None;
+                self.seek_face = None;
                 self.open_app = None;
             }
         }
@@ -456,12 +460,29 @@ impl Page for Home {
         let (left, top, ..) = Self::tile_rect(ctx);
         let open = self.open_app.as_ref().zip(self.open_face.as_ref());
         let open = open.map(|((left, top, side, _), face)| (round(*left, *top, *side), face));
+        let lit = |(rect, face): (Rect, &SpriteVisual)| {
+            Spot::new(rect, hit / 2.0).with(face, (left, top))
+        };
+        if let Some(open) = open.filter(|(rect, _)| holds(*rect)) {
+            return Some(lit(open));
+        }
+        // A capsule around the progress bar.
+        if let Some((from, middle, width, _)) = self.seek
+            && let Some(bar) = &self.seek_face
+            && x >= from
+            && x <= from + width
+            && (y - middle).abs() <= hit / 3.0
+        {
+            let reach = ctx.px(t.space[0]);
+            let tall = ctx.px(PROGRESS) + 2.0 * reach;
+            let rect = (from - reach, middle - tall / 2.0, width + 2.0 * reach, tall);
+            return Some(Spot::new(rect, tall / 2.0).with(bar, (left, top)));
+        }
         let controls = self.controls.iter().zip(&self.faces);
         controls
             .map(|(&(left, top, side, _), face)| (round(left, top, side), face))
-            .chain(open)
             .find(|(rect, _)| holds(*rect))
-            .map(|(rect, face)| Spot::new(rect, hit / 2.0).with(face, (left, top)))
+            .map(lit)
     }
 
     fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {

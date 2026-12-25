@@ -22,7 +22,7 @@ use nutch_render::anim;
 use nutch_render::draw::{Bitmap, Panel, v2};
 use nutch_render::text::TextVisual;
 use windows::UI::Composition::{ContainerVisual, Visual};
-use windows::core::Result;
+use windows::core::{Interface, Result};
 
 use super::Page;
 use super::sheet::face;
@@ -72,6 +72,8 @@ struct Drawn {
     root: ContainerVisual,
     /// A card's tile, and what changes places under the pointer.
     card: Option<(Panel, Option<(TextVisual, TextVisual)>)>,
+    /// The picture on the card's button.
+    button: Option<Visual>,
 }
 
 struct Slot {
@@ -200,6 +202,8 @@ pub struct Inbox {
     bell: Option<(f32, f32)>,
     /// What the two are drawn with, by their left edge.
     faces: Vec<(f32, Vec<Visual>)>,
+    /// The words of the link at the bottom.
+    link: Option<Visual>,
     height: f32,
     /// The island is open; while it is not, nothing is kept drawn.
     open: bool,
@@ -230,6 +234,7 @@ impl Inbox {
             clear: None,
             bell: None,
             faces: Vec::new(),
+            link: None,
             height: size.min_height,
             open: false,
         };
@@ -291,6 +296,7 @@ impl Inbox {
         self.clear = None;
         self.bell = None;
         self.faces.clear();
+        self.link = None;
         self.shown = None;
         Ok(())
     }
@@ -384,6 +390,7 @@ impl Inbox {
             footer_top + (footer - link.size().1) / 2.0,
         )?;
         children.InsertAtTop(link.visual())?;
+        self.link = link.visual().cast().ok();
         Ok(())
     }
 
@@ -507,7 +514,11 @@ fn draw(ctx: &Ctx, entry: &Entry, height: f32) -> Result<Drawn> {
         let label = ctx.label(name, TypeToken::Body, ctx.secondary(), None)?;
         place(label.visual(), x, (height - label.size().1) / 2.0)?;
         children.InsertAtTop(label.visual())?;
-        return Ok(Drawn { root, card: None });
+        return Ok(Drawn {
+            root,
+            card: None,
+            button: None,
+        });
     }
 
     let back = Panel::new(
@@ -523,8 +534,8 @@ fn draw(ctx: &Ctx, entry: &Entry, height: f32) -> Result<Drawn> {
     let button = ctx.px(BUTTON);
     let end = size.left + size.width - size.padding;
 
-    let swap = match entry {
-        Entry::Name(..) => None,
+    let (swap, button) = match entry {
+        Entry::Name(..) => (None, None),
         Entry::Note(notification) => {
             let mut top = size.padding;
             if let Some(path) = &notification.hero {
@@ -593,7 +604,8 @@ fn draw(ctx: &Ctx, entry: &Entry, height: f32) -> Result<Drawn> {
                 place(body.visual(), x, top + line)?;
                 children.InsertAtTop(body.visual())?;
             }
-            Some((when, cross))
+            let button = cross.visual().cast().ok();
+            (Some((when, cross)), button)
         }
         Entry::Updates(source, packages) => {
             let room = text_width(ctx, false) - button - size.padding;
@@ -620,12 +632,13 @@ fn draw(ctx: &Ctx, entry: &Entry, height: f32) -> Result<Drawn> {
             let (w, h) = icon.size();
             place(icon.visual(), end - w, (height - h) / 2.0)?;
             children.InsertAtTop(icon.visual())?;
-            None
+            (None, icon.visual().cast().ok())
         }
     };
     Ok(Drawn {
         root,
         card: Some((back, swap)),
+        button,
     })
 }
 
@@ -760,10 +773,40 @@ impl Page for Inbox {
             let visuals = visuals.iter();
             return Some(visuals.fold(spot, |spot, visual| spot.with(visual, (0.0, 0.0))));
         }
-        let (index, _) = self.at(y)?;
+        let (footer_top, footer) = self.footer(ctx);
+        if y >= footer_top && y < footer_top + footer {
+            let link = self.link.as_ref()?;
+            let (at, words) = (link.Offset().ok()?, link.Size().ok()?);
+            let reach = ctx.px(t.space[1]);
+            let rect = (at.X - reach, footer_top, words.X + 2.0 * reach, footer);
+            return Some(Spot::new(rect, footer / 2.0).with(link, (0.0, 0.0)));
+        }
+        let (index, down) = self.at(y)?;
         let slot = &self.slots[index];
         let drawn = slot.drawn.as_ref()?;
         let list = self.view.0 - self.scroll;
+        let on_button = on_button(ctx, x)
+            && match &slot.entry {
+                Entry::Note(notification) => on_title(ctx, notification, down),
+                _ => true,
+            };
+        if on_button && let Some(button) = &drawn.button {
+            let (at, face) = (button.Offset().ok()?, button.Size().ok()?);
+            let side = ctx.px(PILL);
+            let rect = (
+                at.X + (face.X - side) / 2.0,
+                list + slot.top + at.Y + (face.Y - side) / 2.0,
+                side,
+                side,
+            );
+            return Spot::new(rect, side / 2.0)
+                .with(button, (0.0, list + slot.top))
+                .within(self.view.0, self.view.1);
+        }
+        // Only the button of an update takes a click.
+        if matches!(slot.entry, Entry::Updates(..)) {
+            return None;
+        }
         let tall = drawn.card.as_ref()?.0.visual.Size().ok()?.Y;
         let rect = (size.left, list + slot.top, size.width, tall);
         let radius = ctx.px(t.radius.island_max - t.island.padding);

@@ -588,7 +588,10 @@ impl IslandWindow {
         }
         if let Some(content) = &mut self.content {
             if wanted != LayerKind::Activity {
-                content.activity.unlight();
+                content.activity.light.leave();
+            }
+            if wanted != LayerKind::Compact {
+                content.compact.unlight();
             }
             for (kind, layer) in content.layers() {
                 if kind != wanted {
@@ -922,18 +925,22 @@ impl IslandWindow {
     /// The left button went down. Returns what a view wants done if it takes
     /// the press to drag with.
     pub fn press(&mut self, shared: &Shared) -> Option<Action> {
-        let popup = self.popup_answers();
-        if !popup && !self.expanded() {
+        self.glide(shared);
+        if !self.expanded() {
+            // Only light: what is not a view acts on the button's release.
+            let layer = layer_for(self.state.visible());
+            let content = self.content.as_mut()?;
+            match layer {
+                LayerKind::Activity => content.activity.light.press(),
+                LayerKind::Compact => content.compact.light.press(),
+                _ => {}
+            }
             return None;
         }
         let (x, y) = self.hit.pointer();
         let (x, y) = self.local(x, y);
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
         let content = self.content.as_mut()?;
-        if popup {
-            content.activity.press(&ctx, x, y);
-            return None;
-        }
         content.pager.press(&ctx, x, y)
     }
 
@@ -957,31 +964,35 @@ impl IslandWindow {
         if let Some(content) = &mut self.content {
             content.pager.hover(at);
             if !over {
-                content.activity.unlight();
+                content.activity.light.leave();
+                content.compact.unlight();
             }
         }
     }
 
-    /// Whether a popup shows that a click does something with.
-    fn popup_answers(&self) -> bool {
-        layer_for(self.state.visible()) == LayerKind::Activity && !self.state.strip_rests()
-    }
-
-    /// The pointer moved over the open view or a popup, which may answer it.
+    /// The pointer moved over the island, whose controls may answer it.
     pub fn glide(&mut self, shared: &Shared) {
-        let popup = self.popup_answers();
-        if !popup && !self.expanded() {
+        let layer = layer_for(self.state.visible());
+        // The strip's popups take no click.
+        if layer == LayerKind::Activity && self.state.strip_rests() {
             return;
         }
         let (x, y) = self.hit.pointer();
         let (x, y) = self.local(x, y);
+        let shape = self.hit_shape();
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
-        if let Some(content) = &mut self.content {
-            if popup {
-                content.activity.glide(&ctx, x, y);
-            } else {
-                content.pager.glide(&ctx, x, y);
+        let Some(content) = &mut self.content else {
+            return;
+        };
+        match layer {
+            LayerKind::Expanded => content.pager.glide(&ctx, x, y),
+            LayerKind::Activity => content.activity.glide(&ctx, x, y),
+            LayerKind::Compact => {
+                let size = (shape.right - shape.left, shape.bottom - shape.top);
+                let size = (size.0 as f32, size.1 as f32);
+                content.compact.glide(&ctx, (x, y), size);
             }
+            _ => {}
         }
     }
 
@@ -1009,7 +1020,8 @@ impl IslandWindow {
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
         let content = self.content.as_mut()?;
         if button == Button::Left {
-            content.activity.release();
+            content.activity.light.release();
+            content.compact.light.release();
         }
         if visible == Visible::Explain {
             return content.compact.click_explained(&ctx, button);

@@ -58,6 +58,15 @@ impl Spot {
         self
     }
 
+    /// Adds a visual that swells with the control, whose own corner on the
+    /// page is `origin`: for one that is on the move.
+    pub fn with_at<T: Interface>(mut self, visual: &T, origin: (f32, f32)) -> Self {
+        if let Ok(visual) = visual.cast::<Visual>() {
+            self.parts.push(Part { visual, origin });
+        }
+        self
+    }
+
     /// Cuts the spot off at the top and bottom of a list it scrolls in.
     /// `None` when nothing of it is left.
     pub fn within(mut self, top: f32, height: f32) -> Option<Self> {
@@ -85,6 +94,7 @@ pub struct Touch {
     rim: Rim,
     spot: Option<Spot>,
     pressed: bool,
+    scale: f32,
 }
 
 impl Touch {
@@ -111,15 +121,17 @@ impl Touch {
             rim,
             spot: None,
             pressed: false,
+            scale: ctx.scale,
         }))
     }
 
     /// The pointer is at `(x, y)` on the page, over `spot` if over anything.
-    pub fn point(&mut self, ctx: &Ctx, spot: Option<Spot>, x: f32, y: f32) -> Result<()> {
+    pub fn point(&mut self, spot: Option<Spot>, x: f32, y: f32) -> Result<()> {
         let Some(spot) = spot else {
             return self.leave();
         };
-        let spring = ctx.tokens.motion.spring.morph;
+        let t = tokens::get();
+        let spring = t.motion.spring.morph;
         let same = self
             .spot
             .as_ref()
@@ -140,25 +152,27 @@ impl Touch {
         self.glow.set(width, height, spot.radius)?;
         self.rim.set(width, height, spot.radius)?;
         self.glow.put(x - left, y - top)?;
-        let touch = &ctx.tokens.color.glass.touch;
-        self.glow.reach(ctx.px(touch.reach) * GATHERED, spring)?;
+        let touch = &t.color.glass.touch;
+        self.glow
+            .reach(touch.reach * self.scale * GATHERED, spring)?;
         self.spot = Some(spot);
         self.light(Some(0.0), touch.hover)
     }
 
     /// The button went down on what the pointer is over.
-    pub fn press(&mut self, ctx: &Ctx) -> Result<()> {
+    pub fn press(&mut self) -> Result<()> {
         let Some(spot) = &self.spot else {
             return Ok(());
         };
         self.pressed = true;
-        let touch = &ctx.tokens.color.glass.touch;
+        let t = tokens::get();
+        let touch = &t.color.glass.touch;
         let (_, _, width, height) = spot.rect;
-        let scale = pressed_scale(width, height, ctx.px(touch.grow));
-        let spring = ctx.tokens.motion.spring.pop;
+        let scale = pressed_scale(width, height, touch.grow * self.scale);
+        let spring = t.motion.spring.pop;
         self.swell(scale)?;
         // Through the whole control, however large.
-        let reach = ctx.px(touch.reach).max(width.max(height));
+        let reach = (touch.reach * self.scale).max(width.max(height));
         self.glow.reach(reach, spring)?;
         self.light(None, touch.press)
     }
@@ -210,5 +224,44 @@ impl Touch {
     fn light(&self, from: Option<f32>, to: f32) -> Result<()> {
         let duration = tokens::get().motion.duration.fast;
         anim::ease(&self.root, "Opacity", from, to, 0, duration)
+    }
+}
+
+/// A [`Touch`] for what is not a page: nothing in the other themes, and a
+/// failure is only logged.
+pub struct Light(Option<Touch>);
+
+impl Light {
+    pub fn new(ctx: &Ctx, parent: &ContainerVisual) -> Result<Self> {
+        Touch::new(ctx, parent).map(Self)
+    }
+
+    pub fn on(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub fn point(&mut self, spot: Option<Spot>, x: f32, y: f32) {
+        self.with(|touch| touch.point(spot, x, y));
+    }
+
+    pub fn press(&mut self) {
+        self.with(Touch::press);
+    }
+
+    pub fn release(&mut self) {
+        self.with(Touch::release);
+    }
+
+    /// Puts the light out until the pointer moves again.
+    pub fn leave(&mut self) {
+        self.with(Touch::leave);
+    }
+
+    fn with(&mut self, act: impl FnOnce(&mut Touch) -> Result<()>) {
+        if let Some(touch) = &mut self.0
+            && let Err(err) = act(touch)
+        {
+            log::warn!("touch: {err}");
+        }
     }
 }

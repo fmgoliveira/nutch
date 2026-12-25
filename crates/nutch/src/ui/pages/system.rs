@@ -557,7 +557,13 @@ impl Page for System {
 
     fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
         if self.open.is_some() {
-            return None;
+            // A click anywhere puts the grown tile back.
+            let root = &self.grown.as_ref()?.root;
+            let t = &ctx.tokens;
+            let (padding, size) = (ctx.px(t.island.padding), root.Size().ok()?);
+            let radius = ctx.px(t.radius.island_max - t.island.padding);
+            let rect = (padding, padding, size.X, size.Y);
+            return Some(Spot::new(rect, radius).with(root, (0.0, 0.0)));
         }
         let (id, tile, rect) = self
             .tiles

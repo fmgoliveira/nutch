@@ -385,7 +385,7 @@ impl Pager {
     pub fn press(&mut self, ctx: &Ctx, x: f32, y: f32) -> Option<Action> {
         self.glide(ctx, x, y);
         if let Some(touch) = &mut self.touch
-            && let Err(err) = touch.press(ctx)
+            && let Err(err) = touch.press()
         {
             log::warn!("touch: {err}");
         }
@@ -422,7 +422,7 @@ impl Pager {
             .slots
             .get(self.current)
             .and_then(|slot| slot.page.touch(ctx, x, y));
-        if let Err(err) = touch.point(ctx, spot, x, y) {
+        if let Err(err) = touch.point(spot, x, y) {
             log::warn!("touch: {err}");
         }
     }

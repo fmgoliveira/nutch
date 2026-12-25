@@ -18,10 +18,30 @@ mod workspaces;
 use nutch_core::action::Action;
 use nutch_core::clock::Tick;
 use nutch_core::hit::Button;
-use windows::UI::Composition::ContainerVisual;
+use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::Result;
 
 use super::Ctx;
+use super::touch::Spot;
+
+/// A piece of a widget that answers the pointer by itself.
+pub struct Part {
+    pub visual: Visual,
+    /// Its corner in the widget.
+    pub origin: (f32, f32),
+    /// What lights up, as (left, top, width, height) in the widget.
+    pub rect: (f32, f32, f32, f32),
+}
+
+impl Part {
+    /// The same for a widget whose corner is at `corner`.
+    pub fn spot(self, corner: (f32, f32)) -> Spot {
+        let (left, top, width, height) = self.rect;
+        let rect = (corner.0 + left, corner.1 + top, width, height);
+        let origin = (corner.0 + self.origin.0, corner.1 + self.origin.1);
+        Spot::new(rect, height / 2.0).with_at(&self.visual, origin)
+    }
+}
 
 /// One entry of a compact slot.
 pub trait Item {
@@ -45,6 +65,12 @@ pub trait Item {
     /// not open the island.
     fn holds_open(&self) -> bool {
         false
+    }
+
+    /// The part at `x` pixels into a widget whose parts are clicked one by one;
+    /// `Some(None)` between them. `None` when the widget is one control.
+    fn part(&self, _ctx: &Ctx, _x: f32) -> Option<Option<Part>> {
+        None
     }
 
     /// Whether resting on it tells what it shows, as the privacy dots do.
