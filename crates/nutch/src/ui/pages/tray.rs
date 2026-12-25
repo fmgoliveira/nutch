@@ -94,7 +94,7 @@ impl Tray {
         for (index, icon) in icons.iter().take(columns * rows).enumerate() {
             let x = left + (index % columns) as f32 * cell;
             let y = padding + (index / columns) as f32 * cell;
-            let back = Panel::new(
+            let back = Panel::surface(
                 ctx.compositor,
                 cell,
                 cell,

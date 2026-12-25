@@ -385,7 +385,7 @@ impl Grown {
         let y = padding + ((height - side) / 2.0).round();
         // A round button with its icon.
         let round = |icon: char, left: f32| -> Result<(Rect, Vec<Visual>)> {
-            let back = Panel::new(
+            let back = Panel::surface(
                 ctx.compositor,
                 side,
                 side,
@@ -946,7 +946,7 @@ fn draw_level(ctx: &Ctx, icon: char, title: &str, percent: u8) -> Result<Drawn> 
     let (height, side) = (ctx.px(ROW), ctx.px(ROUND));
     let root = container(ctx.compositor, ctx.px(t.size.expanded.width), height)?;
     let children = root.Children()?;
-    let circle = Panel::new(
+    let circle = Panel::surface(
         ctx.compositor,
         side,
         side,
@@ -1040,7 +1040,7 @@ fn draw_cells(ctx: &Ctx, cells: &[Cell]) -> Result<Drawn> {
     let mut faces = Vec::with_capacity(cells.len());
     for (index, cell) in cells.iter().enumerate() {
         let x = left + index as f32 * width;
-        let back = Panel::new(
+        let back = Panel::surface(
             ctx.compositor,
             width - tight,
             height,

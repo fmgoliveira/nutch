@@ -196,7 +196,7 @@ impl ActivityView {
                     }
                     None => {
                         let tile = &ctx.tokens.color.tile;
-                        let back = Panel::new(
+                        let back = Panel::surface(
                             ctx.compositor,
                             side,
                             side,
@@ -238,7 +238,7 @@ impl ActivityView {
                     let tile = &t.color.tile;
                     let inset = ctx.px(t.space[1]);
                     let (width, height) = (size.X - 2.0 * inset, size.Y - 2.0 * inset);
-                    let back = Panel::new(
+                    let back = Panel::surface(
                         ctx.compositor,
                         width,
                         height,
@@ -450,7 +450,7 @@ impl ActivityView {
                 let side = side.min(size.Y - 2.0 * ctx.px(ctx.tokens.space[1]));
                 let tile = &ctx.tokens.color.tile;
                 let back =
-                    Panel::new(ctx.compositor, side, side, radius, tile.color, tile.opacity)?;
+                    Panel::surface(ctx.compositor, side, side, radius, tile.color, tile.opacity)?;
                 let picture = glyph(ctx, *icon, TypeToken::IconMediaControls, ctx.primary())?;
                 let (width, height) = picture.size();
                 let top = (size.Y - side) / 2.0;

@@ -131,18 +131,18 @@ impl Touch {
             return self.leave();
         };
         let t = tokens::get();
-        let spring = t.motion.spring.morph;
         let same = self
             .spot
             .as_ref()
             .is_some_and(|before| before.rect == spot.rect);
         let (left, top, width, height) = spot.rect;
+        self.glow.put(x - left, y - top)?;
         if same {
             // Pieces drawn again since then are the ones to move from now on.
             if !self.pressed {
                 self.spot = Some(spot);
             }
-            return self.glow.follow(x - left, y - top, spring);
+            return Ok(());
         }
         self.settle()?;
         place(&self.root, left, top)?;
@@ -151,12 +151,12 @@ impl Touch {
             .SetCenterPoint(anim::center_point(width / 2.0, height / 2.0))?;
         self.glow.set(width, height, spot.radius)?;
         self.rim.set(width, height, spot.radius)?;
-        self.glow.put(x - left, y - top)?;
         let touch = &t.color.glass.touch;
-        self.glow
-            .reach(touch.reach * self.scale * GATHERED, spring)?;
+        self.glow.reach(touch.reach * self.scale * GATHERED, 0)?;
         self.spot = Some(spot);
-        self.light(Some(0.0), touch.hover)
+        // From one control to the next the light stays on: starting over from
+        // nothing each time reads as a delay.
+        self.light(touch.hover)
     }
 
     /// The button went down on what the pointer is over.
@@ -169,12 +169,11 @@ impl Touch {
         let touch = &t.color.glass.touch;
         let (_, _, width, height) = spot.rect;
         let scale = pressed_scale(width, height, touch.grow * self.scale);
-        let spring = t.motion.spring.pop;
         self.swell(scale)?;
         // Through the whole control, however large.
         let reach = (touch.reach * self.scale).max(width.max(height));
-        self.glow.reach(reach, spring)?;
-        self.light(None, touch.press)
+        self.glow.reach(reach, t.motion.duration.base)?;
+        self.light(touch.press)
     }
 
     /// The button is up: it springs back, past its size and to rest.
@@ -183,7 +182,11 @@ impl Touch {
             return Ok(());
         }
         self.swell(1.0)?;
-        self.light(None, tokens::get().color.glass.touch.hover)
+        let t = tokens::get();
+        let touch = &t.color.glass.touch;
+        let gathered = touch.reach * self.scale * GATHERED;
+        self.glow.reach(gathered, t.motion.duration.base)?;
+        self.light(touch.hover)
     }
 
     pub fn leave(&mut self) -> Result<()> {
@@ -192,7 +195,7 @@ impl Touch {
         }
         self.settle()?;
         self.spot = None;
-        self.light(None, 0.0)
+        self.light(0.0)
     }
 
     /// Lets go of a control that is still pressed.
@@ -209,7 +212,7 @@ impl Touch {
         let Some(spot) = self.spot.as_ref().filter(|_| !motion.reduced) else {
             return Ok(());
         };
-        let spring = motion.spring.pop;
+        let spring = motion.spring.morph;
         let (x, y) = spot.middle();
         for part in &spot.parts {
             part.visual
@@ -221,9 +224,9 @@ impl Touch {
         anim::spring(&self.root, "Scale.Y", scale, spring)
     }
 
-    fn light(&self, from: Option<f32>, to: f32) -> Result<()> {
-        let duration = tokens::get().motion.duration.fast;
-        anim::ease(&self.root, "Opacity", from, to, 0, duration)
+    fn light(&self, to: f32) -> Result<()> {
+        let duration = tokens::get().motion.duration.instant;
+        anim::ease(&self.root, "Opacity", None, to, 0, duration)
     }
 }
 

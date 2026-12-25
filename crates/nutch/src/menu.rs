@@ -296,7 +296,7 @@ impl Popup {
             }
             let tall = ctx.px(ROW);
             let wide = layout.width - 2.0 * padding;
-            let back = Panel::new(compositor, wide, tall, radius, t.color.tile.color, 0.0)?;
+            let back = Panel::surface(compositor, wide, tall, radius, t.color.tile.color, 0.0)?;
             place(&back.visual, padding, y)?;
             let children = content.Children()?;
             children.InsertAtTop(&back.visual)?;

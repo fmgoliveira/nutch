@@ -203,7 +203,7 @@ impl Calendar {
         self.root.SetSize(v2(width, height))?;
         place(&self.root, left, top)?;
         let radius = ctx.px(t.radius.island_max - t.island.padding);
-        let back = Panel::new(
+        let back = Panel::surface(
             ctx.compositor,
             width,
             height,
@@ -214,7 +214,7 @@ impl Calendar {
         if !self.bare {
             children.InsertAtTop(&back.visual)?;
         }
-        let dates = Panel::new(
+        let dates = Panel::surface(
             ctx.compositor,
             panel,
             height - 2.0 * padding,
@@ -545,7 +545,7 @@ impl DateCard {
         self.root.SetSize(v2(width, height))?;
         place(&self.root, left, top)?;
         let radius = ctx.px(t.radius.island_max - t.island.padding);
-        let back = Panel::new(
+        let back = Panel::surface(
             ctx.compositor,
             width,
             height,

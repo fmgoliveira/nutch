@@ -384,7 +384,7 @@ fn card(ctx: &Ctx, width: f32, height: f32) -> Result<Panel> {
     let t = &ctx.tokens;
     let radius = ctx.px(t.radius.island_max - t.island.padding);
     let tile = &t.color.tile;
-    Panel::new(
+    Panel::surface(
         ctx.compositor,
         width,
         height,
@@ -666,7 +666,7 @@ impl Card {
             let label = ctx.label(act.label, TypeToken::Caption, ctx.secondary(), Some(room))?;
             let y = top + ((tall - side - gap - label.size().1) / 2.0).round();
             let tile = &t.color.tile;
-            let circle = Panel::new(
+            let circle = Panel::surface(
                 ctx.compositor,
                 side,
                 side,
@@ -743,7 +743,7 @@ impl Card {
         let (width, tall) = (self.view.2, ctx.px(LINE));
         let radius = ctx.px(t.radius.control);
         let tile = &t.color.tile;
-        let back = Panel::new(ctx.compositor, width, tall, radius, tile.color, 0.0)?;
+        let back = Panel::surface(ctx.compositor, width, tall, radius, tile.color, 0.0)?;
         place(&back.visual, 0.0, y)?;
         children.InsertAtTop(&back.visual)?;
         let inset = ctx.px(t.space[1]);
@@ -757,7 +757,7 @@ impl Card {
                 children.InsertAtTop(&picture.visual)?;
             }
             Mark::Icon(icon) => {
-                let under = Panel::new(
+                let under = Panel::surface(
                     ctx.compositor,
                     side,
                     side,

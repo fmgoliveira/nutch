@@ -19,7 +19,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 - One setting that cannot be used, such as one from another version, no longer costs the whole config at the start: it is ignored, a popup names it, and the rest works as set.
 - Uninstalling takes Nutch's hooks out of Claude Code's settings, and the installer's uninstaller offers to stop trusting Nutch's certificate.
-- The sliders of the Call view show their thumb on hover, as those of Controls do.
+- The sliders of the Call view show their thumb on hover, as those of Controls do, and every slider's thumb grows in and out instead of popping up.
 - Opening the Bluetooth device list no longer leaves 3 MB behind: the list is read without Windows Search's libraries.
 
 ### Fixed

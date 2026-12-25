@@ -169,7 +169,7 @@ impl Call {
             true => (t.color.state.crit, 1.0),
             false => (t.color.tile.color, t.color.tile.opacity),
         };
-        let back = Panel::new(ctx.compositor, side, side, side / 2.0, color, opacity)?;
+        let back = Panel::surface(ctx.compositor, side, side, side / 2.0, color, opacity)?;
         place(&back.visual, area.left, area.top)?;
         children.InsertAtTop(&back.visual)?;
         let microphone = hud::microphone(Level {
@@ -290,7 +290,7 @@ impl Call {
                 };
                 let used = id.is_some() && id == *current;
                 let tile = &t.color.tile;
-                let back = Panel::new(ctx.compositor, width, tall, radius, tile.color, 0.0)?;
+                let back = Panel::surface(ctx.compositor, width, tall, radius, tile.color, 0.0)?;
                 if used {
                     back.fill_with(&ctx.accents.soft)?;
                 }
@@ -318,7 +318,7 @@ impl Call {
         for (flow, icon, name, value) in rows {
             let tile = &t.color.tile;
             let (device, slider) = (ctx.px(DEVICE), ctx.px(SLIDER));
-            let card = Panel::new(
+            let card = Panel::surface(
                 ctx.compositor,
                 width,
                 device + slider,

@@ -80,7 +80,7 @@ impl Tile {
         let t = &ctx.tokens;
         let root = container(ctx.compositor, width, height)?;
         let radius = ctx.px(t.radius.island_max - t.island.padding);
-        let back = Panel::new(
+        let back = Panel::surface(
             ctx.compositor,
             width,
             height,

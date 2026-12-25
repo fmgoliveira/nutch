@@ -229,11 +229,17 @@ pub fn linear<T: Interface>(
 
 /// Eases a color brush from what it shows to `to`.
 pub fn color(brush: &CompositionColorBrush, to: windows::UI::Color, ms: u64) -> Result<()> {
-    let compositor = brush.Compositor()?;
+    color_of(brush, to, ms)
+}
+
+/// The same for anything with a `Color`, such as a stop of a gradient.
+pub fn color_of<T: Interface>(object: &T, to: windows::UI::Color, ms: u64) -> Result<()> {
+    let object: CompositionObject = object.cast()?;
+    let compositor = object.Compositor()?;
     let animation = compositor.CreateColorKeyFrameAnimation()?;
     animation.InsertKeyFrameWithEasingFunction(1.0, to, &standard(&compositor)?)?;
     animation.SetDuration(span(ms.max(1)))?;
-    brush.StartAnimation(&HSTRING::from("Color"), &animation)
+    object.StartAnimation(&HSTRING::from("Color"), &animation)
 }
 
 pub fn stop<T: Interface>(object: &T, property: &str) -> Result<()> {

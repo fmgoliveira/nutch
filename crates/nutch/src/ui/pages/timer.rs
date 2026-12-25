@@ -166,7 +166,7 @@ impl Timer {
         fill: Fill,
     ) -> Result<()> {
         let tile = &ctx.tokens.color.tile;
-        let back = Panel::new(
+        let back = Panel::surface(
             ctx.compositor,
             area.width,
             area.height,
@@ -363,7 +363,7 @@ impl Timer {
             height: ctx.px(size.min_height) - 2.0 * padding - below,
         };
         let tile = &t.color.tile;
-        let back = Panel::new(
+        let back = Panel::surface(
             ctx.compositor,
             card.width,
             card.height,

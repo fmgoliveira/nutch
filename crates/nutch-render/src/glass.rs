@@ -141,8 +141,9 @@ fn lens_brush(
 /// What every part of the glass does to the backdrop once it is blurred.
 fn finish(glass: &Glass, backdrop: IGraphicsEffectSource, ceiling: f32) -> Result<IGraphicsEffect> {
     let mut color = effect::color_matrix(backdrop, saturation_matrix())?;
-    if ceiling < 1.0 || glass.gamma != 1.0 {
-        color = effect::gamma_transfer(color, ceiling, glass.gamma)?;
+    if ceiling < 1.0 || glass.gamma != 1.0 || glass.floor > 0.0 {
+        let range = ceiling - glass.floor;
+        color = effect::gamma_transfer(color, range, glass.gamma, glass.floor)?;
     }
     let (r, g, b) = glass.tint.channels();
     let tint = effect::flood([
