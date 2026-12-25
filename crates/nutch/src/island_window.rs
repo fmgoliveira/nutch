@@ -1020,7 +1020,7 @@ impl IslandWindow {
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
         let content = self.content.as_mut()?;
         if button == Button::Left {
-            content.activity.light.release();
+            content.activity.release();
             content.compact.light.release();
         }
         if visible == Visible::Explain {

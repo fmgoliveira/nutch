@@ -74,6 +74,10 @@ impl ActivityView {
         self.light.point(spot, x, y);
     }
 
+    pub fn release(&mut self) {
+        self.light.release();
+    }
+
     /// The island height `activity` needs, in device-independent pixels.
     pub fn height(ctx: &Ctx, activity: &Activity) -> f32 {
         let size = &ctx.tokens.size.activity;
