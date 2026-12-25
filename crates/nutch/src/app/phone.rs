@@ -385,12 +385,16 @@ impl App {
         } else {
             &said.title
         };
+        let body = notifications::flat(&said.text);
+        if self.offer_code(title, &body, &said.app) {
+            return;
+        }
         self.activity(
             Kind::PhoneNotification,
             Payload::Toast {
                 icon: phones.icon(said),
                 title: title.clone(),
-                body: notifications::flat(&said.text),
+                body,
             },
         );
     }
