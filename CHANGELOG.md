@@ -4,6 +4,12 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - 2026-12-26
+
+A release candidate: the next version is meant to be 1.0.0 with only fixes on top of this one. It is a GitHub prerelease, so nobody is moved to it by itself; it updates itself to later candidates and to 1.0.0.
+
+**Not tried yet:** installing this version over an older one, its update to a newer version, and uninstalling have not been run on a real PC. If one of them goes wrong, please [open an issue](https://github.com/fmgoliveira/nutch/issues). Your settings are in `%USERPROFILE%\.config\nutch\config.yaml`; a copy of that file is worth having first, as 0.7.1 and older cannot read the new settings.
+
 ### Added
 
 - A `hyperglass` theme: calm dark glass with vivid colors, one thin lit edge, a slight bend and flat cards (D48). Accents and the album color work as in the other themes. Buttons, sliders, switches, the calendar, popups, menus and the closed island's widgets react to the pointer: light spreads from it, pressed controls swell and spring back, and a held slider thumb becomes a clear, stretching lens. Its strength is in the `color.glass.lens`, `rim`, `touch`, `ceiling` and `gamma` tokens.
@@ -190,7 +196,8 @@ The first public version.
 - `install.ps1` installs per user, registers the sparse package for notifications, adds Nutch to Installed apps and the Start menu, and starts it with Windows; `uninstall.ps1` removes it.
 - Tray icon and right-click menu in Nutch's own glass.
 
-[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v1.0.0-rc.1...HEAD
+[1.0.0-rc.1]: https://github.com/fmgoliveira/nutch/compare/v0.7.1...v1.0.0-rc.1
 [0.7.1]: https://github.com/fmgoliveira/nutch/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/fmgoliveira/nutch/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/fmgoliveira/nutch/compare/v0.6.0...v0.6.1

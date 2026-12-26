@@ -59,7 +59,7 @@ The island stays small while you work and grows when you rest the pointer on it.
 
 ## Install
 
-Download `nutch-<version>-setup.exe` from [Releases](https://github.com/fmgoliveira/nutch/releases) and run it. It isn't signed by a publisher Windows knows, so SmartScreen may warn about it: choose "More info", then "Run anyway".
+Download `nutch-<version>-setup.exe` from the [latest release](https://github.com/fmgoliveira/nutch/releases/latest) and run it. It isn't signed by a publisher Windows knows, so SmartScreen may warn about it: choose "More info", then "Run anyway".
 
 It installs for your user alone, without administrator rights: it copies Nutch to `%LOCALAPPDATA%\Programs\nutch`, lists it in Settings > Apps and the Start menu, starts it with Windows and starts it now. It looks for a new version on GitHub once a day and installs it while you are away; Settings > Widgets > Nutch updates turns either off. Running the installer of a newer version works too. Your settings stay.
 
@@ -67,7 +67,7 @@ Notifications need one more step. The Inbox then says "Notifications are off. Cl
 
 ### From the zip
 
-1. Download `nutch-<version>.zip` from [Releases](https://github.com/fmgoliveira/nutch/releases) and unpack it anywhere.
+1. Download `nutch-<version>.zip` from the [latest release](https://github.com/fmgoliveira/nutch/releases/latest) and unpack it anywhere.
 2. In that folder, run:
 
    ```powershell

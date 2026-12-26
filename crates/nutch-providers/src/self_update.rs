@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
-use nutch_core::self_update::{Attempt, LATEST, Release, Setup, Version, parse_release};
+use nutch_core::self_update::{Attempt, Release, Setup, Version, parse_release};
 use nutch_core::updates::{Package, Source};
 use ring::digest::{Context, SHA256};
 use serde::{Deserialize, Serialize};
@@ -92,6 +92,11 @@ impl Provider for SelfUpdate {
 
 fn current() -> Option<Version> {
     Version::parse(env!("CARGO_PKG_VERSION"))
+}
+
+/// Where to download a newer Nutch by hand.
+pub fn page() -> Option<&'static str> {
+    Some(current()?.page())
 }
 
 /// Whether the installer put this Nutch here, so that it can replace it. A copy
@@ -222,14 +227,15 @@ fn run(interval: u64, auto: bool, tx: &Sender<Msg>, receiver: &Receiver<Signal>)
                 }
             }
             Err(RecvTimeoutError::Timeout) if unix_now() >= check => {
-                let found = match http::get(LATEST, &[("accept", "application/vnd.github+json")]) {
-                    Ok(json) => parse_release(&json),
-                    Err(err) => {
-                        log::info!("self update: {err}");
-                        check = unix_now() + RETRY;
-                        continue;
-                    }
-                };
+                let found =
+                    match http::get(now.source(), &[("accept", "application/vnd.github+json")]) {
+                        Ok(json) => parse_release(&json, now),
+                        Err(err) => {
+                            log::info!("self update: {err}");
+                            check = unix_now() + RETRY;
+                            continue;
+                        }
+                    };
                 check = unix_now() + pause(&found);
                 write_cache(
                     CACHE,
@@ -358,6 +364,12 @@ fn install(release: &Release) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without this, a build would never look for a newer one.
+    #[test]
+    fn this_version_can_be_compared() {
+        assert_eq!(current().unwrap().to_string(), env!("CARGO_PKG_VERSION"));
+    }
 
     #[test]
     fn only_the_file_of_the_release_passes() {

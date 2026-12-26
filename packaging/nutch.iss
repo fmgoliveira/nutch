@@ -11,6 +11,8 @@
 #ifndef Version
   #define Version "0.0.0"
 #endif
+; A release candidate is 1.0.0-rc.1; the file's own version takes numbers only.
+#define Numbers Pos("-", Version) ? Copy(Version, 1, Pos("-", Version) - 1) : Version
 #ifndef Stage
   #error Pass /DStage=<folder with the release files>
 #endif
@@ -25,7 +27,7 @@ AppPublisher=The Nutch contributors
 AppPublisherURL=https://github.com/fmgoliveira/nutch
 AppSupportURL=https://github.com/fmgoliveira/nutch/issues
 AppUpdatesURL=https://github.com/fmgoliveira/nutch/releases
-VersionInfoVersion={#Version}
+VersionInfoVersion={#Numbers}
 ; The folder install.ps1 uses, so either one updates the other's install.
 DefaultDirName={localappdata}\Programs\nutch
 DisableDirPage=yes

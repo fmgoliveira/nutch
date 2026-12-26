@@ -785,7 +785,11 @@ impl App {
     fn update_nutch(&self) {
         match &self.commands.self_update {
             Some(commands) if self_update::from_setup() => commands.install(),
-            _ => system::open(nutch_core::self_update::PAGE),
+            _ => {
+                if let Some(page) = self_update::page() {
+                    system::open(page);
+                }
+            }
         }
     }
 
