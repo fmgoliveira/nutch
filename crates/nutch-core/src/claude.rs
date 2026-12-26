@@ -125,7 +125,15 @@ pub fn forecast(limit: &Limit, name: &str, stale: bool, now: DateTime<Utc>) -> O
     }
     let left = runs_out(limit, length(name), now)?;
     let seconds = i64::try_from(left.as_secs()).ok()?;
-    Some(format!("Runs out in {}", span(seconds)))
+    // An estimate that far off is not good to the minute, and a narrow tile has
+    // no room for one.
+    let hours = (seconds + 1800) / 3600;
+    let left = if (5..24).contains(&hours) {
+        format!("{hours} h")
+    } else {
+        span(seconds)
+    };
+    Some(format!("Runs out in {left}"))
 }
 
 /// The longest wait after being told to ask less often, in seconds.
@@ -355,6 +363,11 @@ mod tests {
         assert_eq!(
             forecast(&resets_in(75.0, 4 * 1440), "Opus", false, noon()).as_deref(),
             Some("Runs out in 1 d 0 h")
+        );
+        // 80 % in 2.5 days: another 15 hours, so without minutes.
+        assert_eq!(
+            forecast(&resets_in(80.0, 9 * 720), "Opus", false, noon()).as_deref(),
+            Some("Runs out in 15 h")
         );
     }
 
