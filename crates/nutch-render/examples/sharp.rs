@@ -20,6 +20,7 @@ use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
 use nutch_render::effect;
+use windows::Foundation::{IReference, PropertyValue};
 use windows::Graphics::Effects::{IGraphicsEffect, IGraphicsEffectSource};
 use windows::System::DispatcherQueueController;
 use windows::UI::Composition::{
@@ -103,6 +104,11 @@ enum Way {
     Plain,
 }
 
+thread_local! {
+    /// The glass of the last interop compositor, to change it afterwards.
+    static LATER: std::cell::Cell<Option<ContainerVisual>> = const { std::cell::Cell::new(None) };
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let number = |at: usize, or: i32| args.get(at).and_then(|v| v.parse().ok()).unwrap_or(or);
@@ -146,6 +152,28 @@ fn main() -> Result<()> {
                     steepest(&still, 102..126),
                     change(&still, &moved)
                 );
+                if let Some(root) = LATER.take() {
+                    root.SetOpacity(0.0)?;
+                    pump(200);
+                    let gone = change(&moved, &picture(x, y)?);
+                    root.SetOpacity(1.0)?;
+                    pump(200);
+                    let spring = root.Compositor()?.CreateSpringScalarAnimation()?;
+                    let to: IReference<f32> = PropertyValue::CreateSingle(40.0)?.cast()?;
+                    spring.SetFinalValue(&to)?;
+                    root.StartAnimation(h!("Offset.Y"), &spring)?;
+                    pump(60);
+                    let halfway = picture(x, y)?;
+                    pump(700);
+                    let down = picture(x, y)?;
+                    save(&down, &format!("{folder}\\{way:?}-sprung.bmp"));
+                    println!(
+                        "{way:?}: without a commit, hiding changed {gone:.1}; the spring \
+                         changed {:.1} in 60 ms and {:.1} after",
+                        change(&moved, &halfway),
+                        change(&halfway, &down)
+                    );
+                }
                 if seconds > 0 {
                     println!("{way:?}: still for {seconds} s, read dwm.exe now");
                     pump(seconds * 1000);
@@ -234,7 +262,7 @@ fn glass(way: Way, x: i32, y: i32) -> Result<(HWND, Box<dyn std::any::Any>)> {
                 holder.SetClip(&compositor.CreateGeometricClipWithGeometry(&shape)?)?;
                 let inside: Visual = match &shared {
                     None => {
-                        let live: Visual = live(&device, over, place)?.cast()?;
+                        let live = live(&device, over, place)?;
                         live.SetCenterPoint(Vector3 {
                             X: width / 2.0,
                             Y: height / 2.0,
@@ -278,6 +306,8 @@ fn glass(way: Way, x: i32, y: i32) -> Result<(HWND, Box<dyn std::any::Any>)> {
             layers.InsertAtTop(&sprite)?;
             // SAFETY: a plain call.
             unsafe { device.Commit().map_err(step("commit"))? };
+            // Without a commit of ours: does what changes later show by itself?
+            LATER.set(Some(root.clone()));
             return Ok((over, Box::new((compositor, device, target, root, shared))));
         }
     }
@@ -458,10 +488,10 @@ fn live(
     device: &IDCompositionDesktopDevice,
     over: HWND,
     place: (i32, i32, i32, i32),
-) -> Result<ContainerVisual> {
+) -> Result<Visual> {
     let picture = picture_of(device, over, place)?;
     // SAFETY: plain calls on live objects.
-    let holder: ContainerVisual = unsafe {
+    let holder: Visual = unsafe {
         let holder = device.CreateVisual().map_err(step("create a visual"))?;
         holder
             .AddVisual(&picture, true, None)
