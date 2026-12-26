@@ -3,7 +3,7 @@
 //! `CreateHostBackdropBrush` is blurred by Windows before anyone gets it, so
 //! nothing made from it can bend crisply. DWM's own live pictures of windows
 //! (the ones behind Task View) are sharp, and exported from dwmapi.dll without
-//! a name. This tries three ways over a test window of its own, takes a picture
+//! a name. This tries four ways over a test window of its own, takes a picture
 //! of that window only, and prints how much of the test lines is left:
 //!
 //! ```text
@@ -12,6 +12,9 @@
 //!
 //! With `seconds` each way stays up that long with nothing moving behind it, to
 //! read the GPU use of dwm.exe meanwhile.
+
+// The interface declared by hand keeps Windows' names.
+#![allow(non_snake_case)]
 
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
@@ -23,11 +26,20 @@ use windows::UI::Composition::{
     CompositionBrush, CompositionEffectSourceParameter, CompositionStretch, Compositor,
     ContainerVisual, Visual,
 };
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HMODULE, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
+use windows::Win32::Graphics::Direct2D::{
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1CreateFactory, ID2D1Device, ID2D1Factory1,
+};
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice,
+};
 use windows::Win32::Graphics::DirectComposition::{
-    IDCompositionDesktopDevice, IDCompositionVisual,
+    DCompositionCreateDevice3, IDCompositionDesktopDevice, IDCompositionDevice3,
+    IDCompositionRectangleClip, IDCompositionVisual,
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmFlush, DwmSetWindowAttribute};
+use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CreateCompatibleBitmap,
     CreateCompatibleDC, CreatePen, CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject,
@@ -49,7 +61,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_EX_TRANSPARENT, WS_POPUP,
 };
-use windows::core::{BOOL, HRESULT, Interface, PCSTR, Result, h, w};
+use windows::core::{BOOL, GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PCSTR, Result, h, w};
 use windows_numerics::{Matrix3x2, Vector2, Vector3};
 
 const STAGE: (i32, i32) = (640, 420);
@@ -87,6 +99,8 @@ enum Way {
     Pictures,
     /// One live picture, shared by the rings through a visual surface.
     Surface,
+    /// As `Pictures`, but in a plain DirectComposition tree, which is public.
+    Plain,
 }
 
 fn main() -> Result<()> {
@@ -112,7 +126,7 @@ fn main() -> Result<()> {
     )?;
     pump(300);
 
-    for way in [Way::Host, Way::Pictures, Way::Surface] {
+    for way in [Way::Host, Way::Pictures, Way::Surface, Way::Plain] {
         shift(back, 0);
         match glass(way, x, y) {
             Err(err) => println!("{way:?}: FAILED {err}"),
@@ -153,7 +167,15 @@ fn glass(way: Way, x: i32, y: i32) -> Result<(HWND, Box<dyn std::any::Any>)> {
         WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT,
         place,
     )?;
-    let compositor = Compositor::new()?;
+    if way == Way::Plain {
+        return Ok((over, plain(over, place)?));
+    }
+    let (compositor, device) = if way == Way::Host {
+        (Compositor::new()?, None)
+    } else {
+        let (compositor, device) = interop_compositor()?;
+        (compositor, Some(device))
+    };
     let interop: ICompositorDesktopInterop = compositor.cast()?;
     // SAFETY: the window outlives the target in `main`.
     let target = unsafe { interop.CreateDesktopWindowTarget(over, true)? };
@@ -187,9 +209,13 @@ fn glass(way: Way, x: i32, y: i32) -> Result<(HWND, Box<dyn std::any::Any>)> {
             sprite.SetBrush(&brush)?;
             layers.InsertAtTop(&sprite)?;
         }
+        Way::Plain => {}
         Way::Pictures | Way::Surface => {
+            let Some(device) = device else {
+                return Err(windows::Win32::Foundation::E_FAIL.into());
+            };
             let shared = if way == Way::Surface {
-                let live = live(&compositor, over, place)?;
+                let live = live(&device, over, place)?;
                 let surface = compositor.CreateVisualSurface()?;
                 surface.SetSourceVisual(&live)?;
                 surface.SetSourceSize(v2(width, height))?;
@@ -198,11 +224,7 @@ fn glass(way: Way, x: i32, y: i32) -> Result<(HWND, Box<dyn std::any::Any>)> {
                 None
             };
             for ring in 0..=RINGS {
-                let t = ring as f32 / RINGS as f32;
-                let inset = EDGE * t;
-                // A quarter circle, as at the edge of a thick pane.
-                let pull = PULL * (1.0 - (1.0 - (1.0 - t).powi(2)).sqrt());
-                let (sx, sy) = (1.0 - 2.0 * pull / width, 1.0 - 2.0 * pull / height);
+                let (inset, sx, sy) = bend(ring, width, height);
                 let holder = compositor.CreateContainerVisual()?;
                 holder.SetSize(v2(width, height))?;
                 let shape = compositor.CreateRoundedRectangleGeometry()?;
@@ -212,7 +234,7 @@ fn glass(way: Way, x: i32, y: i32) -> Result<(HWND, Box<dyn std::any::Any>)> {
                 holder.SetClip(&compositor.CreateGeometricClipWithGeometry(&shape)?)?;
                 let inside: Visual = match &shared {
                     None => {
-                        let live: Visual = live(&compositor, over, place)?.cast()?;
+                        let live: Visual = live(&device, over, place)?.cast()?;
                         live.SetCenterPoint(Vector3 {
                             X: width / 2.0,
                             Y: height / 2.0,
@@ -254,7 +276,9 @@ fn glass(way: Way, x: i32, y: i32) -> Result<(HWND, Box<dyn std::any::Any>)> {
             sprite.SetSize(v2(width, height))?;
             sprite.SetBrush(&brush)?;
             layers.InsertAtTop(&sprite)?;
-            return Ok((over, Box::new((compositor, target, root, shared))));
+            // SAFETY: a plain call.
+            unsafe { device.Commit().map_err(step("commit"))? };
+            return Ok((over, Box::new((compositor, device, target, root, shared))));
         }
     }
     Ok((over, Box::new((compositor, target, root))))
@@ -269,12 +293,191 @@ fn finish() -> Result<IGraphicsEffect> {
     effect::gamma_transfer(color, 0.33, 0.85, 0.17)?.cast()
 }
 
-/// DWM's live picture of everything on the screen at `place` but `over`.
+/// How far in a ring starts, and how much of the picture it shows.
+fn bend(ring: usize, width: f32, height: f32) -> (f32, f32, f32) {
+    let t = ring as f32 / RINGS as f32;
+    // A quarter circle, as at the edge of a thick pane.
+    let pull = PULL * (1.0 - (1.0 - (1.0 - t).powi(2)).sqrt());
+    (
+        EDGE * t,
+        1.0 - 2.0 * pull / width,
+        1.0 - 2.0 * pull / height,
+    )
+}
+
+/// Names the step that failed.
+fn step(what: &'static str) -> impl Fn(windows::core::Error) -> windows::core::Error {
+    move |err| {
+        println!("  {what}: {err}");
+        err
+    }
+}
+
+/// Undocumented: makes a `Compositor` that is a DirectComposition device too.
+/// The first three methods are `IInspectable`'s.
+#[windows::core::interface("22118adf-23f1-4801-bcfa-66cbf48cc51b")]
+unsafe trait IInteropCompositorFactoryPartner: IUnknown {
+    fn GetIids(&self, count: *mut u32, iids: *mut *mut GUID) -> HRESULT;
+    fn GetRuntimeClassName(&self, name: *mut *mut c_void) -> HRESULT;
+    fn GetTrustLevel(&self, level: *mut i32) -> HRESULT;
+    fn CreateInteropCompositor(
+        &self,
+        rendering: *mut c_void,
+        callback: *mut c_void,
+        iid: *const GUID,
+        instance: *mut *mut c_void,
+    ) -> HRESULT;
+}
+
+/// A Direct2D device on the software rasterizer, as the island has.
+fn direct2d() -> Result<ID2D1Device> {
+    let mut d3d = None;
+    // SAFETY: the only out pointer is valid for the call.
+    unsafe {
+        D3D11CreateDevice(
+            None,
+            D3D_DRIVER_TYPE_WARP,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&mut d3d),
+            None,
+            None,
+        )?;
+        let d3d = d3d.ok_or(windows::Win32::Foundation::E_FAIL)?;
+        let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+        factory.CreateDevice(&d3d.cast::<IDXGIDevice>()?)
+    }
+}
+
+fn interop_compositor() -> Result<(Compositor, IDCompositionDesktopDevice)> {
+    let factory = windows::core::factory::<Compositor, IInteropCompositorFactoryPartner>()
+        .map_err(step("the interop factory"))?;
+    let rendering = direct2d().map_err(step("a Direct2D device"))?;
+    let mut raw = std::ptr::null_mut();
+    // SAFETY: the signature is the one ADeltaX published; the pointers are
+    // valid for the call, and `made` owns the result.
+    let made = unsafe {
+        factory
+            .CreateInteropCompositor(
+                rendering.as_raw(),
+                std::ptr::null_mut(),
+                &IDCompositionDesktopDevice::IID,
+                &mut raw,
+            )
+            .ok()
+            .map_err(step("create the interop compositor"))?;
+        if raw.is_null() {
+            return Err(windows::Win32::Foundation::E_POINTER.into());
+        }
+        IDCompositionDesktopDevice::from_raw(raw)
+    };
+    let compositor = made
+        .cast()
+        .map_err(step("the interop compositor as a compositor"))?;
+    Ok((compositor, made))
+}
+
+/// The rings in DirectComposition's own tree, blurred a little by its own
+/// effect. Only the picture itself is undocumented here.
+fn plain(over: HWND, place: (i32, i32, i32, i32)) -> Result<Box<dyn std::any::Any>> {
+    let (width, height) = (place.2 as f32, place.3 as f32);
+    // SAFETY: every object is alive during its calls.
+    unsafe {
+        let device: IDCompositionDesktopDevice =
+            DCompositionCreateDevice3(&direct2d()?).map_err(step("a DirectComposition device"))?;
+        let target = device.CreateTargetForHwnd(over, false)?;
+        let root = device.CreateVisual()?;
+        let mut below = None;
+        for ring in 0..=RINGS {
+            let (inset, sx, sy) = bend(ring, width, height);
+            let holder = device.CreateVisual()?;
+            holder.SetClip(&rounded(&device, inset, width, height)?)?;
+            let picture = picture_of(&device, over, place)?;
+            let around = device.CreateVisual()?;
+            around.AddVisual(&picture, true, None)?;
+            around.SetTransform2(&Matrix3x2 {
+                M11: 1.0 / sx,
+                M12: 0.0,
+                M21: 0.0,
+                M22: 1.0 / sy,
+                M31: width / 2.0 * (1.0 - 1.0 / sx),
+                M32: height / 2.0 * (1.0 - 1.0 / sy),
+            })?;
+            holder.AddVisual(&around, true, None)?;
+            match &below {
+                Some(below) => root.AddVisual(&holder, true, below)?,
+                None => root.AddVisual(&holder, true, None)?,
+            }
+            below = Some(holder);
+        }
+        let blur = device
+            .cast::<IDCompositionDevice3>()?
+            .CreateGaussianBlurEffect()
+            .map_err(step("a blur"))?;
+        blur.SetStandardDeviation2(1.5)?;
+        root.SetEffect(&blur).map_err(step("set the blur"))?;
+        let whole = device.CreateVisual()?;
+        whole.SetClip(&rounded(&device, 0.0, width, height)?)?;
+        whole.AddVisual(&root, true, None)?;
+        target.SetRoot(&whole)?;
+        device.Commit().map_err(step("commit"))?;
+        Ok(Box::new((device, target, whole)))
+    }
+}
+
+fn rounded(
+    device: &IDCompositionDesktopDevice,
+    inset: f32,
+    width: f32,
+    height: f32,
+) -> Result<IDCompositionRectangleClip> {
+    let radius = (RADIUS - inset).max(0.0);
+    // SAFETY: plain setters.
+    unsafe {
+        let clip = device.CreateRectangleClip()?;
+        clip.SetLeft2(inset)?;
+        clip.SetTop2(inset)?;
+        clip.SetRight2(width - inset)?;
+        clip.SetBottom2(height - inset)?;
+        clip.SetTopLeftRadiusX2(radius)?;
+        clip.SetTopLeftRadiusY2(radius)?;
+        clip.SetTopRightRadiusX2(radius)?;
+        clip.SetTopRightRadiusY2(radius)?;
+        clip.SetBottomLeftRadiusX2(radius)?;
+        clip.SetBottomLeftRadiusY2(radius)?;
+        clip.SetBottomRightRadiusX2(radius)?;
+        clip.SetBottomRightRadiusY2(radius)?;
+        Ok(clip)
+    }
+}
+
+/// [`picture_of`] in a visual for a `Compositor`'s tree.
 fn live(
-    compositor: &Compositor,
+    device: &IDCompositionDesktopDevice,
     over: HWND,
     place: (i32, i32, i32, i32),
 ) -> Result<ContainerVisual> {
+    let picture = picture_of(device, over, place)?;
+    // SAFETY: plain calls on live objects.
+    let holder: ContainerVisual = unsafe {
+        let holder = device.CreateVisual().map_err(step("create a visual"))?;
+        holder
+            .AddVisual(&picture, true, None)
+            .map_err(step("add the picture"))?;
+        holder.cast().map_err(step("as a composition visual"))?
+    };
+    holder.SetSize(v2(place.2 as f32, place.3 as f32))?;
+    Ok(holder)
+}
+
+/// DWM's live picture of everything on the screen at `place` but `over`.
+fn picture_of(
+    device: &IDCompositionDesktopDevice,
+    over: HWND,
+    (x, y, width, height): (i32, i32, i32, i32),
+) -> Result<IDCompositionVisual> {
     // SAFETY: undocumented exports of dwmapi.dll, by ordinal (163 and 164
     // since Windows 11), and one of user32.dll by name; the signatures are the
     // ones ADeltaX published. Every pointer is valid for its call.
@@ -300,23 +503,18 @@ fn live(
             };
             let _ = set(over, &mut attribute);
         }
-
-        let step = |what: &'static str| {
-            move |err| {
-                println!("  {what}: {err}");
-                err
-            }
-        };
-        let device: IDCompositionDesktopDevice = compositor
-            .cast()
-            .map_err(step("compositor as a DirectComposition device"))?;
         let mut raw = std::ptr::null_mut();
         let mut id = 0;
         create(over, device.as_raw(), &mut raw, &mut id)
             .ok()
             .map_err(step("create the picture"))?;
-        let picture = IDCompositionVisual::from_raw(raw);
-        let (x, y, width, height) = place;
+        if raw.is_null() {
+            println!("  create the picture: no visual came back");
+            return Err(windows::Win32::Foundation::E_POINTER.into());
+        }
+        let picture = IUnknown::from_raw(raw)
+            .cast()
+            .map_err(step("the picture as a visual"))?;
         let from = RECT {
             left: x,
             top: y,
@@ -330,13 +528,7 @@ fn live(
         update(id, std::ptr::null(), 0, &over, 1, &from, &size, 1)
             .ok()
             .map_err(step("update the picture"))?;
-        let holder = device.CreateVisual().map_err(step("create a visual"))?;
-        holder
-            .AddVisual(&picture, true, None)
-            .map_err(step("add the picture"))?;
-        let holder: ContainerVisual = holder.cast().map_err(step("as a composition visual"))?;
-        holder.SetSize(v2(width as f32, height as f32))?;
-        Ok(holder)
+        Ok(picture)
     }
 }
 

@@ -32,6 +32,9 @@ const SEED: f32 = 0.4;
 /// How far the bar reaches under the edge of the glass, whose own picture of it
 /// is taller and covers its rounded end.
 const TUCK: f32 = 4.0;
+/// The same for the empty part, which shows through: just enough that no gap is
+/// left beside the round edge.
+const SEAM: f32 = 1.5;
 
 /// The thumb of a theme of glass.
 struct Lens {
@@ -97,9 +100,10 @@ impl Slider {
         let (thumb, lens) = if color.glass.touch.on() {
             let lens = Lens::new(ctx, parent, (left, middle), &values)?;
             // The bar gives way as far as the glass is there. What is empty of it
-            // starts at the edge: both are translucent and would add up.
+            // starts almost at the edge: both are translucent and would add up.
             let half = format!("({} * glass.Scale.X * jelly.Scale.X)", lens.width / 2.0);
             let tuck = ctx.px(TUCK);
+            let seam = ctx.px(SEAM);
             let names: [(&str, &CompositionObject); 3] = [
                 ("at", &values),
                 ("glass", &lens.root.cast()?),
@@ -114,8 +118,9 @@ impl Slider {
                 ),
                 &names,
             )?;
-            let from =
-                format!("Clamp((at.thumb + {half}) * Min(glass.Opacity * 3, 1), 0, {width})");
+            let from = format!(
+                "Clamp((at.thumb + {half} - {seam}) * Min(glass.Opacity * 3, 1), 0, {width})"
+            );
             anim::bind(&track.geometry, "Offset.X", &from, &names)?;
             anim::bind(
                 &track.geometry,
