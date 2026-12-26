@@ -2,18 +2,19 @@
 //! messages. Location and name changes are only watched in the foreground
 //! process, so that nothing else wakes the app.
 
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_OBJECT_FOCUS, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE,
-    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, GetForegroundWindow,
-    GetWindowThreadProcessId, OBJID_WINDOW, PostMessageW, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS,
+    EVENT_OBJECT_CLOAKED, EVENT_OBJECT_FOCUS, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE,
+    EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GetAncestor,
+    GetForegroundWindow, GetWindowThreadProcessId, OBJID_WINDOW, PostMessageW,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
 };
 
-use crate::window::WM_APP_WIN_EVENT;
+use crate::window::{WM_APP_WIN_EVENT, WM_APP_WINDOWS};
 
 /// What `WM_APP_WIN_EVENT` carries in `wparam`.
 pub const FOREGROUND: usize = 0;
@@ -72,24 +73,102 @@ impl Drop for WinEvents {
 }
 
 fn hook(event: u32, process: u32) -> Option<HWINEVENTHOOK> {
+    hook_range(event, event, process, callback)
+}
+
+type Callback = unsafe extern "system" fn(HWINEVENTHOOK, u32, HWND, i32, i32, u32, u32);
+
+fn hook_range(first: u32, last: u32, process: u32, call: Callback) -> Option<HWINEVENTHOOK> {
     // SAFETY: the callback is a static function; out-of-context events arrive
     // on this thread's message loop.
     let hook = unsafe {
         SetWinEventHook(
-            event,
-            event,
+            first,
+            last,
             None,
-            Some(callback),
+            Some(call),
             process,
             0,
             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
         )
     };
     if hook.is_invalid() {
-        log::warn!("SetWinEventHook {event:#x} failed");
+        log::warn!("SetWinEventHook {first:#x} failed");
         return None;
     }
     Some(hook)
+}
+
+/// Tells the controller, with `WM_APP_WINDOWS`, that top-level windows were
+/// shown, hidden or brought forward. Only there while some glass shows a live
+/// picture of them.
+pub struct WindowWatch {
+    hooks: Vec<HWINEVENTHOOK>,
+}
+
+/// Whether the message is on its way: a burst of events is one message.
+static TOLD: AtomicBool = AtomicBool::new(false);
+
+impl WindowWatch {
+    pub fn new() -> Self {
+        TOLD.store(false, Ordering::Relaxed);
+        let hooks = [
+            (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+            (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
+            (EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE),
+            (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
+        ]
+        .into_iter()
+        .filter_map(|(first, last)| hook_range(first, last, 0, windows_changed))
+        .collect();
+        Self { hooks }
+    }
+
+    /// The message arrived; the next event sends another.
+    pub fn heard() {
+        TOLD.store(false, Ordering::Relaxed);
+    }
+}
+
+impl Drop for WindowWatch {
+    fn drop(&mut self) {
+        unhook(&mut self.hooks);
+    }
+}
+
+unsafe extern "system" fn windows_changed(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    hwnd: HWND,
+    object: i32,
+    child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if object != OBJID_WINDOW.0 || child != 0 {
+        return;
+    }
+    // SAFETY: a query; null for a window that is gone, which counts.
+    let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
+    if !root.is_invalid() && root != hwnd {
+        return;
+    }
+    let target = TARGET.load(Ordering::Relaxed);
+    if target == 0 || TOLD.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    // SAFETY: no parameter is a pointer.
+    let sent = unsafe {
+        PostMessageW(
+            Some(HWND(target as *mut _)),
+            WM_APP_WINDOWS,
+            WPARAM(0),
+            LPARAM(0),
+        )
+    };
+    if sent.is_err() {
+        TOLD.store(false, Ordering::Relaxed);
+    }
 }
 
 fn unhook(hooks: &mut Vec<HWINEVENTHOOK>) {

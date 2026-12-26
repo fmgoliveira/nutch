@@ -63,12 +63,16 @@ pub struct LensStep {
 /// edge, steep outside and flat where it meets the middle, and the blur grows
 /// to the middle's and its brightness falls to it. Empty without a lens.
 pub fn lens_steps(glass: &Glass) -> Vec<LensStep> {
+    // Each ring is a layer DWM blurs.
+    lens_rings(glass, glass.lens.steps.min(12))
+}
+
+/// The same lens in `steps` rings.
+pub fn lens_rings(glass: &Glass, steps: u32) -> Vec<LensStep> {
     let lens = &glass.lens;
     if lens.pull <= 0.0 || lens.width <= 0.0 {
         return Vec::new();
     }
-    // Each ring is a layer DWM draws; more would not be seen.
-    let steps = lens.steps.min(12);
     (0..steps)
         .map(|step| {
             let start = step as f32 / steps as f32;

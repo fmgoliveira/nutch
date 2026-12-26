@@ -21,19 +21,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use nutch_core::shape::{self, Layout, Target, Variant};
+use nutch_core::surface::lens_rings;
 use nutch_core::tokens::{self, Rgb, Spring};
 use windows::Foundation::{IReference, PropertyValue, TimeSpan, TypedEventHandler};
 use windows::UI::Composition::{
     CompositionAnimation, CompositionBatchTypes, CompositionBrush, CompositionColorBrush,
     CompositionGeometry, CompositionMappingMode, CompositionObject,
-    CompositionRoundedRectangleGeometry, Compositor, ContainerVisual,
-    SpringScalarNaturalMotionAnimation, SpriteVisual, Visual,
+    CompositionRoundedRectangleGeometry, CompositionStretch, CompositionVisualSurface, Compositor,
+    ContainerVisual, SpringScalarNaturalMotionAnimation, SpriteVisual, Visual,
 };
 use windows::core::{HSTRING, IInspectable, Interface, Result, h};
 use windows_numerics::{Vector2, Vector3};
 
 use crate::flare;
-use crate::glass::{LensBrush, Material};
+use crate::glass::{LensBrush, Material, Sharp};
 use crate::live::Picture;
 
 pub struct Island {
@@ -124,8 +125,8 @@ impl Island {
         children.InsertAtTop(&surface)?;
         let mut acrylic = Vec::new();
         if let Some(glass) = &glass {
-            if let Some(picture) = &glass.picture {
-                follow(compositor, picture, &root, &body)?;
+            if let Some(sharp) = &glass.sharp {
+                follow(compositor, &sharp.picture, &root, &body)?;
             }
             acrylic = glass_sprites(compositor, &clip_geometry, &body, glass, scale)
                 .inspect_err(|err| log::warn!("the glass has no lens: {err}"))
@@ -182,7 +183,10 @@ impl Island {
             flares,
             clip_geometry,
             acrylic,
-            picture: glass.as_mut().and_then(|glass| glass.picture.take()),
+            picture: glass
+                .as_mut()
+                .and_then(|glass| glass.sharp.take())
+                .map(|sharp| sharp.picture),
             shown: std::cell::Cell::new(true),
             glassy: std::cell::Cell::new(true),
             tint,
@@ -223,12 +227,33 @@ impl Island {
         self.root.SetOpacity(if shown { 1.0 } else { 0.0 })
     }
 
+    /// Whether it shows a live picture, which has to hear of new windows.
+    pub fn has_picture(&self) -> bool {
+        self.picture.is_some()
+    }
+
+    /// Windows came, went or changed places.
+    pub fn renew_picture(&self) -> Result<()> {
+        match &self.picture {
+            // One nobody sees is renewed when it shows again.
+            Some(picture) if self.seen() => picture.renew(),
+            _ => Ok(()),
+        }
+    }
+
     /// Has DWM draw what is behind only while that shows.
     fn need_picture(&self) -> Result<()> {
         match &self.picture {
-            Some(picture) => picture.show(self.shown.get() && self.glassy.get()),
+            Some(picture) => {
+                picture.show(self.seen())?;
+                self.renew_picture()
+            }
             None => Ok(()),
         }
+    }
+
+    fn seen(&self) -> bool {
+        self.shown.get() && self.glassy.get()
     }
 
     /// Fades the whole island to `opacity` (ghost mode, and back).
@@ -629,6 +654,9 @@ fn glass_sprites(
     glass: &Material,
     scale: f32,
 ) -> Result<Vec<SpriteVisual>> {
+    if let Some(sharp) = &glass.sharp {
+        return sharp_sprites(compositor, clip, body, sharp, scale);
+    }
     if glass.lens.is_empty() {
         return Ok(vec![clipped_sprite(compositor, clip, &glass.brush)?]);
     }
@@ -655,6 +683,73 @@ fn glass_sprites(
     }
     let middle = lens_geometry(compositor, clip, body, width, width)?;
     sprites.push(clipped_sprite(compositor, &middle, &glass.brush)?);
+    Ok(sprites)
+}
+
+/// The glass over a live picture. The two glasses are drawn once each, off the
+/// screen; every ring shows both, scaled around the middle: the soft one, and
+/// over it the clear one, which fades away toward the middle.
+fn sharp_sprites(
+    compositor: &Compositor,
+    clip: &CompositionRoundedRectangleGeometry,
+    body: &ContainerVisual,
+    sharp: &Sharp,
+    scale: f32,
+) -> Result<Vec<SpriteVisual>> {
+    let body_object: CompositionObject = body.cast()?;
+    let whole = "Vector2(Ceil(body.Size.X), Ceil(body.Size.Y))";
+    let drawn = |brush: &CompositionBrush| -> Result<CompositionVisualSurface> {
+        let sprite = compositor.CreateSpriteVisual()?;
+        sprite.SetBrush(brush)?;
+        let surface = compositor.CreateVisualSurface()?;
+        let references = [("body", &body_object)];
+        bind(compositor, &sprite, h!("Size"), whole, &references)?;
+        bind(compositor, &surface, h!("SourceSize"), whole, &references)?;
+        surface.SetSourceVisual(&sprite)?;
+        Ok(surface)
+    };
+    let (soft, clear) = (drawn(&sharp.soft)?, drawn(&sharp.clear)?);
+    let glass = &tokens::get().color.glass;
+    let width = glass.lens.width * scale;
+    let along = |side: &str| format!("Max(1 - 2 * pull * {ROOM} / Max(body.Size.{side}, 1), 0.5)");
+    let grown = format!("Vector2(1 / {}, 1 / {})", along("X"), along("Y"));
+    let shown = |surface: &CompositionVisualSurface,
+                 pull: f32,
+                 shape: &CompositionRoundedRectangleGeometry|
+     -> Result<SpriteVisual> {
+        let brush = compositor.CreateSurfaceBrushWithSurface(surface)?;
+        brush.SetStretch(CompositionStretch::None)?;
+        brush.SetHorizontalAlignmentRatio(0.0)?;
+        brush.SetVerticalAlignmentRatio(0.0)?;
+        if pull > 0.0 {
+            for (property, expression) in
+                [(h!("CenterPoint"), "body.Size / 2"), (h!("Scale"), &*grown)]
+            {
+                let animation =
+                    compositor.CreateExpressionAnimationWithExpression(&expression.into())?;
+                animation.SetReferenceParameter(h!("body"), body)?;
+                animation.SetScalarParameter(h!("pull"), pull)?;
+                animation.SetScalarParameter(h!("width"), width)?;
+                brush.StartAnimation(property, &animation)?;
+            }
+        }
+        clipped_sprite(compositor, shape, &brush.cast()?)
+    };
+    // Rings are plain pictures here: twice as many still cost next to nothing.
+    let rings = lens_rings(glass, 2 * glass.lens.steps);
+    let count = rings.len() as f32;
+    let mut sprites = Vec::with_capacity(rings.len() + 1);
+    for (index, ring) in rings.iter().enumerate() {
+        let shape = lens_geometry(compositor, clip, body, ring.inset * scale, width)?;
+        let pull = ring.pull * scale;
+        let holder = shown(&soft, pull, &shape)?;
+        let over = shown(&clear, pull, &shape)?;
+        over.SetOpacity(1.0 - (index as f32 + 0.5) / count)?;
+        holder.Children()?.InsertAtTop(&over)?;
+        sprites.push(holder);
+    }
+    let middle = lens_geometry(compositor, clip, body, width, width)?;
+    sprites.push(shown(&soft, 0.0, &middle)?);
     Ok(sprites)
 }
 

@@ -91,7 +91,7 @@ use crate::ui::Shared;
 use crate::ui::pages::{inbox, shelf as shelf_view};
 use crate::update_all;
 use crate::window::{self, REBUILD_TIMER, Window, session_event};
-use crate::winevents::{self, WinEvents};
+use crate::winevents::{self, WinEvents, WindowWatch};
 
 /// The icon of Claude: the font has no logo, so its robot stands in.
 const CLAUDE: char = '\u{E99A}';
@@ -137,6 +137,10 @@ const GLASS_DELAY_MS: u32 = 2500;
 /// One-shot controller timer that drops the windows of the theme before, once
 /// they have faded.
 const THEME_TIMER: usize = 10;
+/// One-shot controller timer for a last look at the windows behind the glass,
+/// once those that changed have settled.
+const WINDOWS_TIMER: usize = 16;
+const WINDOWS_SETTLE_MS: u32 = 250;
 /// The glyph of a popup that says something failed.
 const WARNING: char = '\u{E7BA}';
 /// One-shot controller timer for the next Claude Code session to go stale.
@@ -227,6 +231,8 @@ struct App {
     codes: codes::Recent,
     expanded_input: Option<ExpandedInput>,
     win_events: Option<WinEvents>,
+    /// While the glass shows a live picture of the windows behind it.
+    window_watch: Option<WindowWatch>,
     drag_watch: Option<DragWatch>,
     /// A button is held from outside the islands.
     dragging: bool,
@@ -368,6 +374,11 @@ impl App {
             }
         }
         sharp::survived();
+        let pictures = self
+            .islands
+            .iter()
+            .any(|island| island.island.has_picture());
+        self.window_watch = pictures.then(WindowWatch::new);
         self.watch_expanded();
         self.refresh();
         self.update_fullscreen();
@@ -399,6 +410,15 @@ impl App {
         });
         let wait = tokens::get().motion.duration.base + SETTLE_AFTER_MS;
         self.arm(THEME_TIMER, wait as u32);
+    }
+
+    /// Windows came, went or changed places behind the glass.
+    fn windows_changed(&self) {
+        for island in &self.islands {
+            if let Err(err) = island.island.renew_picture() {
+                log::warn!("the live picture: {err}");
+            }
+        }
     }
 
     /// The accent the islands should have now.
@@ -2829,6 +2849,12 @@ impl App {
                     self.drag_started();
                     return true;
                 }
+                window::WM_APP_WINDOWS => {
+                    WindowWatch::heard();
+                    self.windows_changed();
+                    self.arm(WINDOWS_TIMER, WINDOWS_SETTLE_MS);
+                    return true;
+                }
                 window::WM_APP_WIN_EVENT => {
                     self.win_event(message.wParam.0);
                     return true;
@@ -2925,6 +2951,11 @@ impl App {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, THEME_TIMER) };
                 self.fading = None;
+            }
+            WINDOWS_TIMER => {
+                // SAFETY: this countdown fires once.
+                let _ = unsafe { KillTimer(controller, WINDOWS_TIMER) };
+                self.windows_changed();
             }
             SETTLE_TIMER => {
                 // SAFETY: this countdown fires once.
@@ -3104,6 +3135,7 @@ pub fn run(config: Config, config_error: Option<ConfigError>) -> Result<()> {
         privacy: privacy::Tracker::new(Instant::now()),
         expanded_input: None,
         win_events: None,
+        window_watch: None,
         drag_watch: None,
         dragging: false,
         checking: false,

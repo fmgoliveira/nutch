@@ -109,6 +109,8 @@ pub fn fits(compositor: &Compositor) -> bool {
 /// reads it through [`Picture::brush`]es.
 pub struct Picture {
     id: isize,
+    without: Vec<HWND>,
+    area: Rect,
     visual: Visual,
     pub surface: CompositionVisualSurface,
 }
@@ -129,33 +131,12 @@ impl Picture {
         // the visual comes with one reference.
         unsafe {
             let create: Create = std::mem::transmute(export(w!("dwmapi.dll"), ordinal(CREATE))?);
-            let update: Update = std::mem::transmute(export(w!("dwmapi.dll"), ordinal(UPDATE))?);
             create(window, device.as_raw(), &mut raw, &mut id).ok()?;
             if raw.is_null() {
                 return Err(E_POINTER.into());
             }
             let picture: IDCompositionVisual = IUnknown::from_raw(raw).cast()?;
-            let from = RECT {
-                left: area.x,
-                top: area.y,
-                right: area.x + area.width,
-                bottom: area.y + area.height,
-            };
-            let size = SIZE {
-                cx: area.width,
-                cy: area.height,
-            };
-            let updated = update(
-                id,
-                std::ptr::null(),
-                0,
-                without.as_ptr(),
-                without.len() as u32,
-                &from,
-                &size,
-                1,
-            );
-            let made = updated.ok().and_then(|()| {
+            let made = update(id, without, area).and_then(|()| {
                 let holder = device.CreateVisual()?;
                 holder.AddVisual(&picture, true, None)?;
                 // A plain `Visual`: it is no `ContainerVisual`.
@@ -171,6 +152,8 @@ impl Picture {
             match made {
                 Ok((visual, surface)) => Ok(Self {
                     id,
+                    without: without.to_vec(),
+                    area,
                     visual,
                     surface,
                 }),
@@ -180,6 +163,12 @@ impl Picture {
                 }
             }
         }
+    }
+
+    /// Takes in the windows there are now. DWM fixes the list when it is asked
+    /// for, so one opened later is missing from the picture until this.
+    pub fn renew(&self) -> Result<()> {
+        update(self.id, &self.without, self.area)
     }
 
     /// The part of it that `surface` is set to, pixel for pixel.
@@ -205,6 +194,26 @@ impl Drop for Picture {
         if let Err(err) = unsafe { DwmUnregisterThumbnail(self.id) } {
             log::debug!("a live picture was gone already: {err}");
         }
+    }
+}
+
+fn update(id: isize, without: &[HWND], area: Rect) -> Result<()> {
+    let from = RECT {
+        left: area.x,
+        top: area.y,
+        right: area.x + area.width,
+        bottom: area.y + area.height,
+    };
+    let size = SIZE {
+        cx: area.width,
+        cy: area.height,
+    };
+    // SAFETY: the export has had this signature since Windows 11; the pointers
+    // are valid for the call.
+    unsafe {
+        let update: Update = std::mem::transmute(export(w!("dwmapi.dll"), ordinal(UPDATE))?);
+        let (count, none) = (without.len() as u32, std::ptr::null());
+        update(id, none, 0, without.as_ptr(), count, &from, &size, 1).ok()
     }
 }
 

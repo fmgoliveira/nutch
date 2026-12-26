@@ -79,11 +79,23 @@ pub fn noise_surface(graphics: &Graphics) -> Result<CompositionDrawingSurface> {
 /// a lens, the brushes for its edge from the outside in.
 pub struct Material {
     pub brush: CompositionBrush,
+    /// Only over the host backdrop; `sharp` bends by itself.
     pub lens: Vec<LensBrush>,
     /// The plain glass over the host backdrop, for what lies beside the island.
     pub beside: CompositionBrush,
-    /// What `brush` and `lens` show, unless that is the host backdrop.
-    pub picture: Option<Picture>,
+    /// What to show in place of `brush` and `lens` where there is a picture.
+    pub sharp: Option<Sharp>,
+}
+
+/// The glass over a live picture, each brush for a sprite as large as the
+/// island. A picture of those two is all the lens needs, so that the effects
+/// run twice and not once for each of its rings.
+pub struct Sharp {
+    pub picture: Picture,
+    /// The glass of the middle.
+    pub soft: CompositionBrush,
+    /// The glass of the very edge: clearer and brighter.
+    pub clear: CompositionBrush,
 }
 
 /// One step of the lens. Its `lens.TransformMatrix` pulls the backdrop in.
@@ -109,26 +121,37 @@ pub fn acrylic(
     )?;
     let host = compositor.CreateHostBackdropBrush()?.cast()?;
     let beside: CompositionBrush = connect(compositor, &factory, noise, &host)?.cast()?;
-    let (behind, brush) = match &picture {
-        Some(picture) => {
-            let behind: CompositionBrush = picture.brush(compositor)?.cast()?;
-            let brush = connect(compositor, &factory, noise, &behind)?.cast()?;
-            (behind, brush)
-        }
-        None => (host, beside.clone()),
-    };
+    if let Some(picture) = picture {
+        let clear = finish(
+            &glass,
+            effect::gaussian_blur(source(h!("backdrop"))?, glass.lens.blur * scale)?,
+            glass.lens.ceiling,
+        )?;
+        let clear = self::factory(compositor, &clear, &[])?;
+        let behind: CompositionBrush = picture.brush(compositor)?.cast()?;
+        return Ok(Material {
+            brush: beside.clone(),
+            lens: Vec::new(),
+            beside,
+            sharp: Some(Sharp {
+                soft: connect(compositor, &factory, noise, &behind)?.cast()?,
+                clear: connect(compositor, &clear, noise, &behind)?.cast()?,
+                picture,
+            }),
+        });
+    }
     let lens = lens_steps(&glass)
         .into_iter()
-        .map(|step| lens_brush(compositor, noise, &behind, scale, &glass, step))
+        .map(|step| lens_brush(compositor, noise, &host, scale, &glass, step))
         .collect::<Result<Vec<_>>>()
         // The glass is whole without it, only flat.
         .inspect_err(|err| log::warn!("the glass has no lens: {err}"))
         .unwrap_or_default();
     Ok(Material {
-        brush,
+        brush: beside.clone(),
         lens,
         beside,
-        picture,
+        sharp: None,
     })
 }
 
