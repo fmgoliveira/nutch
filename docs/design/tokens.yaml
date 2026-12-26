@@ -175,7 +175,7 @@ themes:
     color.glass.lens.width: 18
     color.glass.lens.steps: 12
     color.glass.lens.ceiling: 0.48
-    color.glass.rim.opacity: 0.26
+    color.glass.rim.opacity: 0.18
     color.glass.rim.glow: 0.04
     color.glass.touch.hover: 0.5
     color.glass.touch.press: 1.0
