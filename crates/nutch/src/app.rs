@@ -82,7 +82,6 @@ use crate::open_app;
 use crate::paint::Paint;
 use crate::power_actions;
 use crate::providers::{self, Commands};
-use crate::sharp;
 use crate::shelf_files;
 use crate::system;
 use crate::text_input::TextInput;
@@ -91,7 +90,7 @@ use crate::ui::Shared;
 use crate::ui::pages::{inbox, shelf as shelf_view};
 use crate::update_all;
 use crate::window::{self, REBUILD_TIMER, Window, session_event};
-use crate::winevents::{self, WinEvents, WindowWatch};
+use crate::winevents::{self, WinEvents};
 
 /// The icon of Claude: the font has no logo, so its robot stands in.
 const CLAUDE: char = '\u{E99A}';
@@ -137,10 +136,6 @@ const GLASS_DELAY_MS: u32 = 2500;
 /// One-shot controller timer that drops the windows of the theme before, once
 /// they have faded.
 const THEME_TIMER: usize = 10;
-/// One-shot controller timer for a last look at the windows behind the glass,
-/// once those that changed have settled.
-const WINDOWS_TIMER: usize = 16;
-const WINDOWS_SETTLE_MS: u32 = 250;
 /// The glyph of a popup that says something failed.
 const WARNING: char = '\u{E7BA}';
 /// One-shot controller timer for the next Claude Code session to go stale.
@@ -231,8 +226,6 @@ struct App {
     codes: codes::Recent,
     expanded_input: Option<ExpandedInput>,
     win_events: Option<WinEvents>,
-    /// While the glass shows a live picture of the windows behind it.
-    window_watch: Option<WindowWatch>,
     drag_watch: Option<DragWatch>,
     /// A button is held from outside the islands.
     dragging: bool,
@@ -304,43 +297,6 @@ impl App {
         self.started.elapsed().as_millis() as u64
     }
 
-    /// Fills `islands` and what they draw with.
-    fn make_islands(&mut self) {
-        self.paint = Paint::new(&self.compositor, &self.controller)
-            .inspect_err(|err| log::warn!("no drawing device, using solid: {err}"))
-            .ok();
-        self.own_accent = Rgb::parse(&self.config.appearance.accent)
-            .or_else(system::accent)
-            .unwrap_or(tokens::get().color.ink.primary);
-        self.accent = self.wanted_accent();
-        self.paint_accent(None);
-        for monitor in monitors::enumerate() {
-            let shared = self.paint.as_ref().map(|paint| Shared {
-                compositor: &self.compositor,
-                paint,
-                config: &self.config,
-                store: &self.store,
-                accent: self.accent,
-            });
-            match IslandWindow::new(
-                &self.compositor,
-                &monitor,
-                self.islands.len(),
-                &self.controller,
-                self.look,
-                &self.config,
-                shared.as_ref(),
-                self.views.get(&monitor.device).copied().unwrap_or(0),
-            ) {
-                Ok(island) => {
-                    log::info!("island on {:?} at {} dpi", monitor.rect, monitor.dpi);
-                    self.islands.push(island);
-                }
-                Err(err) => log::error!("no island on {:?}: {err}", monitor.rect),
-            }
-        }
-    }
-
     /// Replaces every island window with a fresh one for the current monitors.
     fn rebuild(&mut self) {
         self.close_menu();
@@ -374,29 +330,39 @@ impl App {
             self.watch_expanded();
             return;
         }
-        if let Some(compositor) = sharp::other_compositor(&self.compositor) {
-            self.compositor = compositor;
-        }
-        self.make_islands();
-        if sharp::failed(&self.compositor, &self.islands) {
-            // On that compositor the blurred backdrop does not keep up with the
-            // windows behind it, so the glass falls back on an ordinary one.
-            match Compositor::new() {
-                Ok(compositor) => {
-                    self.islands.clear();
-                    self.paint = None;
-                    self.compositor = compositor;
-                    self.make_islands();
+        self.paint = Paint::new(&self.compositor, &self.controller)
+            .inspect_err(|err| log::warn!("no drawing device, using solid: {err}"))
+            .ok();
+        self.own_accent = Rgb::parse(&self.config.appearance.accent)
+            .or_else(system::accent)
+            .unwrap_or(tokens::get().color.ink.primary);
+        self.accent = self.wanted_accent();
+        self.paint_accent(None);
+        for monitor in monitors::enumerate() {
+            let shared = self.paint.as_ref().map(|paint| Shared {
+                compositor: &self.compositor,
+                paint,
+                config: &self.config,
+                store: &self.store,
+                accent: self.accent,
+            });
+            match IslandWindow::new(
+                &self.compositor,
+                &monitor,
+                self.islands.len(),
+                &self.controller,
+                self.look,
+                &self.config,
+                shared.as_ref(),
+                self.views.get(&monitor.device).copied().unwrap_or(0),
+            ) {
+                Ok(island) => {
+                    log::info!("island on {:?} at {} dpi", monitor.rect, monitor.dpi);
+                    self.islands.push(island);
                 }
-                Err(err) => log::warn!("keeping the compositor: {err}"),
+                Err(err) => log::error!("no island on {:?}: {err}", monitor.rect),
             }
         }
-        sharp::survived();
-        let pictures = self
-            .islands
-            .iter()
-            .any(|island| island.island.has_picture());
-        self.window_watch = pictures.then(WindowWatch::new);
         self.watch_expanded();
         self.refresh();
         self.update_fullscreen();
@@ -428,15 +394,6 @@ impl App {
         });
         let wait = tokens::get().motion.duration.base + SETTLE_AFTER_MS;
         self.arm(THEME_TIMER, wait as u32);
-    }
-
-    /// Windows came, went or changed places behind the glass.
-    fn windows_changed(&self) {
-        for island in &self.islands {
-            if let Err(err) = island.island.renew_picture() {
-                log::warn!("the live picture: {err}");
-            }
-        }
     }
 
     /// The accent the islands should have now.
@@ -2867,12 +2824,6 @@ impl App {
                     self.drag_started();
                     return true;
                 }
-                window::WM_APP_WINDOWS => {
-                    WindowWatch::heard();
-                    self.windows_changed();
-                    self.arm(WINDOWS_TIMER, WINDOWS_SETTLE_MS);
-                    return true;
-                }
                 window::WM_APP_WIN_EVENT => {
                     self.win_event(message.wParam.0);
                     return true;
@@ -2969,11 +2920,6 @@ impl App {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, THEME_TIMER) };
                 self.fading = None;
-            }
-            WINDOWS_TIMER => {
-                // SAFETY: this countdown fires once.
-                let _ = unsafe { KillTimer(controller, WINDOWS_TIMER) };
-                self.windows_changed();
             }
             SETTLE_TIMER => {
                 // SAFETY: this countdown fires once.
@@ -3153,7 +3099,6 @@ pub fn run(config: Config, config_error: Option<ConfigError>) -> Result<()> {
         privacy: privacy::Tracker::new(Instant::now()),
         expanded_input: None,
         win_events: None,
-        window_watch: None,
         drag_watch: None,
         dragging: false,
         checking: false,

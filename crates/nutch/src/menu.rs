@@ -26,7 +26,6 @@ use windows::core::{Interface, Result};
 use windows_numerics::{Vector2, Vector3};
 
 use crate::monitors;
-use crate::sharp;
 use crate::ui::parts::glyph;
 use crate::ui::touch::{Light, Spot};
 use crate::ui::{Ctx, Shared, container, place};
@@ -260,10 +259,7 @@ impl Popup {
         let target = unsafe { interop.CreateDesktopWindowTarget(window.hwnd(), true)? };
         let brush = window
             .enable_host_backdrop()
-            .and_then(|()| {
-                let picture = sharp::behind(compositor, &[window.hwnd()], window_rect);
-                glass::acrylic(compositor, &shared.paint.noise, scale, picture)
-            })
+            .and_then(|()| glass::acrylic(compositor, &shared.paint.noise, scale))
             .inspect_err(|err| log::warn!("acrylic unavailable, using solid: {err}"))
             .ok();
         let island = Island::new(
@@ -276,7 +272,7 @@ impl Popup {
                 radius: t.radius.island_max - t.island.padding,
             },
             Variant::Pill,
-            brush,
+            brush.as_ref(),
         )?;
         island.set_acrylic(acrylic, false)?;
         let frame = compositor.CreateContainerVisual()?;

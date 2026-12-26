@@ -2,14 +2,13 @@
 
 pub mod anim;
 pub mod draw;
-mod effect;
+pub mod effect;
 mod flare;
 pub mod glass;
 pub mod graphics;
 pub mod icons;
 pub mod island;
 pub mod layer;
-pub mod live;
 pub mod sky;
 pub mod text;
 

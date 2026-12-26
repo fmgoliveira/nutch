@@ -26,7 +26,6 @@ use windows_numerics::Vector2;
 use crate::drop_target;
 use crate::input::HitWindow;
 use crate::monitors::Monitor;
-use crate::sharp;
 use crate::ui::activity::ActivityView;
 use crate::ui::compact::Compact;
 use crate::ui::pager::Pager;
@@ -192,11 +191,7 @@ impl IslandWindow {
         let acrylic = shared.and_then(|shared| {
             window
                 .enable_host_backdrop()
-                .and_then(|()| {
-                    let picture =
-                        sharp::behind(compositor, &[window.hwnd(), hit.window().hwnd()], rect);
-                    glass::acrylic(compositor, &shared.paint.noise, scale, picture)
-                })
+                .and_then(|()| glass::acrylic(compositor, &shared.paint.noise, scale))
                 .inspect_err(|err| log::warn!("acrylic unavailable, using solid: {err}"))
                 .ok()
         });
@@ -207,7 +202,7 @@ impl IslandWindow {
             scale,
             compact_target(config),
             look.variant,
-            acrylic,
+            acrylic.as_ref(),
         )?;
         island.set_acrylic(look.acrylic, false)?;
         let frame = compositor.CreateContainerVisual()?;

@@ -1,7 +1,6 @@
 //! The acrylic brush: the host backdrop, blurred and saturated, under the tint
 //! and a tiled noise texture. A theme can cap how bright the backdrop gets and
-//! bend it at the edge (`color.glass.lens`), for which it takes the sharp picture
-//! of `live` where Windows gives one.
+//! bend it at the edge (`color.glass.lens`).
 
 use nutch_core::surface::{LensStep, lens_steps, noise_tile, saturation_matrix};
 use nutch_core::tokens::{self, Glass};
@@ -22,7 +21,6 @@ use windows::core::{HSTRING, Interface, Result, h};
 
 use crate::effect;
 use crate::graphics::{self, Graphics};
-use crate::live::Pictures;
 
 const NOISE_SIDE: u32 = 128;
 
@@ -79,27 +77,8 @@ pub fn noise_surface(graphics: &Graphics) -> Result<CompositionDrawingSurface> {
 /// a lens, the brushes for its edge from the outside in.
 pub struct Material {
     pub brush: CompositionBrush,
-    /// Only over the host backdrop; `sharp` bends by itself.
     pub lens: Vec<LensBrush>,
-    /// The plain glass over the host backdrop, for what lies beside the island.
-    pub beside: CompositionBrush,
-    /// What to show in place of `brush` and `lens` where there is a picture.
-    pub sharp: Option<Sharp>,
 }
-
-/// The glass over live pictures. The pictures are bent as they lie in the
-/// tree; the effects then work on what is drawn below them, once for the lot.
-pub struct Sharp {
-    pub pictures: Pictures,
-    /// Blurs what is below a little more; laid over it [`SOFTER`] times, each
-    /// further in, it goes from clear at the edge to frosted in the middle.
-    pub soften: CompositionBrush,
-    /// The colors of the glass, over everything.
-    pub finish: CompositionBrush,
-}
-
-/// In how many steps the frost comes in.
-pub const SOFTER: usize = 3;
 
 /// One step of the lens. Its `lens.TransformMatrix` pulls the backdrop in.
 pub struct LensBrush {
@@ -108,13 +87,11 @@ pub struct LensBrush {
 }
 
 /// Builds the glass for a monitor at `scale`. The window must have
-/// `DWMWA_USE_HOSTBACKDROPBRUSH` set. With `pictures` the glass shows those
-/// instead; whoever draws it keeps them in place.
+/// `DWMWA_USE_HOSTBACKDROPBRUSH` set.
 pub fn acrylic(
     compositor: &Compositor,
     noise: &CompositionDrawingSurface,
     scale: f32,
-    pictures: Option<Pictures>,
 ) -> Result<Material> {
     let glass = tokens::get().color.glass.clone();
     let factory = factory(
@@ -122,47 +99,15 @@ pub fn acrylic(
         &finish(&glass, blurred(&glass, scale)?, glass.ceiling)?,
         &[],
     )?;
-    let host = compositor.CreateHostBackdropBrush()?.cast()?;
-    let beside: CompositionBrush = connect(compositor, &factory, noise, &host)?.cast()?;
-    if let Some(pictures) = pictures {
-        let below: CompositionBrush = compositor.CreateBackdropBrush()?.cast()?;
-        // Blurs add up as the squares of their deviations.
-        let missing = (glass.blur_radius.powi(2) - glass.lens.blur.powi(2)).max(0.0);
-        let step = (missing / SOFTER as f32).sqrt();
-        let soften: IGraphicsEffect =
-            effect::gaussian_blur(source(h!("backdrop"))?, step * scale)?.cast()?;
-        let soften = self::factory(compositor, &soften, &[])?.CreateBrush()?;
-        soften.SetSourceParameter(h!("backdrop"), &below)?;
-        let colors = finish(
-            &glass,
-            effect::gaussian_blur(source(h!("backdrop"))?, glass.lens.blur * scale)?,
-            glass.ceiling,
-        )?;
-        let colors = self::factory(compositor, &colors, &[])?;
-        return Ok(Material {
-            brush: beside.clone(),
-            lens: Vec::new(),
-            beside,
-            sharp: Some(Sharp {
-                soften: soften.cast()?,
-                finish: connect(compositor, &colors, noise, &below)?.cast()?,
-                pictures,
-            }),
-        });
-    }
+    let brush = connect(compositor, &factory, noise)?.cast()?;
     let lens = lens_steps(&glass)
         .into_iter()
-        .map(|step| lens_brush(compositor, noise, &host, scale, &glass, step))
+        .map(|step| lens_brush(compositor, noise, scale, &glass, step))
         .collect::<Result<Vec<_>>>()
         // The glass is whole without it, only flat.
         .inspect_err(|err| log::warn!("the glass has no lens: {err}"))
         .unwrap_or_default();
-    Ok(Material {
-        brush: beside.clone(),
-        lens,
-        beside,
-        sharp: None,
-    })
+    Ok(Material { brush, lens })
 }
 
 fn source(name: &HSTRING) -> Result<IGraphicsEffectSource> {
@@ -176,7 +121,6 @@ fn blurred(glass: &Glass, scale: f32) -> Result<IGraphicsEffectSource> {
 fn lens_brush(
     compositor: &Compositor,
     noise: &CompositionDrawingSurface,
-    behind: &CompositionBrush,
     scale: f32,
     glass: &Glass,
     step: LensStep,
@@ -189,7 +133,7 @@ fn lens_brush(
         &["lens.TransformMatrix"],
     )?;
     Ok(LensBrush {
-        brush: connect(compositor, &factory, noise, behind)?,
+        brush: connect(compositor, &factory, noise)?,
         step,
     })
 }
@@ -237,15 +181,14 @@ fn factory(
     Ok(factory)
 }
 
-/// A brush of `factory` over what is `behind` and the noise.
+/// A brush of `factory` over the host backdrop and the noise.
 fn connect(
     compositor: &Compositor,
     factory: &CompositionEffectFactory,
     noise: &CompositionDrawingSurface,
-    behind: &CompositionBrush,
 ) -> Result<CompositionEffectBrush> {
     let brush = factory.CreateBrush()?;
-    brush.SetSourceParameter(h!("backdrop"), behind)?;
+    brush.SetSourceParameter(h!("backdrop"), &compositor.CreateHostBackdropBrush()?)?;
 
     let grain_brush = compositor.CreateSurfaceBrushWithSurface(noise)?;
     // One noise texel per screen pixel.

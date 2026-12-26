@@ -166,30 +166,34 @@ themes:
     color.glass.fallback: "#000000"
     color.glass.stroke_opacity: 0
     color.glass.highlight_opacity: 0
-  hyperglass:                  # thick clear glass: bent edges, luminous between floor and ceiling, tiles of glass
-    color.glass.tint_opacity: 0
-    color.glass.blur_radius: 7
-    color.glass.saturation: 1.9
+  hyperglass:                  # calm dark glass: vivid colors, one thin lit edge, a slight bend, flat cards
+    color.glass.tint_opacity: 0.10
+    color.glass.tint: "#141418"
+    color.glass.blur_radius: 2
+    color.glass.saturation: 2.25
     color.glass.noise_opacity: 0
-    color.glass.floor: 0.10
-    color.glass.ceiling: 0.43
-    color.glass.gamma: 0.85
-    color.glass.lens.pull: 40
-    color.glass.lens.blur: 1.5
-    color.glass.lens.width: 26
-    color.glass.lens.steps: 12
-    color.glass.lens.ceiling: 0.48
-    color.glass.rim.opacity: 0.18
+    color.glass.floor: 0.03
+    color.glass.ceiling: 0.46
+    color.glass.gamma: 0.75
+    color.glass.lens.pull: 26
+    color.glass.lens.blur: 0
+    color.glass.lens.width: 12
+    color.glass.lens.steps: 8
+    color.glass.lens.ceiling: 0.46
+    color.glass.rim.opacity: 0.20
     color.glass.rim.glow: 0.04
     color.glass.touch.hover: 0.5
     color.glass.touch.press: 1.0
     color.glass.stroke_opacity: 0
     color.glass.highlight_opacity: 0
-    color.glass.shadow.opacity: 0.22
-    color.tile.opacity: 0.05
+    color.glass.shadow.opacity: 0.26
+    color.glass.shadow.blur: 22
+    color.glass.shadow.offset_y: 4
+    radius.island_max: 24
+    color.tile.opacity: 0.08
     color.tile.hover_opacity: 0.15
-    color.tile.sheen: 0.16
-    color.tile.rim: 0.30
+    color.tile.sheen: 0
+    color.tile.rim: 0
     color.ink.primary: "#FFFFFF"
     color.ink.secondary.color: "#FFFFFF"
     color.ink.secondary.opacity: 0.92
