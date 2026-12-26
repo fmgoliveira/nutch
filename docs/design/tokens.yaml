@@ -179,7 +179,7 @@ themes:
     color.glass.rim.glow: 0.04
     color.glass.touch.hover: 0.5
     color.glass.touch.press: 1.0
-    color.glass.stroke_opacity: 0.05
+    color.glass.stroke_opacity: 0
     color.glass.highlight_opacity: 0
     color.glass.shadow.opacity: 0.22
     color.tile.opacity: 0.05
