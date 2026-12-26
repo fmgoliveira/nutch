@@ -416,6 +416,8 @@ impl App {
                 }
             })
             .unwrap_or(self.own_accent)
+            // What is on must stand out from glass over a bright window (D48).
+            .lifted(tokens.color.ink.primary, tokens.color.accent_least)
     }
 
     /// Gives the shared accent brushes their color, easing as the glass tint

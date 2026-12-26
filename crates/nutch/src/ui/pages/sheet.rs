@@ -1251,7 +1251,12 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
             }
             place(&circle.visual, padding + inset, (height - side) / 2.0)?;
             children.InsertAtTop(&circle.visual)?;
-            let picture = glyph(ctx, *icon, TypeToken::IconMediaControls, ctx.primary())?;
+            let ink = if lit {
+                ctx.over_accent()
+            } else {
+                ctx.primary()
+            };
+            let picture = glyph(ctx, *icon, TypeToken::IconMediaControls, ink)?;
             center(&picture, padding + inset + (side - picture.size().0) / 2.0)?;
             children.InsertAtTop(picture.visual())?;
 

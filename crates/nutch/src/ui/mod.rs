@@ -136,6 +136,16 @@ impl<'a> Ctx<'a> {
         (self.accent.lifted(self.tokens.color.ink.primary, 0.75), 1.0)
     }
 
+    /// The ink on a solid accent where a theme keeps the accent light
+    /// (`color.accent_least`); elsewhere the same as [`Ctx::primary`].
+    pub fn over_accent(&self) -> (Rgb, f32) {
+        if self.tokens.color.accent_least > 0.0 {
+            (self.tokens.color.glass.tint, 1.0)
+        } else {
+            self.primary()
+        }
+    }
+
     pub fn primary(&self) -> (Rgb, f32) {
         (self.tokens.color.ink.primary, 1.0)
     }

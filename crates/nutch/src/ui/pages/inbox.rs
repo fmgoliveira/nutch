@@ -368,7 +368,11 @@ impl Inbox {
                     BELL
                 },
                 TypeToken::IconMediaControls,
-                ctx.primary(),
+                if quiet {
+                    ctx.over_accent()
+                } else {
+                    ctx.primary()
+                },
             )?;
             let (w, h) = icon.size();
             place(

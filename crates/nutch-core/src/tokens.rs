@@ -101,6 +101,8 @@ pub struct Colors {
     pub ink: Ink,
     /// `system` or `#RRGGBB`.
     pub accent: String,
+    /// How light the accent is at least; see [`Rgb::lifted`]. 0 leaves it alone.
+    pub accent_least: f32,
     pub accent_tile_opacity: f32,
     pub media_tint_opacity: f32,
     pub state: StateColors,
