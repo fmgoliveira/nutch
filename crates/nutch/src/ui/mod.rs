@@ -144,6 +144,11 @@ impl<'a> Ctx<'a> {
         let ink = self.tokens.color.ink.secondary;
         (ink.color, ink.opacity)
     }
+
+    pub fn quiet(&self) -> (Rgb, f32) {
+        let ink = self.tokens.color.ink.quiet;
+        (ink.color, ink.opacity)
+    }
 }
 
 /// The parts of a [`Ctx`] that are the same on every monitor.
@@ -177,6 +182,12 @@ pub fn jump<T: Interface>(visual: &T, property: &str, x: f32, y: f32) -> Result<
     place(visual, x, y)
 }
 
+/// The horizontal offset inside the island that centers `own` on it, for an
+/// expression. It takes the island's own offset back out, so that the visual
+/// stands on the same whole pixel of the window while the width springs.
+pub const CENTERED: &str = "Floor((body.Canvas - own.Size.X) / 2 + 0.5) \
+     - (body.Canvas - body.Size.X) / 2";
+
 /// Keeps `visual` horizontally centered on the island, at `y` below the top of
 /// its visible part.
 pub fn center_on<T: Interface>(visual: &T, body: &CompositionObject, y: f32) -> Result<()> {
@@ -185,8 +196,8 @@ pub fn center_on<T: Interface>(visual: &T, body: &CompositionObject, y: f32) -> 
         visual,
         "Offset",
         &format!(
-            "Vector3(Floor((body.Size.X - own.Size.X) / 2 + 0.5), \
-             Floor(Max(0, -body.Offset.Y) + {y}), 0)"
+            "Vector3({CENTERED}, Max(0, -body.Offset.Y) + {}, 0)",
+            y.floor()
         ),
         &[("body", body), ("own", &own)],
     )

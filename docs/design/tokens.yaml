@@ -34,6 +34,7 @@ color:
   ink:
     primary: "#F4F6FA"
     secondary: { color: "#F4F6FA", opacity: 0.62 }
+    quiet: { color: "#F4F6FA", opacity: 0.55 }       # a note beside a caption
   accent: system             # Windows accent (UISettings.GetColorValue(Accent)); a hex overrides
   accent_tile_opacity: 0.30  # toggle "on" background
   media_tint_opacity: 0.22   # album color over the glass while something plays
@@ -58,6 +59,7 @@ type:
     body:       { size: 13, weight: 500 }
     compact:    { size: 12.5, weight: 600 } # values in the compact island
     caption:    { size: 11.5, weight: 500 } # secondary lines
+    note:       { size: 10.5, weight: 400 } # said beside a caption, in ink.quiet
 
 icon:
   size: 14
@@ -149,6 +151,8 @@ themes:
     color.ink.primary: "#12141A"
     color.ink.secondary.color: "#12141A"
     color.ink.secondary.opacity: 0.72
+    color.ink.quiet.color: "#12141A"
+    color.ink.quiet.opacity: 0.72
     color.state.good: "#1F6B43"
     color.state.warn: "#7A5200"
     color.state.crit: "#A62B2B"
@@ -189,6 +193,8 @@ themes:
     color.ink.primary: "#FFFFFF"
     color.ink.secondary.color: "#FFFFFF"
     color.ink.secondary.opacity: 0.92
+    color.ink.quiet.color: "#FFFFFF"
+    color.ink.quiet.opacity: 0.72
 
 behavior_defaults:
   hover_delay_ms: 250

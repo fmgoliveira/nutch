@@ -308,9 +308,8 @@ impl Claude {
         if let Some(text) = &shown.forecast {
             let after = inset + label.size().0 + ctx.px(t.space[1]);
             let room = width - after - figure.size().0 - inset - ctx.px(t.space[1]);
-            let warn = (t.color.state.warn, 1.0);
             let room = Some(room.max(0.0) / ctx.scale);
-            let text = ctx.label(text, TypeToken::Caption, warn, room)?;
+            let text = ctx.label(text, TypeToken::Note, ctx.quiet(), room)?;
             place(text.visual(), left + after, base - text.size().1 - lower)?;
             children.InsertAtTop(text.visual())?;
         }

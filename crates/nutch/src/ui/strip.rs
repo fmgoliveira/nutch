@@ -2,12 +2,10 @@
 //! has got, in the accent color, or a plain accent line.
 
 use windows::UI::Composition::{CompositionObject, ContainerVisual};
-use windows::core::{Interface, Result};
-
-use nutch_render::anim;
+use windows::core::Result;
 
 use crate::ui::parts::Bar;
-use crate::ui::{Ctx, container};
+use crate::ui::{Ctx, center_on, container};
 
 pub struct Strip {
     bar: Bar,
@@ -18,15 +16,8 @@ impl Strip {
         let size = &ctx.tokens.size.strip;
         let (width, height) = (ctx.px(size.width), ctx.px(size.height));
         let holder = container(ctx.compositor, width, height)?;
-        let own: CompositionObject = holder.cast()?;
         // In the middle of the part of the island that is on the screen.
-        anim::bind(
-            &holder,
-            "Offset",
-            "Vector3(Floor((body.Size.X - own.Size.X) / 2 + 0.5), \
-             Max(0, -body.Offset.Y), 0)",
-            &[("body", body), ("own", &own)],
-        )?;
+        center_on(&holder, body, 0.0)?;
         let bar = Bar::new(ctx, width, height)?;
         holder.Children()?.InsertAtTop(&bar.root)?;
         layer.Children()?.InsertAtTop(&holder)?;
