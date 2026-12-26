@@ -160,11 +160,11 @@ mod tests {
             assert!(pair[0].inset < pair[1].inset);
             assert!(pair[0].pull > pair[1].pull);
             assert!(pair[0].blur < pair[1].blur);
-            assert!(pair[0].ceiling > pair[1].ceiling);
+            assert!(pair[0].ceiling >= pair[1].ceiling);
         }
         let last = steps[steps.len() - 1];
         assert!(last.inset < glass.lens.width && last.blur < glass.blur_radius);
-        assert!(last.ceiling > glass.ceiling && steps[0].ceiling <= 1.0);
+        assert!(last.ceiling >= glass.ceiling && steps[0].ceiling <= 1.0);
         // The other themes have flat glass.
         assert!(lens_steps(&tokens::get().color.glass).is_empty());
     }

@@ -379,7 +379,9 @@ impl Calendar {
                 face.push(circle.visual.cast()?);
             }
             let weekend = date.weekday().num_days_from_monday() >= 5;
-            let color = if date.month() != shown.month() {
+            let color = if today && t.color.accent_least > 0.0 {
+                ctx.over_accent()
+            } else if date.month() != shown.month() {
                 (secondary.0, FAINT)
             } else if weekend && !today && !picked {
                 secondary

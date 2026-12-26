@@ -408,7 +408,7 @@ impl Timer {
         let side = ctx.px(RING);
         let track = (t.color.track.color, t.color.track.opacity);
         let ink = t.color.ink.primary;
-        let near = if t.color.tile.is_glass() {
+        let near = if t.color.glass.touch.on() {
             ctx.accent.lifted(ink, CLEAR)
         } else {
             ctx.accent

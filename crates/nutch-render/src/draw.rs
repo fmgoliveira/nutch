@@ -40,9 +40,9 @@ pub struct Panel {
     light: Option<Light>,
 }
 
-/// What makes a tile glass: light falling on its upper half and caught by its
-/// edge. Both are shapes of the tile's own visual and geometry, so they follow
-/// it wherever it springs.
+/// What makes a tile glass: a color that eases, and where the theme has them,
+/// light falling on its upper half and caught by its edge. Both are shapes of
+/// the tile's own visual and geometry, so they follow it wherever it springs.
 struct Light {
     /// Each stop with its opacity while the tile shows.
     stops: Vec<(CompositionColorGradientStop, f32)>,
@@ -57,7 +57,7 @@ const SHEEN: [(f32, f32); 3] = [(0.0, 1.0), (0.55, 0.12), (1.0, 0.3)];
 const EDGE: [(f32, f32); 4] = [(0.0, 1.0), (0.3, 0.3), (0.75, 0.16), (1.0, 0.5)];
 
 impl Light {
-    /// Adds the two shapes over what `visual` has.
+    /// Adds the shapes the theme has over what `visual` has.
     fn new(
         compositor: &Compositor,
         visual: &ShapeVisual,
@@ -83,14 +83,18 @@ impl Light {
             }
             Ok(brush)
         };
-        let sheen = compositor.CreateSpriteShapeWithGeometry(geometry)?;
-        sheen.SetFillBrush(&gradient(&SHEEN, tile.sheen)?)?;
-        visual.Shapes()?.Append(&sheen)?;
-        let edge = compositor.CreateSpriteShapeWithGeometry(geometry)?;
-        edge.SetStrokeBrush(&gradient(&EDGE, tile.rim)?)?;
-        // The visual cuts the outer half of the line off.
-        edge.SetStrokeThickness(2.0)?;
-        visual.Shapes()?.Append(&edge)?;
+        if tile.sheen > 0.0 {
+            let sheen = compositor.CreateSpriteShapeWithGeometry(geometry)?;
+            sheen.SetFillBrush(&gradient(&SHEEN, tile.sheen)?)?;
+            visual.Shapes()?.Append(&sheen)?;
+        }
+        if tile.rim > 0.0 {
+            let edge = compositor.CreateSpriteShapeWithGeometry(geometry)?;
+            edge.SetStrokeBrush(&gradient(&EDGE, tile.rim)?)?;
+            // The visual cuts the outer half of the line off.
+            edge.SetStrokeThickness(2.0)?;
+            visual.Shapes()?.Append(&edge)?;
+        }
         Ok(Self {
             stops,
             color: Cell::new(Some(color)),
@@ -169,8 +173,9 @@ impl Panel {
     }
 
     /// A tile, card or button: in a theme whose tiles are glass
-    /// (`color.tile.sheen` and `rim`) a piece of it, whose color eases;
-    /// otherwise the same as [`Panel::new`].
+    /// (`color.tile.sheen` and `rim`) or whose controls answer as glass
+    /// (`color.glass.touch`) its color eases; otherwise the same as
+    /// [`Panel::new`].
     pub fn surface(
         compositor: &Compositor,
         width: f32,
@@ -180,7 +185,8 @@ impl Panel {
         opacity: f32,
     ) -> Result<Self> {
         let mut panel = Self::new(compositor, width, height, radius, color, opacity)?;
-        if tokens::get().color.tile.is_glass() {
+        let theme = &tokens::get().color;
+        if theme.tile.is_glass() || theme.glass.touch.on() {
             let color = (color, opacity);
             panel.light = Some(Light::new(
                 compositor,

@@ -36,6 +36,7 @@ color:
     secondary: { color: "#F4F6FA", opacity: 0.62 }
     quiet: { color: "#F4F6FA", opacity: 0.55 }       # a note beside a caption
   accent: system             # Windows accent (UISettings.GetColorValue(Accent)); a hex overrides
+  accent_least: 0            # how light the accent is at least (0..1): lifted towards ink.primary, with dark ink on it; 0 = as it is
   accent_tile_opacity: 0.30  # toggle "on" background
   media_tint_opacity: 0.22   # album color over the glass while something plays
   state:
@@ -166,30 +167,37 @@ themes:
     color.glass.fallback: "#000000"
     color.glass.stroke_opacity: 0
     color.glass.highlight_opacity: 0
-  hyperglass:                  # thick clear glass: bent edges, luminous between floor and ceiling, tiles of glass
-    color.glass.tint_opacity: 0
+  hyperglass:                  # calm dark glass: vivid colors, one thin lit edge, a slight bend, flat cards
+    color.glass.tint_opacity: 0.10
+    color.glass.tint: "#141418"
     color.glass.blur_radius: 2
-    color.glass.saturation: 1.9
+    color.glass.saturation: 2.25
     color.glass.noise_opacity: 0
-    color.glass.floor: 0.10
-    color.glass.ceiling: 0.43
-    color.glass.gamma: 0.85
+    color.glass.floor: 0.06
+    color.glass.ceiling: 0.46
+    color.glass.gamma: 0.75
     color.glass.lens.pull: 26
     color.glass.lens.blur: 0
-    color.glass.lens.width: 18
-    color.glass.lens.steps: 12
-    color.glass.lens.ceiling: 0.48
-    color.glass.rim.opacity: 0.18
+    color.glass.lens.width: 12
+    color.glass.lens.steps: 8
+    color.glass.lens.ceiling: 0.46
+    color.glass.rim.opacity: 0.20
     color.glass.rim.glow: 0.04
     color.glass.touch.hover: 0.5
     color.glass.touch.press: 1.0
     color.glass.stroke_opacity: 0
     color.glass.highlight_opacity: 0
-    color.glass.shadow.opacity: 0.22
-    color.tile.opacity: 0.05
+    color.glass.shadow.opacity: 0.26
+    color.glass.shadow.blur: 22
+    color.glass.shadow.offset_y: 4
+    radius.island_max: 24
+    radius.control: 8
+    radius.art_expanded: 8
+    color.accent_least: 0.64
+    color.tile.opacity: 0.08
     color.tile.hover_opacity: 0.15
-    color.tile.sheen: 0.16
-    color.tile.rim: 0.30
+    color.tile.sheen: 0
+    color.tile.rim: 0
     color.ink.primary: "#FFFFFF"
     color.ink.secondary.color: "#FFFFFF"
     color.ink.secondary.opacity: 0.92

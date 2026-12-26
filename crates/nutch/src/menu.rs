@@ -33,6 +33,8 @@ use crate::window::Window;
 
 /// `docs/DESIGN.md#menu`.
 const PADDING: f32 = 8.0;
+/// The least a row's corners are rounded, in a theme with small ones.
+const ROUND: f32 = 4.0;
 const ROW: f32 = 32.0;
 const SEPARATOR: f32 = 8.0;
 const GAP: f32 = 12.0;
@@ -287,7 +289,7 @@ impl Popup {
 
         let content = container(compositor, layout.width, layout.height)?;
         island.content().Children()?.InsertAtTop(&content)?;
-        let radius = ctx.px(t.radius.island_max - t.island.padding - PADDING);
+        let radius = ctx.px((t.radius.island_max - t.island.padding - PADDING).max(ROUND));
         let mut rows = Vec::with_capacity(list.len());
         let mut y = padding;
         for (item, (icon, label, check)) in list.iter().zip(drawn) {
