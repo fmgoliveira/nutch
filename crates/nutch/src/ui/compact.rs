@@ -11,7 +11,7 @@ use windows::core::{Interface, Result};
 
 use super::touch::{Light, Spot};
 use super::widgets::{self, Item};
-use super::{Ctx, container, place};
+use super::{CENTERED, Ctx, container, place};
 
 struct Placed {
     item: Box<dyn Item>,
@@ -60,7 +60,7 @@ impl Compact {
             let own: CompositionObject = visual.cast()?;
             let x = match side {
                 Side::Left => format!("{padding}"),
-                Side::Center => "Floor((body.Size.X - own.Size.X) / 2 + 0.5)".to_owned(),
+                Side::Center => CENTERED.to_owned(),
                 Side::Right => format!("body.Size.X - own.Size.X - {padding}"),
             };
             // Centered in the visible part, so Peek grows around the content.

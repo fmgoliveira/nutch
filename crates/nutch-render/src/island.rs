@@ -484,8 +484,12 @@ fn bind<T: Interface>(
         .StartAnimation(property, &animation)
 }
 
-/// Keeps `body` horizontally centered while its width springs.
+/// Keeps `body` horizontally centered while its width springs. It is between
+/// two pixels meanwhile, so what has to stand still in it is placed against
+/// `body.Canvas`, the width of the window.
 fn center(compositor: &Compositor, body: &ContainerVisual, canvas_width: f32) -> Result<()> {
+    body.Properties()?
+        .InsertScalar(h!("Canvas"), canvas_width)?;
     let expression =
         compositor.CreateExpressionAnimationWithExpression(h!("(canvas - body.Size.X) / 2"))?;
     expression.SetScalarParameter(h!("canvas"), canvas_width)?;
