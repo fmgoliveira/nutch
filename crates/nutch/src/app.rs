@@ -1564,15 +1564,6 @@ impl App {
             self.update_language(false);
         } else if kind == winevents::MOVED {
             self.update_fullscreen();
-            if self.window_watch.is_some() {
-                for island in &self.islands {
-                    if let Err(err) = island.island.redraw_picture() {
-                        log::warn!("the live picture: {err}");
-                    }
-                }
-                // Tiled neighbors may have changed with it, without a word.
-                self.arm(WINDOWS_TIMER, WINDOWS_SETTLE_MS);
-            }
         } else if kind == winevents::RENAMED {
             self.update_window();
         } else {

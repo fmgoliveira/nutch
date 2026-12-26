@@ -13,7 +13,7 @@ use std::time::UNIX_EPOCH;
 use nutch_core::geometry::Rect;
 use nutch_core::surface::lens_steps;
 use nutch_core::tokens;
-use nutch_render::live::{self, Picture};
+use nutch_render::live::{self, Pictures};
 use windows::UI::Composition::Compositor;
 use windows::Win32::Foundation::HWND;
 
@@ -92,11 +92,13 @@ pub fn survived() {
 }
 
 /// What is on the screen at `area` behind `windows`, for a theme that bends it.
-pub fn behind(compositor: &Compositor, windows: &[HWND], area: Rect) -> Option<Picture> {
+pub fn behind(compositor: &Compositor, windows: &[HWND], area: Rect) -> Option<Pictures> {
     if !wanted() || !live::fits(compositor) {
         return None;
     }
-    Picture::new(compositor, windows, area)
+    // One for each ring, and one for the middle.
+    let count = lens_steps(&tokens::get().color.glass).len() + 1;
+    Pictures::new(compositor, windows, area, count)
         .inspect_err(|err| log::warn!("no live picture, using the blurred backdrop: {err}"))
         .ok()
 }

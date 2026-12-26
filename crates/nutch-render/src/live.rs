@@ -14,9 +14,7 @@ use std::cell::Cell;
 use std::ffi::c_void;
 
 use nutch_core::geometry::Rect;
-use windows::UI::Composition::{
-    CompositionStretch, CompositionSurfaceBrush, CompositionVisualSurface, Compositor, Visual,
-};
+use windows::UI::Composition::{Compositor, Visual};
 use windows::Win32::Foundation::{E_NOTIMPL, E_POINTER, HMODULE, HWND, RECT, SIZE};
 use windows::Win32::Graphics::DirectComposition::{
     IDCompositionDesktopDevice, IDCompositionVisual,
@@ -78,7 +76,7 @@ struct Attribute {
     size: usize,
 }
 
-/// A compositor whose tree can hold [`Picture`]s.
+/// A compositor whose tree can hold [`Pictures`].
 pub fn compositor() -> Result<Compositor> {
     let factory = windows::core::factory::<Compositor, IInteropCompositorFactory>()?;
     let rendering = graphics::direct2d()?;
@@ -106,107 +104,130 @@ pub fn fits(compositor: &Compositor) -> bool {
     compositor.cast::<IDCompositionDesktopDevice>().is_ok()
 }
 
-/// DWM's live picture of a part of the screen without some windows. The glass
-/// reads it through [`Picture::brush`]es.
-pub struct Picture {
-    id: isize,
+/// DWM's live picture of a part of the screen without some windows, in as many
+/// copies as the lens has rings: a visual has one place in the tree. They are
+/// drawn where they stand. Through a `CompositionVisualSurface` one copy would
+/// do, but DWM then draws without pause and misses windows that move.
+pub struct Pictures {
     without: Vec<HWND>,
     area: Rect,
     nudged: Cell<bool>,
-    visual: Visual,
-    pub surface: CompositionVisualSurface,
+    copies: Vec<Copy>,
 }
 
-impl Picture {
+struct Copy {
+    id: isize,
+    visual: Visual,
+}
+
+impl Pictures {
     /// Everything at `area` of the screen but `without`, whose first window is
     /// the one that shows it. Fails on a compositor not made by [`compositor`].
-    pub fn new(compositor: &Compositor, without: &[HWND], area: Rect) -> Result<Self> {
+    pub fn new(
+        compositor: &Compositor,
+        without: &[HWND],
+        area: Rect,
+        count: usize,
+    ) -> Result<Self> {
         let window = *without.first().ok_or(E_POINTER)?;
         let device: IDCompositionDesktopDevice = compositor.cast()?;
         for window in without {
             exclude(*window)?;
         }
-        let mut raw = std::ptr::null_mut();
-        let mut id = 0;
-        // SAFETY: the exports have these signatures since Windows 11, the
-        // oldest system Nutch runs on; every pointer is valid for its call, and
-        // the visual comes with one reference.
-        unsafe {
-            let create: Create = std::mem::transmute(export(w!("dwmapi.dll"), ordinal(CREATE))?);
-            create(window, device.as_raw(), &mut raw, &mut id).ok()?;
-            if raw.is_null() {
-                return Err(E_POINTER.into());
-            }
-            let picture: IDCompositionVisual = IUnknown::from_raw(raw).cast()?;
-            let made = update(id, without, area).and_then(|()| {
-                let holder = device.CreateVisual()?;
-                holder.AddVisual(&picture, true, None)?;
-                // A plain `Visual`: it is no `ContainerVisual`.
-                let visual: Visual = holder.cast()?;
-                visual.SetSize(Vector2 {
-                    X: area.width as f32,
-                    Y: area.height as f32,
-                })?;
-                let surface = compositor.CreateVisualSurface()?;
-                surface.SetSourceVisual(&visual)?;
-                Ok((visual, surface))
-            });
-            match made {
-                Ok((visual, surface)) => Ok(Self {
-                    id,
-                    without: without.to_vec(),
-                    area,
-                    nudged: Cell::new(false),
-                    visual,
-                    surface,
-                }),
-                Err(err) => {
-                    let _ = DwmUnregisterThumbnail(id);
-                    Err(err)
-                }
-            }
-        }
+        let copies = (0..count)
+            .map(|_| Copy::new(&device, window, without, area))
+            .collect::<Result<_>>()?;
+        Ok(Self {
+            without: without.to_vec(),
+            area,
+            nudged: Cell::new(false),
+            copies,
+        })
+    }
+
+    /// One visual for each copy, as large as the area.
+    pub fn visuals(&self) -> impl ExactSizeIterator<Item = &Visual> {
+        self.copies.iter().map(|copy| &copy.visual)
     }
 
     /// Takes in the windows there are now. DWM fixes the list when it is asked
     /// for, so one opened later is missing from the picture until this.
     pub fn renew(&self) -> Result<()> {
-        update(self.id, &self.without, self.area)?;
-        self.redraw()
-    }
-
-    /// Has DWM draw it again. A window that opened or grew counts as no damage
-    /// to the picture, which would stay as it was until something else moves.
-    pub fn redraw(&self) -> Result<()> {
-        // Any change to the visual will do; this one cannot be seen.
+        // A longer list alone is no damage to DWM. Any change to the visual is;
+        // this one cannot be seen.
         let nudged = !self.nudged.get();
         self.nudged.set(nudged);
-        self.visual.SetOpacity(if nudged { 0.999 } else { 1.0 })
+        for copy in &self.copies {
+            update(copy.id, &self.without, self.area)?;
+            copy.visual.SetOpacity(if nudged { 0.999 } else { 1.0 })?;
+        }
+        Ok(())
     }
 
-    /// The part of it that `surface` is set to, pixel for pixel.
-    pub fn brush(&self, compositor: &Compositor) -> Result<CompositionSurfaceBrush> {
-        let brush = compositor.CreateSurfaceBrushWithSurface(&self.surface)?;
-        brush.SetStretch(CompositionStretch::None)?;
-        brush.SetHorizontalAlignmentRatio(0.0)?;
-        brush.SetVerticalAlignmentRatio(0.0)?;
-        Ok(brush)
-    }
-
-    /// Lets go of the picture while nobody sees it, so that DWM does not draw it.
+    /// Not drawn while nobody sees it.
     pub fn show(&self, shown: bool) -> Result<()> {
-        self.surface
-            .SetSourceVisual(if shown { Some(&self.visual) } else { None })
+        self.visuals()
+            .try_for_each(|visual| visual.SetIsVisible(shown))
     }
 }
 
-impl Drop for Picture {
-    fn drop(&mut self) {
-        let _ = self.show(false);
-        // SAFETY: the picture's own id, let go once.
-        if let Err(err) = unsafe { DwmUnregisterThumbnail(self.id) } {
-            log::debug!("a live picture was gone already: {err}");
+impl Copy {
+    fn new(
+        device: &IDCompositionDesktopDevice,
+        window: HWND,
+        without: &[HWND],
+        area: Rect,
+    ) -> Result<Self> {
+        let mut raw = std::ptr::null_mut();
+        let mut id = 0;
+        // SAFETY: the export has had this signature since Windows 11, the
+        // oldest system Nutch runs on; every pointer is valid for the call, and
+        // the visual comes with one reference.
+        unsafe {
+            let create: Create = std::mem::transmute(export(w!("dwmapi.dll"), ordinal(CREATE))?);
+            create(window, device.as_raw(), &mut raw, &mut id).ok()?;
         }
+        if raw.is_null() {
+            return Err(E_POINTER.into());
+        }
+        // SAFETY: a COM object, checked above; the rest are plain calls on it.
+        let made = unsafe {
+            let picture = IUnknown::from_raw(raw);
+            update(id, without, area).and_then(|()| {
+                let holder = device.CreateVisual()?;
+                holder.AddVisual(&picture.cast::<IDCompositionVisual>()?, true, None)?;
+                // A plain `Visual`: it is no `ContainerVisual`.
+                holder.cast::<Visual>()
+            })
+        };
+        let copy = made.and_then(|visual| {
+            visual.SetSize(Vector2 {
+                X: area.width as f32,
+                Y: area.height as f32,
+            })?;
+            Ok(visual)
+        });
+        match copy {
+            Ok(visual) => Ok(Self { id, visual }),
+            Err(err) => {
+                release(id);
+                Err(err)
+            }
+        }
+    }
+}
+
+impl Drop for Copy {
+    fn drop(&mut self) {
+        let _ = self.visual.SetIsVisible(false);
+        release(self.id);
+    }
+}
+
+fn release(id: isize) {
+    // SAFETY: a picture's own id, let go once.
+    if let Err(err) = unsafe { DwmUnregisterThumbnail(id) } {
+        log::debug!("a live picture was gone already: {err}");
     }
 }
 

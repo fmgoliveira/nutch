@@ -171,7 +171,7 @@ themes:
     color.glass.ceiling: 0.48
     color.glass.gamma: 0.85
     color.glass.lens.pull: 40
-    color.glass.lens.blur: 0
+    color.glass.lens.blur: 1.5
     color.glass.lens.width: 26
     color.glass.lens.steps: 12
     color.glass.lens.ceiling: 0.66

@@ -22,7 +22,7 @@ use windows::core::{HSTRING, Interface, Result, h};
 
 use crate::effect;
 use crate::graphics::{self, Graphics};
-use crate::live::Picture;
+use crate::live::Pictures;
 
 const NOISE_SIDE: u32 = 128;
 
@@ -87,16 +87,19 @@ pub struct Material {
     pub sharp: Option<Sharp>,
 }
 
-/// The glass over a live picture, each brush for a sprite as large as the
-/// island. A picture of those two is all the lens needs, so that the effects
-/// run twice and not once for each of its rings.
+/// The glass over live pictures. The pictures are bent as they lie in the
+/// tree; the effects then work on what is drawn below them, once for the lot.
 pub struct Sharp {
-    pub picture: Picture,
-    /// The glass of the middle.
-    pub soft: CompositionBrush,
-    /// The glass of the very edge: clearer and brighter.
-    pub clear: CompositionBrush,
+    pub pictures: Pictures,
+    /// Blurs what is below a little more; laid over it [`SOFTER`] times, each
+    /// further in, it goes from clear at the edge to frosted in the middle.
+    pub soften: CompositionBrush,
+    /// The colors of the glass, over everything.
+    pub finish: CompositionBrush,
 }
+
+/// In how many steps the frost comes in.
+pub const SOFTER: usize = 3;
 
 /// One step of the lens. Its `lens.TransformMatrix` pulls the backdrop in.
 pub struct LensBrush {
@@ -105,13 +108,13 @@ pub struct LensBrush {
 }
 
 /// Builds the glass for a monitor at `scale`. The window must have
-/// `DWMWA_USE_HOSTBACKDROPBRUSH` set. With a `picture` the glass shows that
-/// instead; whoever draws it keeps its surface on the island.
+/// `DWMWA_USE_HOSTBACKDROPBRUSH` set. With `pictures` the glass shows those
+/// instead; whoever draws it keeps them in place.
 pub fn acrylic(
     compositor: &Compositor,
     noise: &CompositionDrawingSurface,
     scale: f32,
-    picture: Option<Picture>,
+    pictures: Option<Pictures>,
 ) -> Result<Material> {
     let glass = tokens::get().color.glass.clone();
     let factory = factory(
@@ -121,22 +124,29 @@ pub fn acrylic(
     )?;
     let host = compositor.CreateHostBackdropBrush()?.cast()?;
     let beside: CompositionBrush = connect(compositor, &factory, noise, &host)?.cast()?;
-    if let Some(picture) = picture {
-        let clear = finish(
+    if let Some(pictures) = pictures {
+        let below: CompositionBrush = compositor.CreateBackdropBrush()?.cast()?;
+        // Blurs add up as the squares of their deviations.
+        let missing = (glass.blur_radius.powi(2) - glass.lens.blur.powi(2)).max(0.0);
+        let step = (missing / SOFTER as f32).sqrt();
+        let soften: IGraphicsEffect =
+            effect::gaussian_blur(source(h!("backdrop"))?, step * scale)?.cast()?;
+        let soften = self::factory(compositor, &soften, &[])?.CreateBrush()?;
+        soften.SetSourceParameter(h!("backdrop"), &below)?;
+        let colors = finish(
             &glass,
             effect::gaussian_blur(source(h!("backdrop"))?, glass.lens.blur * scale)?,
-            glass.lens.ceiling,
+            glass.ceiling,
         )?;
-        let clear = self::factory(compositor, &clear, &[])?;
-        let behind: CompositionBrush = picture.brush(compositor)?.cast()?;
+        let colors = self::factory(compositor, &colors, &[])?;
         return Ok(Material {
             brush: beside.clone(),
             lens: Vec::new(),
             beside,
             sharp: Some(Sharp {
-                soft: connect(compositor, &factory, noise, &behind)?.cast()?,
-                clear: connect(compositor, &clear, noise, &behind)?.cast()?,
-                picture,
+                soften: soften.cast()?,
+                finish: connect(compositor, &colors, noise, &below)?.cast()?,
+                pictures,
             }),
         });
     }
