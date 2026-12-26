@@ -174,18 +174,18 @@ themes:
     color.glass.lens.blur: 0
     color.glass.lens.width: 18
     color.glass.lens.steps: 12
-    color.glass.lens.ceiling: 0.52
-    color.glass.rim.opacity: 0.30
-    color.glass.rim.glow: 0.08
+    color.glass.lens.ceiling: 0.48
+    color.glass.rim.opacity: 0.26
+    color.glass.rim.glow: 0.04
     color.glass.touch.hover: 0.5
     color.glass.touch.press: 1.0
-    color.glass.stroke_opacity: 0.08
+    color.glass.stroke_opacity: 0.05
     color.glass.highlight_opacity: 0
     color.glass.shadow.opacity: 0.22
     color.tile.opacity: 0.05
     color.tile.hover_opacity: 0.15
     color.tile.sheen: 0.16
-    color.tile.rim: 0.28
+    color.tile.rim: 0.30
     color.ink.primary: "#FFFFFF"
     color.ink.secondary.color: "#FFFFFF"
     color.ink.secondary.opacity: 0.92
