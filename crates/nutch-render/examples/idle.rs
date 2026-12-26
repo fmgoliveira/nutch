@@ -48,6 +48,9 @@ use windows_numerics::Vector2;
 type Place = (i32, i32, i32, i32);
 
 const STAGE: (i32, i32) = (980, 640);
+/// How far beside itself the glass looks, so that its lines do not meet those
+/// around it: a picture that is there can be told from none.
+const SHIFT: i32 = 17;
 const SMALL: (i32, i32) = (440, 240);
 const LARGE: (i32, i32) = (900, 560);
 
@@ -132,6 +135,12 @@ fn main() -> Result<()> {
     };
     let style = WINDOW_EX_STYLE(0);
     let back = window(w!("NutchIdleBack"), style, (x, y, STAGE.0, STAGE.1))?;
+    // For the case that looks elsewhere.
+    let _beside = window(
+        w!("NutchIdleBack"),
+        style,
+        (x + STAGE.0, y, STAGE.0, STAGE.1),
+    )?;
     pump(300);
     for (index, (name, composed, size, shows)) in CASES.into_iter().enumerate() {
         if number(4).is_some_and(|only| only != index as i32) {
@@ -215,9 +224,9 @@ fn picture_of(
 ) -> Result<Option<IDCompositionVisual>> {
     let (flags, x) = match shows {
         Shows::Nothing => return Ok(None),
-        Shows::Screen(flags) => (flags, x),
-        Shows::Elsewhere => (1, x + STAGE.0),
-        Shows::Unmarked | Shows::Window => (1, x),
+        Shows::Screen(flags) => (flags, x + SHIFT),
+        Shows::Elsewhere => (1, x + STAGE.0 + SHIFT),
+        Shows::Unmarked | Shows::Window => (1, x + SHIFT),
     };
     let (mut raw, mut id) = (std::ptr::null_mut(), 0);
     // SAFETY: the signatures ADeltaX published for these exports; every pointer
