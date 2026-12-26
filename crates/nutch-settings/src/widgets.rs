@@ -23,7 +23,7 @@ const HIDEABLE: [(&str, &str, char); 14] = [
     ("shelf", "File shelf", '\u{E7B8}'),
     ("workspaces", "Workspaces", '\u{E8A9}'),
     ("media", "Media bars", '\u{E8D6}'),
-    ("clock", "Clock", '\u{E916}'),
+    ("clock", "Clock", '\u{E823}'),
     ("claude", "Claude usage", '\u{E99A}'),
     ("cpu", "CPU ring", '\u{EEA1}'),
     ("ram", "RAM ring", '\u{EEA0}'),
@@ -1119,7 +1119,7 @@ const SUBS: [(&str, &[Entry]); 4] = [
                 '\u{E7B3}',
                 "Which widgets the closed island has",
             ),
-            (Sub::Clock, "Clock", '\u{E916}', "Its two formats"),
+            (Sub::Clock, "Clock", '\u{E823}', "Its two formats"),
             (
                 Sub::Workspaces,
                 "Workspaces",
