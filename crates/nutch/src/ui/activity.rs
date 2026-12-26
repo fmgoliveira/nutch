@@ -4,13 +4,14 @@ use nutch_core::activity::{Activity, DropTo, Kind, Payload};
 use nutch_core::power;
 use nutch_core::privacy::Sensor;
 use nutch_core::text::TypeToken;
-use nutch_render::draw::{Panel, Ring};
+use nutch_render::draw::{Bitmap, Panel, Ring};
 use nutch_render::text::TextVisual;
 use windows::UI::Composition::{CompositionObject, ContainerVisual};
 use windows::core::Result;
 
 use super::pages::inbox;
 use super::parts::{Bar, Equalizer, art, glyph, media_color};
+use super::touch::{Light, Spot};
 use super::{Ctx, center_on, container, place};
 
 /// `docs/blueprint.html`: the height of a level bar.
@@ -21,13 +22,19 @@ const BELL: char = '\u{EA8F}';
 const DROP: char = '\u{E896}';
 /// The icon of files that go to the phone.
 const PHONE: char = '\u{E8EA}';
+const CAMERA: char = '\u{E722}';
 /// `docs/DESIGN.md#components`: the diameter of a meter ring.
 const RING: f32 = 14.0;
+/// The largest side of a screenshot's picture.
+pub const SHOT: f32 = 48.0;
 /// `docs/DESIGN.md#privacy-dots`: the diameter of a dot.
 const DOT: f32 = 6.0;
 
 pub struct ActivityView {
+    /// Centered in the island: the popup, and the light over it.
+    frame: ContainerVisual,
     root: ContainerVisual,
+    pub light: Light,
     shown: Option<(Kind, Payload)>,
     /// The parts of a level bar that retargets in place.
     level: Option<LevelView>,
@@ -42,18 +49,36 @@ struct LevelView {
 impl ActivityView {
     pub fn new(ctx: &Ctx, layer: &ContainerVisual, body: &CompositionObject) -> Result<Self> {
         let size = &ctx.tokens.size.activity;
-        let root = container(
-            ctx.compositor,
-            ctx.px(size.width),
-            ctx.px(size.height_single),
-        )?;
-        center_on(&root, body, 0.0)?;
-        layer.Children()?.InsertAtTop(&root)?;
+        let (width, height) = (ctx.px(size.width), ctx.px(size.height_single));
+        let frame = container(ctx.compositor, width, height)?;
+        let root = container(ctx.compositor, width, height)?;
+        frame.Children()?.InsertAtTop(&root)?;
+        let light = Light::new(ctx, &frame)?;
+        center_on(&frame, body, 0.0)?;
+        layer.Children()?.InsertAtTop(&frame)?;
         Ok(Self {
+            frame,
             root,
+            light,
             shown: None,
             level: None,
         })
+    }
+
+    /// The pointer moved to `(x, y)` from the popup's corner. A popup is one
+    /// control: all of it takes the click.
+    pub fn glide(&mut self, ctx: &Ctx, x: f32, y: f32) {
+        let spot = self.root.Size().ok().map(|size| {
+            let inset = ctx.px(ctx.tokens.space[1]);
+            let rect = (inset, inset, size.X - 2.0 * inset, size.Y - 2.0 * inset);
+            let radius = ctx.px(ctx.tokens.radius.island_max) - inset;
+            Spot::new(rect, radius).with(&self.root, (0.0, 0.0))
+        });
+        self.light.point(spot, x, y);
+    }
+
+    pub fn release(&mut self) {
+        self.light.release();
     }
 
     /// The island height `activity` needs, in device-independent pixels.
@@ -63,6 +88,8 @@ impl ActivityView {
             Payload::Drop { .. }
             | Payload::Note { body: Some(_), .. }
             | Payload::Card { body: Some(_), .. }
+            | Payload::Code { .. }
+            | Payload::Shot { .. }
             | Payload::Toast { .. } => size.height_double,
             Payload::Uses(ref rows) if rows.len() > 1 => size.height_double,
             _ => size.height_single,
@@ -76,9 +103,14 @@ impl ActivityView {
             return Ok(());
         }
         let height = ctx.px(Self::height(ctx, activity));
-        self.root
-            .SetSize(nutch_render::draw::v2(self.root.Size()?.X, height))?;
-        let size = self.root.Size()?;
+        let before = self.root.Size()?;
+        let size = nutch_render::draw::v2(before.X, height);
+        self.root.SetSize(size)?;
+        self.frame.SetSize(size)?;
+        if before.Y != height {
+            // The light has the old shape.
+            self.light.leave();
+        }
         // A bar that is already up moves to the new value without flicker.
         if let (Payload::Level { icon, percent }, Some(view)) = (&activity.payload, &mut self.level)
         {
@@ -103,13 +135,110 @@ impl ActivityView {
         self.root.Children()?.RemoveAll()?;
         let padding = ctx.px(ctx.tokens.island.padding);
         match &activity.payload {
+            Payload::Code { code, from, copied } => {
+                let room = size.X - 2.0 * padding;
+                let digits = ctx.label(
+                    &code.0,
+                    TypeToken::DisplayLg,
+                    ctx.primary(),
+                    Some(room / ctx.scale),
+                )?;
+                let what = if *copied { "Copied" } else { "Click to copy" };
+                let what = ctx.label(what, TypeToken::Caption, ctx.secondary(), None)?;
+                let gap = ctx.px(ctx.tokens.island.gap);
+                let left = (room - what.size().0 - gap) / ctx.scale;
+                let from = (!from.is_empty())
+                    .then(|| ctx.label(from, TypeToken::Caption, ctx.primary(), Some(left)))
+                    .transpose()?;
+                let under = from.as_ref().map_or(0.0, |from| from.size().0 + gap);
+                let (width, height) = digits.size();
+                let tight = ctx.px(ctx.tokens.space[0]);
+                let y = ((size.Y - height - tight - what.size().1) / 2.0).round();
+                let x = ((size.X - under - what.size().0) / 2.0).round();
+                let below = y + height + tight;
+                place(digits.visual(), ((size.X - width) / 2.0).round(), y)?;
+                place(what.visual(), x + under, below)?;
+                let children = self.root.Children()?;
+                children.InsertAtTop(digits.visual())?;
+                children.InsertAtTop(what.visual())?;
+                if let Some(from) = from {
+                    place(from.visual(), x, below)?;
+                    children.InsertAtTop(from.visual())?;
+                }
+            }
+            Payload::Shot { picture, .. } => {
+                // The picture keeps its shape inside a square of `SHOT`.
+                let side = ctx.px(SHOT);
+                let (wide, tall) = match picture {
+                    Some(pixels) => {
+                        let (w, h) = (pixels.width as f32, pixels.height as f32);
+                        let fit = side / w.max(h).max(1.0);
+                        ((w * fit).round(), (h * fit).round())
+                    }
+                    None => (side, side),
+                };
+                let left = padding + ((side - wide) / 2.0).round();
+                let top = ((size.Y - tall) / 2.0).round();
+                let radius = ctx.px(ctx.tokens.radius.control);
+                let children = self.root.Children()?;
+                match picture {
+                    Some(pixels) => {
+                        let bitmap = Bitmap::new(
+                            ctx.graphics,
+                            ctx.compositor,
+                            pixels,
+                            wide,
+                            tall,
+                            radius.min(tall / 2.0),
+                        )?;
+                        place(&bitmap.visual, left, top)?;
+                        children.InsertAtTop(&bitmap.visual)?;
+                    }
+                    None => {
+                        let tile = &ctx.tokens.color.tile;
+                        let back = Panel::surface(
+                            ctx.compositor,
+                            side,
+                            side,
+                            radius,
+                            tile.color,
+                            tile.opacity,
+                        )?;
+                        let icon = glyph(ctx, CAMERA, TypeToken::Icon, ctx.secondary())?;
+                        let (width, height) = icon.size();
+                        place(&back.visual, left, top)?;
+                        place(
+                            icon.visual(),
+                            left + (side - width) / 2.0,
+                            top + (side - height) / 2.0,
+                        )?;
+                        children.InsertAtTop(&back.visual)?;
+                        children.InsertAtTop(icon.visual())?;
+                    }
+                }
+                let x = padding + side + ctx.px(ctx.tokens.island.gap);
+                let room = (size.X - x - padding) / ctx.scale;
+                let title = ctx.label("Screenshot", TypeToken::Body, ctx.primary(), Some(room))?;
+                let body = ctx.label(
+                    "Drag it, or click for the shelf",
+                    TypeToken::Caption,
+                    ctx.secondary(),
+                    Some(room),
+                )?;
+                let tight = ctx.px(ctx.tokens.space[0]);
+                let y = ((size.Y - title.size().1 - tight - body.size().1) / 2.0).round();
+                place(title.visual(), x, y)?;
+                place(body.visual(), x, y + title.size().1 + tight)?;
+                children.InsertAtTop(title.visual())?;
+                children.InsertAtTop(body.visual())?;
+            }
             Payload::Drop { files, over, to } => {
                 let t = &ctx.tokens;
                 if *over {
                     let tile = &t.color.tile;
                     let inset = ctx.px(t.space[1]);
                     let (width, height) = (size.X - 2.0 * inset, size.Y - 2.0 * inset);
-                    let back = Panel::new(
+                    let back = Panel::surface(
                         ctx.compositor,
                         width,
                         height,
@@ -321,7 +450,7 @@ impl ActivityView {
                 let side = side.min(size.Y - 2.0 * ctx.px(ctx.tokens.space[1]));
                 let tile = &ctx.tokens.color.tile;
                 let back =
-                    Panel::new(ctx.compositor, side, side, radius, tile.color, tile.opacity)?;
+                    Panel::surface(ctx.compositor, side, side, radius, tile.color, tile.opacity)?;
                 let picture = glyph(ctx, *icon, TypeToken::IconMediaControls, ctx.primary())?;
                 let (width, height) = picture.size();
                 let top = (size.Y - side) / 2.0;

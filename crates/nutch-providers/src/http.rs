@@ -6,6 +6,7 @@ use std::time::Duration;
 use nutch_core::provider::Result;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 /// Far more than any of the answers.
 const LIMIT: u64 = 4 * 1024 * 1024;
 
@@ -30,6 +31,20 @@ pub fn get(url: &str, headers: &[(&str, &str)]) -> Result<String> {
         .with_config()
         .limit(LIMIT)
         .read_to_string()?)
+}
+
+/// Writes the body of a successful GET to `out`, up to a byte past `size`, and
+/// says how much came. HTTPS only, also where it is sent on.
+pub fn download(url: &str, size: u64, out: &mut impl std::io::Write) -> Result<u64> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(DOWNLOAD_TIMEOUT))
+        .https_only(true)
+        .user_agent(AGENT)
+        .build()
+        .into();
+    let mut response = agent.get(url).call()?;
+    let mut body = std::io::Read::take(response.body_mut().as_reader(), size + 1);
+    Ok(std::io::copy(&mut body, out)?)
 }
 
 /// The body of a successful POST of the JSON `body`. Errors name the status

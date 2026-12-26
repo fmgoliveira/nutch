@@ -46,6 +46,8 @@ pub enum DragSource {
     All,
     /// One file, from its tile.
     One(u64),
+    /// The screenshot of the popup.
+    Shot,
 }
 
 /// `docs/DESIGN.md#call-mode`: the red of the stroke while a call is muted.
@@ -362,6 +364,7 @@ impl IslandWindow {
                 .drags(x, (shape.right - shape.left) as f32)
                 .then_some(DragSource::All),
             Visible::Expanded(_) => content.pager.drags(x, y).map(DragSource::One),
+            Visible::Activity(Kind::Screenshot) => Some(DragSource::Shot),
             _ => None,
         }
     }
@@ -587,6 +590,12 @@ impl IslandWindow {
             content.pager.enter()?;
         }
         if let Some(content) = &mut self.content {
+            if wanted != LayerKind::Activity {
+                content.activity.light.leave();
+            }
+            if wanted != LayerKind::Compact {
+                content.compact.unlight();
+            }
             for (kind, layer) in content.layers() {
                 if kind != wanted {
                     layer.hide()?;
@@ -822,7 +831,12 @@ impl IslandWindow {
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
         let compact = self.content.as_ref()?.compact.tick(&ctx);
         // The open Claude view counts minutes, the Call view seconds.
+        let timer = self
+            .shows_timer(ctx.config)
+            .then(|| ctx.store.timer.tick(crate::app::timer_now()))
+            .flatten();
         compact
+            .max(timer)
             .max(self.showing(View::Claude).then_some(Tick::Minute))
             .max(self.showing(View::Call).then_some(Tick::Second))
     }
@@ -894,6 +908,11 @@ impl IslandWindow {
     }
 
     /// Whether the pointer rests on a compact control.
+    /// Whether a popup that takes clicks shows.
+    pub fn interactive_popup(&self) -> bool {
+        matches!(self.state.visible(), Visible::Activity(kind) if kind.is_interactive())
+    }
+
     pub fn over_control(&mut self) -> bool {
         if self.state.visible() == Visible::Explain {
             return true;
@@ -919,13 +938,23 @@ impl IslandWindow {
     /// The left button went down. Returns what a view wants done if it takes
     /// the press to drag with.
     pub fn press(&mut self, shared: &Shared) -> Option<Action> {
+        self.glide(shared);
         if !self.expanded() {
+            // Only light: what is not a view acts on the button's release.
+            let layer = layer_for(self.state.visible());
+            let content = self.content.as_mut()?;
+            match layer {
+                LayerKind::Activity => content.activity.light.press(),
+                LayerKind::Compact => content.compact.light.press(),
+                _ => {}
+            }
             return None;
         }
         let (x, y) = self.hit.pointer();
         let (x, y) = self.local(x, y);
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
-        self.content.as_mut()?.pager.press(&ctx, x, y)
+        let content = self.content.as_mut()?;
+        content.pager.press(&ctx, x, y)
     }
 
     pub fn drag(&mut self, shared: &Shared) -> Option<Action> {
@@ -938,6 +967,8 @@ impl IslandWindow {
     pub fn release(&mut self) {
         if let Some(content) = &mut self.content {
             content.pager.release();
+            content.activity.release();
+            content.compact.light.release();
         }
     }
 
@@ -947,6 +978,36 @@ impl IslandWindow {
         let at = (over && self.expanded()).then(|| self.local(x, y));
         if let Some(content) = &mut self.content {
             content.pager.hover(at);
+            if !over {
+                content.activity.light.leave();
+                content.compact.unlight();
+            }
+        }
+    }
+
+    /// The pointer moved over the island, whose controls may answer it.
+    pub fn glide(&mut self, shared: &Shared) {
+        let layer = layer_for(self.state.visible());
+        // The strip's popups take no click.
+        if layer == LayerKind::Activity && self.state.strip_rests() {
+            return;
+        }
+        let (x, y) = self.hit.pointer();
+        let (x, y) = self.local(x, y);
+        let shape = self.hit_shape();
+        let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        let Some(content) = &mut self.content else {
+            return;
+        };
+        match layer {
+            LayerKind::Expanded => content.pager.glide(&ctx, x, y),
+            LayerKind::Activity => content.activity.glide(&ctx, x, y),
+            LayerKind::Compact => {
+                let size = (shape.right - shape.left, shape.bottom - shape.top);
+                let size = (size.0 as f32, size.1 as f32);
+                content.compact.glide(&ctx, (x, y), size);
+            }
+            _ => {}
         }
     }
 
@@ -972,9 +1033,20 @@ impl IslandWindow {
         let visible = self.state.visible();
         let shape = self.hit_shape();
         let ctx = Ctx::new(shared, self.scale, self.dpi, &self.device);
+        let popup = self.interactive_popup();
         let content = self.content.as_mut()?;
+        if button == Button::Left {
+            content.activity.release();
+            content.compact.light.release();
+        }
         if visible == Visible::Explain {
             return content.compact.click_explained(&ctx, button);
+        }
+        if popup {
+            return Some(match button {
+                Button::Left => Action::UsePopup,
+                Button::Right | Button::Middle => Action::ClosePopup,
+            });
         }
         match layer_for(visible) {
             LayerKind::Compact => content.compact.click(
@@ -1021,6 +1093,14 @@ impl IslandWindow {
                 .any(|slot| slot.iter().any(|widget| widget == name))
     }
 
+    /// Whether the time left of a timer is on screen: in the chip or in its
+    /// view.
+    pub fn shows_timer(&self, config: &Config) -> bool {
+        let chip = matches!(self.state.visible(), Visible::Compact | Visible::Peek)
+            && !config.widgets.hidden.iter().any(|hidden| hidden == "timer");
+        config.widgets.timer.enabled && (chip || self.showing(View::Timer))
+    }
+
     pub fn expanded(&self) -> bool {
         matches!(self.state.visible(), Visible::Expanded(_))
     }
@@ -1034,6 +1114,7 @@ fn present(shared: &Shared) -> Present {
         call: shared.store.call.is_some(),
         shelf: !shared.store.shelf.is_empty(),
         phone: shared.store.phone.is_present(),
+        timer: shared.config.widgets.timer.enabled,
     }
 }
 

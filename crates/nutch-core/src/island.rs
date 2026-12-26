@@ -284,6 +284,8 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
                 return (next, effects);
             }
             match next.base {
+                // It is there to be used, and does not open the island.
+                Base::Compact if next.activity.is_some_and(Kind::is_interactive) => {}
                 Base::Compact => {
                     next.base = Base::Peek;
                     if config.behavior.open_on == OpenOn::Hover {
@@ -399,7 +401,16 @@ pub fn step(state: State, event: Event, config: &Config) -> (State, Vec<Effect>)
             swipe(&mut next, delta, now_ms, config, &mut effects);
         }
         Event::Activity(kind) => {
+            let popup = next.activity.is_some_and(Kind::is_interactive);
             next.activity = kind;
+            // The pointer is left on the island itself, which only a click
+            // opens this time.
+            let rests = next.pointer_over && next.base == Base::Compact;
+            let shown = !next.stashed && next.ghost.is_none() && !next.strip_rests();
+            if popup && kind.is_none() && rests && shown {
+                next.base = Base::Peek;
+                next.used = true;
+            }
             // The popup takes the place of the bulge being pushed out.
             if kind.is_some() && next.pressing {
                 next.pressing = false;

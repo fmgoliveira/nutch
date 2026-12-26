@@ -115,6 +115,17 @@ pub struct Glass {
     pub blur_radius: f32,
     pub saturation: f32,
     pub noise_opacity: f32,
+    /// How bright a white backdrop comes out, 0 to 1. Keeps ink readable without
+    /// a film of tint over everything; 1 leaves the backdrop alone.
+    pub ceiling: f32,
+    /// How bright a black backdrop comes out, so that the glass glows a little
+    /// over dark windows instead of being a hole. 0 leaves it black.
+    pub floor: f32,
+    /// Below 1 lifts the backdrop's darker tones between the two.
+    pub gamma: f32,
+    pub lens: Lens,
+    pub rim: Rim,
+    pub touch: Touch,
     pub stroke: Rgb,
     pub stroke_opacity: f32,
     pub highlight: Rgb,
@@ -123,6 +134,66 @@ pub struct Glass {
     /// The solid surface whatever `appearance.surface` says.
     pub opaque: bool,
     pub shadow: Shadow,
+}
+
+/// The bent backdrop along the edge of thick glass.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Lens {
+    /// How far in the edge reaches for what it shows. 0 for flat glass.
+    pub pull: f32,
+    /// How wide the bent edge is.
+    pub width: f32,
+    /// How many rings the bend is made of. Each is one more layer to draw.
+    pub steps: u32,
+    /// The blur at the very edge, which grows to `blur_radius` inwards.
+    pub blur: f32,
+    /// The ceiling at the very edge, where no ink is, which falls to the
+    /// glass's own inwards.
+    pub ceiling: f32,
+}
+
+/// The light caught by the edge of the glass.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Rim {
+    pub color: Rgb,
+    /// Of the 1 px line, at its brightest.
+    pub opacity: f32,
+    /// Of the softer band inside it, at its brightest.
+    pub glow: f32,
+    pub glow_width: f32,
+}
+
+/// How buttons, sliders and switches answer the pointer as glass does.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Touch {
+    /// The light under the pointer while it rests on a control, 0 to 1. With
+    /// `press` at 0 too, controls only do what they do in every theme.
+    pub hover: f32,
+    /// The same while the button is down.
+    pub press: f32,
+    /// How far that light reaches from the pointer.
+    pub reach: f32,
+    /// How many pixels a pressed control grows on each side.
+    pub grow: f32,
+    /// The slider's thumb while it is held: a clear piece of glass.
+    pub thumb: ThumbSize,
+    /// How much larger the track looks through it.
+    pub magnify: f32,
+    /// How far it stretches along a fast drag, as a share of its width.
+    pub stretch: f32,
+}
+
+impl Touch {
+    /// Whether controls answer at all.
+    pub fn on(&self) -> bool {
+        self.hover > 0.0 || self.press > 0.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ThumbSize {
+    pub width: f32,
+    pub height: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -144,6 +215,17 @@ pub struct Tile {
     pub color: Rgb,
     pub opacity: f32,
     pub hover_opacity: f32,
+    /// Light on the upper half of a tile made of glass, at its brightest.
+    pub sheen: f32,
+    /// Light on its edge, at its brightest. Both 0: a flat fill.
+    pub rim: f32,
+}
+
+impl Tile {
+    /// Whether tiles and buttons are pieces of glass and not flat fills.
+    pub fn is_glass(&self) -> bool {
+        self.sheen > 0.0 || self.rim > 0.0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -182,6 +264,7 @@ pub struct Families {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Scale {
+    pub display_xl: TextStyle,
     pub display_lg: TextStyle,
     pub display_md: TextStyle,
     pub title: TextStyle,
@@ -469,13 +552,11 @@ mod tests {
         assert_eq!(tokens.color.glass.tint_opacity, 0.5);
     }
 
-    /// Contrast of `ink` at `opacity` on milky glass over a wallpaper.
-    fn contrast(ink: Rgb, opacity: f32, wall: f32) -> f32 {
-        let glass = &build_themed("milky", &Overrides::new())
-            .unwrap()
-            .color
-            .glass;
+    /// Contrast of `ink` at `opacity` on a theme's glass over a wallpaper.
+    fn contrast(glass: &Glass, ink: Rgb, opacity: f32, wall: f32) -> f32 {
         let mix = |top: f32, under: f32, a: f32| a * top + (1.0 - a) * under;
+        let range = glass.ceiling - glass.floor;
+        let wall = 255.0 * (glass.floor + range * (wall / 255.0).powf(glass.gamma));
         let (r, g, b) = glass.tint.channels();
         let under = [r, g, b].map(|c| mix(f32::from(c), wall, glass.tint_opacity));
         let (r, g, b) = ink.channels();
@@ -492,19 +573,20 @@ mod tests {
             });
             0.2126 * r + 0.7152 * g + 0.0722 * b
         };
-        (luminance(under) + 0.05) / (luminance(over) + 0.05)
+        let (one, other) = (luminance(under), luminance(over));
+        (one.max(other) + 0.05) / (one.min(other) + 0.05)
     }
 
     #[test]
-    fn milky_secondary_ink_has_contrast_over_any_wallpaper() {
-        let ink = build_themed("milky", &Overrides::new())
-            .unwrap()
-            .color
-            .ink
-            .secondary;
-        for wall in [0.0, 255.0] {
-            let ratio = contrast(ink.color, ink.opacity, wall);
-            assert!(ratio >= 4.5, "{ratio} over {wall}");
+    fn secondary_ink_has_contrast_over_any_wallpaper() {
+        // Hyperglass trades some of it for glass that is not dark (D48).
+        for (theme, least) in [("milky", 4.5), ("hyperglass", 3.4)] {
+            let color = build_themed(theme, &Overrides::new()).unwrap().color;
+            let ink = &color.ink.secondary;
+            for wall in [0.0, 255.0] {
+                let ratio = contrast(&color.glass, ink.color, ink.opacity, wall);
+                assert!(ratio >= least, "{theme}: {ratio} over {wall}");
+            }
         }
     }
 

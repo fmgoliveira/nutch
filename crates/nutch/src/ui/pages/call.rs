@@ -6,17 +6,20 @@ use std::time::Instant;
 
 use nutch_core::action::Action;
 use nutch_core::call::timer;
-use nutch_core::controls::{value_at, wheeled};
+use nutch_core::controls::wheeled;
 use nutch_core::hit::Button;
 use nutch_core::store::{Device, Level};
 use nutch_core::text::TypeToken;
 use nutch_render::draw::{Panel, v2};
+use nutch_render::text::TextVisual;
 use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::{Interface, Result};
 
 use super::Page;
 use crate::hud;
-use crate::ui::parts::{Bar, art, glyph};
+use crate::ui::parts::{art, glyph};
+use crate::ui::slider::Slider;
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container, place};
 
 /// The width of the left column and the diameter of the mute tile.
@@ -26,7 +29,6 @@ const MUTE: f32 = 96.0;
 const DEVICE: f32 = 36.0;
 const SLIDER: f32 = 28.0;
 const CHOICE: f32 = 32.0;
-const TRACK: f32 = 6.0;
 const APP_ICON: f32 = 16.0;
 const CHEVRON: char = '\u{E76C}';
 const BACK: char = '\u{E76B}';
@@ -72,11 +74,11 @@ impl Area {
 pub struct Call {
     root: ContainerVisual,
     shown: Option<Shown>,
-    mute: Option<Area>,
+    mute: Option<(Area, Panel, TextVisual)>,
     /// The device lines, which open the lists.
     devices: Vec<(Flow, Area)>,
-    /// Each slider's flow, the area that takes the pointer, and its track.
-    sliders: Vec<(Flow, Area, Bar, f32, u8)>,
+    /// Each slider's flow, the area that takes the pointer, and its value.
+    sliders: Vec<(Flow, Area, Slider, u8)>,
     /// The open list's devices by id; `None` is the line that goes back.
     choices: Vec<(Option<String>, Area, Panel)>,
     list: Option<Flow>,
@@ -167,7 +169,7 @@ impl Call {
             true => (t.color.state.crit, 1.0),
             false => (t.color.tile.color, t.color.tile.opacity),
         };
-        let back = Panel::new(ctx.compositor, side, side, side / 2.0, color, opacity)?;
+        let back = Panel::surface(ctx.compositor, side, side, side / 2.0, color, opacity)?;
         place(&back.visual, area.left, area.top)?;
         children.InsertAtTop(&back.visual)?;
         let microphone = hud::microphone(Level {
@@ -186,7 +188,7 @@ impl Call {
             area.top + (side - picture.size().1) / 2.0,
         )?;
         children.InsertAtTop(picture.visual())?;
-        self.mute = Some(area);
+        self.mute = Some((area, back, picture));
 
         // The app, at the bottom of the column.
         let icon = ctx.px(APP_ICON);
@@ -288,7 +290,7 @@ impl Call {
                 };
                 let used = id.is_some() && id == *current;
                 let tile = &t.color.tile;
-                let back = Panel::new(ctx.compositor, width, tall, radius, tile.color, 0.0)?;
+                let back = Panel::surface(ctx.compositor, width, tall, radius, tile.color, 0.0)?;
                 if used {
                     back.fill_with(&ctx.accents.soft)?;
                 }
@@ -316,7 +318,7 @@ impl Call {
         for (flow, icon, name, value) in rows {
             let tile = &t.color.tile;
             let (device, slider) = (ctx.px(DEVICE), ctx.px(SLIDER));
-            let card = Panel::new(
+            let card = Panel::surface(
                 ctx.compositor,
                 width,
                 device + slider,
@@ -338,20 +340,22 @@ impl Call {
             if let Some(value) = value {
                 let inset = ctx.px(t.space[2]);
                 let length = width - 2.0 * inset;
-                let bar = Bar::new(ctx, length, ctx.px(TRACK))?;
                 let held = self.held.filter(|(held, _)| *held == flow);
                 let value = held.map_or(value, |(_, value)| value);
-                bar.set(f32::from(value) / 100.0)?;
-                let top = y + ((slider - ctx.px(TRACK)) / 2.0).round();
-                place(&bar.root, left + inset, top)?;
-                self.root.Children()?.InsertAtTop(&bar.root)?;
+                let middle = y + (slider / 2.0).round();
+                let mut track = Slider::new(ctx, &self.root, left + inset, middle, length)?;
+                // The timer draws the page again under a thumb still held.
+                if held.is_some() {
+                    track.press()?;
+                }
+                track.set(ctx, value)?;
                 let area = Area {
                     left,
                     top: y,
                     width,
                     height: slider,
                 };
-                self.sliders.push((flow, area, bar, left + inset, value));
+                self.sliders.push((flow, area, track, value));
             }
             y += slider + ctx.px(t.island.gap);
         }
@@ -359,10 +363,10 @@ impl Call {
     }
 
     /// Moves a slider to `value` and says so.
-    fn slide(&mut self, flow: Flow, value: u8) -> Option<Action> {
-        let (.., bar, _, now) = self.sliders.iter_mut().find(|(other, ..)| *other == flow)?;
+    fn slide(&mut self, ctx: &Ctx, flow: Flow, value: u8) -> Option<Action> {
+        let (.., track, now) = self.sliders.iter_mut().find(|(other, ..)| *other == flow)?;
         *now = value;
-        if let Err(err) = bar.set(f32::from(value) / 100.0) {
+        if let Err(err) = track.set(ctx, value) {
             log::warn!("call view: {err}");
         }
         Some(action(flow, value))
@@ -420,7 +424,11 @@ impl Page for Call {
         if button != Button::Left {
             return None;
         }
-        if self.mute.is_some_and(|area| area.holds(x, y)) {
+        if self
+            .mute
+            .as_ref()
+            .is_some_and(|(area, ..)| area.holds(x, y))
+        {
             return Some(Action::ToggleCallMute);
         }
         let choice = self
@@ -447,45 +455,76 @@ impl Page for Call {
         Some(Action::Handled)
     }
 
-    fn press(&mut self, _ctx: &Ctx, x: f32, y: f32) -> Option<Action> {
-        let (flow, value) = self
+    fn press(&mut self, ctx: &Ctx, x: f32, y: f32) -> Option<Action> {
+        let (flow, _, track, _) = self
             .sliders
-            .iter()
-            .find(|(_, area, ..)| area.holds(x, y))
-            .map(|(flow, area, _, left, _)| {
-                let length = area.width - 2.0 * (left - area.left);
-                (*flow, value_at(x, *left, length))
-            })?;
+            .iter_mut()
+            .find(|(_, area, ..)| area.holds(x, y))?;
+        let (flow, value) = (*flow, track.value_at(x));
+        if let Err(err) = track.press() {
+            log::warn!("call view: {err}");
+        }
         self.held = Some((flow, value));
-        self.slide(flow, value)
+        self.slide(ctx, flow, value)
     }
 
-    fn drag(&mut self, _ctx: &Ctx, x: f32) -> Option<Action> {
+    fn drag(&mut self, ctx: &Ctx, x: f32) -> Option<Action> {
         let (flow, before) = self.held?;
-        let value = self.sliders.iter().find(|(other, ..)| *other == flow).map(
-            |(_, area, _, left, _)| value_at(x, *left, area.width - 2.0 * (left - area.left)),
-        )?;
+        let (.., track, _) = self.sliders.iter().find(|(other, ..)| *other == flow)?;
+        let value = track.value_at(x);
         if value == before {
             return None;
         }
         self.held = Some((flow, value));
-        self.slide(flow, value)
+        self.slide(ctx, flow, value)
     }
 
     fn release(&mut self) {
         self.held = None;
+        for (.., track, _) in &mut self.sliders {
+            if let Err(err) = track.release() {
+                log::warn!("call view: {err}");
+            }
+        }
     }
 
-    fn wheel(&mut self, _ctx: &Ctx, x: f32, y: f32, delta: i32) -> Option<Action> {
+    fn wheel(&mut self, ctx: &Ctx, x: f32, y: f32, delta: i32) -> Option<Action> {
         let (flow, value) = self
             .sliders
             .iter()
             .find(|(_, area, ..)| area.holds(x, y))
             .map(|(flow, .., value)| (*flow, wheeled(*value, delta)))?;
-        self.slide(flow, value)
+        self.slide(ctx, flow, value)
+    }
+
+    fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        let rect = |area: &Area| (area.left, area.top, area.width, area.height);
+        if let Some((area, back, picture)) = &self.mute
+            && area.holds(x, y)
+        {
+            return Some(
+                Spot::new(rect(area), area.width / 2.0)
+                    .with(&back.visual, (0.0, 0.0))
+                    .with(picture.visual(), (0.0, 0.0)),
+            );
+        }
+        let t = &ctx.tokens;
+        let choice = self.choices.iter().map(|(_, area, _)| area);
+        let device = self.devices.iter().map(|(_, area)| area);
+        if let Some(area) = choice.into_iter().find(|area| area.holds(x, y)) {
+            return Some(Spot::new(rect(area), ctx.px(t.radius.control)));
+        }
+        let area = device.into_iter().find(|area| area.holds(x, y))?;
+        let radius = ctx.px(t.radius.island_max - t.island.padding);
+        Some(Spot::new(rect(area), radius))
     }
 
     fn hover(&mut self, at: Option<(f32, f32)>) {
+        for (_, area, track, _) in &mut self.sliders {
+            if let Err(err) = track.hover(at.is_some_and(|(x, y)| area.holds(x, y))) {
+                log::warn!("call view: {err}");
+            }
+        }
         let tile = &nutch_core::tokens::get().color.tile;
         let current = self.shown.as_ref().and_then(|shown| shown.list.as_ref());
         let current = current.and_then(|(_, _, current)| current.clone());

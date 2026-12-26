@@ -25,7 +25,19 @@ pub enum Action {
     Volume(u8),
     /// Microphone level, 0 to 100.
     MicVolume(u8),
-    Brightness(u8),
+    /// The brightness of the monitor of this device name, 0 to 100, or of all
+    /// of them with `widgets.controls.brightness_monitor: all`.
+    Brightness(String, u8),
+    /// Follow the volumes of the apps, or stop.
+    WatchApps(bool),
+    /// The volume of the app of this key, 0 to 100.
+    AppVolume(String, u8),
+    AppMute(String, bool),
+    Timer(crate::timer::Command),
+    /// The popup that shows was clicked.
+    UsePopup,
+    /// The popup that shows is to go.
+    ClosePopup,
     /// Make the audio device of this id the default.
     AudioDevice(String),
     PowerMode(Overlay),

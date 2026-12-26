@@ -9,6 +9,19 @@ color:
     blur_radius: 30
     saturation: 1.7
     noise_opacity: 0.02
+    ceiling: 1.0             # how bright a white backdrop comes out (0..1), before the tint
+    floor: 0.0               # how bright a black backdrop comes out (0..1)
+    gamma: 1.0               # < 1 lifts the darker tones of the backdrop between the two
+    lens: { pull: 0, width: 12, steps: 6, blur: 2, ceiling: 1.0 }   # bent backdrop along the edge: px pulled in at the edge (0 = flat glass), px wide, rings (one drawn layer each), blur and ceiling at the edge
+    rim: { color: "#FFFFFF", opacity: 0, glow: 0, glow_width: 3 }   # light on the edge, from the upper left: 1 px line and a softer band inside it
+    touch:                   # controls answering the pointer as glass; hover and press 0 = off
+      hover: 0               # light under the pointer (0..1)
+      press: 0               # the same while the button is down
+      reach: 90              # px the light reaches
+      grow: 2                # px a pressed control grows on each side
+      thumb: { width: 30, height: 20 }   # the slider's thumb while held
+      magnify: 1.7           # how much larger the track looks through it
+      stretch: 0.28          # how far it stretches along a fast drag, of its width
     stroke: "#FFFFFF"        # 1 px inset hairline
     stroke_opacity: 0.10
     highlight: "#FFFFFF"     # 1 px top inner highlight
@@ -16,7 +29,7 @@ color:
     fallback: "#1C1E24"      # solid, used when blur is unavailable or disabled
     opaque: false            # true: the solid surface whatever appearance.surface says
     shadow: { color: "#000000", opacity: 0.35, blur: 32, offset_y: 12 }
-  tile: { color: "#FFFFFF", opacity: 0.06, hover_opacity: 0.09 }
+  tile: { color: "#FFFFFF", opacity: 0.06, hover_opacity: 0.09, sheen: 0, rim: 0 }   # sheen: light on the upper half, rim: on the edge; both 0 = a flat fill
   track: { color: "#FFFFFF", opacity: 0.14 }
   ink:
     primary: "#F4F6FA"
@@ -38,6 +51,7 @@ type:
     icons: "Segoe Fluent Icons"
   numerals: tabular          # DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES on every value
   scale:
+    display_xl: { size: 38, weight: 600 }   # the time in the Timer view
     display_lg: { size: 30, weight: 600 }   # weather temperature
     display_md: { size: 20, weight: 600 }   # stat values
     title:      { size: 15, weight: 600 }   # media title
@@ -148,6 +162,33 @@ themes:
     color.glass.fallback: "#000000"
     color.glass.stroke_opacity: 0
     color.glass.highlight_opacity: 0
+  hyperglass:                  # thick clear glass: bent edges, luminous between floor and ceiling, tiles of glass
+    color.glass.tint_opacity: 0
+    color.glass.blur_radius: 2
+    color.glass.saturation: 1.9
+    color.glass.noise_opacity: 0
+    color.glass.floor: 0.10
+    color.glass.ceiling: 0.43
+    color.glass.gamma: 0.85
+    color.glass.lens.pull: 26
+    color.glass.lens.blur: 0
+    color.glass.lens.width: 18
+    color.glass.lens.steps: 12
+    color.glass.lens.ceiling: 0.48
+    color.glass.rim.opacity: 0.18
+    color.glass.rim.glow: 0.04
+    color.glass.touch.hover: 0.5
+    color.glass.touch.press: 1.0
+    color.glass.stroke_opacity: 0
+    color.glass.highlight_opacity: 0
+    color.glass.shadow.opacity: 0.22
+    color.tile.opacity: 0.05
+    color.tile.hover_opacity: 0.15
+    color.tile.sheen: 0.16
+    color.tile.rim: 0.30
+    color.ink.primary: "#FFFFFF"
+    color.ink.secondary.color: "#FFFFFF"
+    color.ink.secondary.opacity: 0.92
 
 behavior_defaults:
   hover_delay_ms: 250

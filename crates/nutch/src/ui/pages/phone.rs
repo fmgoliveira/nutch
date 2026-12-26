@@ -17,6 +17,7 @@ use windows::core::Result;
 use super::Page;
 use super::phone_card::{self, Card, Front};
 use super::sheet::{self, Grown, Hit, Row, SILENCE, Sheet};
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container};
 
 pub const PHONE: char = '\u{E8EA}';
@@ -348,7 +349,7 @@ impl Page for Phone {
             Hit::Submit => self.submit(),
             Hit::Row(key) => self.row(ctx, &key, None),
             Hit::Button(key, button) => self.row(ctx, &key, Some(button)),
-            Hit::Switch | Hit::Refresh | Hit::Cell(_) => None,
+            Hit::Switch | Hit::Refresh | Hit::Cell(_) | Hit::Mute(_) => None,
         }
     }
 
@@ -382,8 +383,16 @@ impl Page for Phone {
         Some(Action::Handled)
     }
 
+    fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        match (&self.card, &self.grown) {
+            (Some(card), _) => card.touch(ctx, x, y),
+            (None, Some(grown)) => grown.touch(ctx, x, y),
+            (None, None) => None,
+        }
+    }
+
     fn hover(&mut self, at: Option<(f32, f32)>) {
-        if let Some(grown) = &self.grown {
+        if let Some(grown) = &mut self.grown {
             grown.hover_at(at);
         }
         if let Some(Err(err)) = self.card.as_ref().map(|card| card.hover(at)) {

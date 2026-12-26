@@ -123,6 +123,29 @@ pub fn spring<T: Interface>(object: &T, property: &str, to: f32, spec: Spring) -
     object.StartAnimation(&HSTRING::from(property), &animation)
 }
 
+/// Puts a scalar property at `from` and springs it to `to`. Nothing under
+/// reduced motion but `to`.
+pub fn spring_from<T: Interface>(
+    object: &T,
+    property: &str,
+    from: f32,
+    to: f32,
+    spec: Spring,
+) -> Result<()> {
+    if tokens::get().motion.reduced {
+        return snap(object, property, to, 0);
+    }
+    let object: CompositionObject = object.cast()?;
+    let animation = object.Compositor()?.CreateSpringScalarAnimation()?;
+    animation.SetDampingRatio(spec.damping)?;
+    animation.SetPeriod(period(spec))?;
+    let start: IReference<f32> = PropertyValue::CreateSingle(from)?.cast()?;
+    animation.SetInitialValue(&start)?;
+    let value: IReference<f32> = PropertyValue::CreateSingle(to)?.cast()?;
+    animation.SetFinalValue(&value)?;
+    object.StartAnimation(&HSTRING::from(property), &animation)
+}
+
 /// Springs both channels of a `Vector2` property such as `Size`.
 pub fn spring2<T: Interface>(object: &T, property: &str, to: Vector2, spec: Spring) -> Result<()> {
     spring(object, &format!("{property}.X"), to.X, spec)?;
@@ -206,11 +229,17 @@ pub fn linear<T: Interface>(
 
 /// Eases a color brush from what it shows to `to`.
 pub fn color(brush: &CompositionColorBrush, to: windows::UI::Color, ms: u64) -> Result<()> {
-    let compositor = brush.Compositor()?;
+    color_of(brush, to, ms)
+}
+
+/// The same for anything with a `Color`, such as a stop of a gradient.
+pub fn color_of<T: Interface>(object: &T, to: windows::UI::Color, ms: u64) -> Result<()> {
+    let object: CompositionObject = object.cast()?;
+    let compositor = object.Compositor()?;
     let animation = compositor.CreateColorKeyFrameAnimation()?;
     animation.InsertKeyFrameWithEasingFunction(1.0, to, &standard(&compositor)?)?;
     animation.SetDuration(span(ms.max(1)))?;
-    brush.StartAnimation(&HSTRING::from("Color"), &animation)
+    object.StartAnimation(&HSTRING::from("Color"), &animation)
 }
 
 pub fn stop<T: Interface>(object: &T, property: &str) -> Result<()> {

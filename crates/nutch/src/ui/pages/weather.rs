@@ -92,6 +92,11 @@ impl WeatherTile {
     }
 
     /// Whether it has grown over the date card's half.
+    /// Where the tile is on the page.
+    pub fn rect(&self) -> (f32, f32, f32, f32) {
+        self.rect
+    }
+
     pub fn covers(&self) -> bool {
         self.shown
             .as_ref()
@@ -133,7 +138,7 @@ impl WeatherTile {
             place(&self.root, left, top)?;
             let radius = ctx.px(t.radius.island_max - t.island.padding);
             // Room below the column, so that a spring's overshoot shows.
-            let back = Panel::new(
+            let back = Panel::surface(
                 ctx.compositor,
                 width,
                 column + ctx.px(t.island.padding),

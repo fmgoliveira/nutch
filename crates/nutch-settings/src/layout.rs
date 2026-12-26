@@ -10,7 +10,7 @@ use crate::controls::{divider, row, section, switch};
 use crate::fields::note;
 use crate::theme::{self, PILL, palette};
 
-const VIEWS: [(View, &str, char); 11] = [
+const VIEWS: [(View, &str, char); 12] = [
     (View::Home, "Home", '\u{E80F}'),
     (View::Calendar, "Calendar", '\u{E787}'),
     (View::System, "System", '\u{E9D9}'),
@@ -19,14 +19,16 @@ const VIEWS: [(View, &str, char); 11] = [
     (View::Inbox, "Inbox", '\u{EA8F}'),
     (View::Claude, "Claude Code", '\u{E99A}'),
     (View::Call, "Call", '\u{E717}'),
+    (View::Timer, "Timer", '\u{E916}'),
     (View::Phone, "Phone", '\u{E8EA}'),
     (View::Shelf, "File shelf", '\u{E7B8}'),
     (View::Apps, "Open apps", '\u{E7C4}'),
 ];
 
 const CHIP_PADDING: f32 = 12.0;
-/// The dots of the camera and the microphone.
-const PRIVACY: &str = "privacy";
+/// The widgets that join a slot by themselves: the dots of the camera and the
+/// microphone, and the time left of a timer.
+const JOINING: [&str; 2] = ["privacy", "timer"];
 
 /// Where a widget can be dragged: a slot, or off the island.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -60,6 +62,7 @@ fn label(name: &str) -> &str {
         "phone_battery" => "Phone battery",
         "phone_badge" => "Phone notifications",
         "privacy" => "Privacy dots",
+        "timer" => "Timer",
         "cpu" => "CPU ring",
         "ram" => "RAM ring",
         "notifications_badge" => "Notifications",
@@ -93,9 +96,9 @@ pub fn move_widget(slots: &mut CompactSlots, widget: &str, lane: Lane, before: O
     }
 }
 
-/// What a drop on the page does. The privacy dots join a slot by themselves, so
-/// they are written into the profile once they, or something beside them, is
-/// moved, and off the island means hidden.
+/// What a drop on the page does. The privacy dots and the timer join a slot by
+/// themselves, so they are written into the profile once they, or something
+/// beside them, is moved, and off the island means hidden.
 fn place(
     profile: &mut Profile,
     widgets: &mut Widgets,
@@ -103,17 +106,28 @@ fn place(
     lane: Lane,
     before: Option<&str>,
 ) {
-    let dots = widget == PRIVACY;
-    if dots {
-        widgets.hidden.retain(|name| name != PRIVACY);
+    let joins = JOINING.contains(&widget);
+    if joins {
+        widgets.hidden.retain(|name| name != widget);
     }
-    if before == Some(PRIVACY) && !dots {
-        profile.compact = std::mem::take(&mut profile.compact).with_privacy(&widgets.privacy);
+    if before.is_some_and(|before| before != widget && JOINING.contains(&before)) {
+        profile.compact = on_island(&profile.compact, widgets);
     }
     move_widget(&mut profile.compact, widget, lane, before);
-    if dots && lane == Lane::Unused {
-        widgets.hidden.push(PRIVACY.to_owned());
+    if joins && lane == Lane::Unused {
+        widgets.hidden.push(widget.to_owned());
     }
+}
+
+/// The slots with what joins them by itself, and without what of it is hidden.
+fn on_island(compact: &CompactSlots, widgets: &Widgets) -> CompactSlots {
+    let mut compact = compact.clone().joined(widgets);
+    for name in JOINING {
+        if widgets.hidden.iter().any(|hidden| hidden == name) {
+            move_widget(&mut compact, name, Lane::Unused, None);
+        }
+    }
+    compact
 }
 
 /// One draggable widget. Returns the name dropped on it, to go before it.
@@ -190,13 +204,7 @@ fn lane(
 }
 
 fn slots(ui: &mut Ui, config: &mut Config, profile: &mut Profile) {
-    // The privacy dots are shown where they are, on the island or off it.
-    let mut compact = profile.compact.clone();
-    if config.widgets.hidden.iter().any(|name| name == PRIVACY) {
-        move_widget(&mut compact, PRIVACY, Lane::Unused, None);
-    } else {
-        compact = compact.with_privacy(&config.widgets.privacy);
-    }
+    let compact = on_island(&profile.compact, &config.widgets);
     let unused: Vec<String> = WIDGET_NAMES
         .iter()
         .map(|name| (*name).to_owned())
@@ -342,7 +350,7 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
         );
         note(
             ui,
-            "Privacy dots show only while an app uses the camera or microphone. Off the island hides them on every monitor.",
+            "Privacy dots show only while an app uses the camera or microphone, and Timer only while one runs. Off the island hides them on every monitor.",
         );
         if config.scripts.iter().any(|script| script.slot.is_some()) {
             note(
@@ -369,25 +377,46 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
 mod tests {
     use super::*;
 
+    const DOTS: &str = "privacy";
+
     #[test]
     fn the_privacy_dots_go_where_they_are_dropped() {
         let mut widgets = Widgets::default();
         let mut profile = Profile::default();
         profile.compact.right = vec!["wifi".into(), "battery".into()];
         // Beside them, while they are there by themselves.
-        let dots = Some(PRIVACY);
+        let dots = Some(DOTS);
         place(&mut profile, &mut widgets, "battery", Lane::Right, dots);
-        assert_eq!(profile.compact.right, ["battery", PRIVACY, "wifi"]);
-        place(&mut profile, &mut widgets, PRIVACY, Lane::Left, None);
-        assert_eq!(profile.compact.left, [PRIVACY]);
+        assert_eq!(profile.compact.right, ["battery", DOTS, "wifi"]);
+        place(&mut profile, &mut widgets, DOTS, Lane::Left, None);
+        assert_eq!(profile.compact.left, [DOTS]);
         assert_eq!(profile.compact.right, ["battery", "wifi"]);
-        place(&mut profile, &mut widgets, PRIVACY, Lane::Unused, None);
+        place(&mut profile, &mut widgets, DOTS, Lane::Unused, None);
         assert!(profile.compact.left.is_empty());
-        assert_eq!(widgets.hidden, [PRIVACY]);
+        assert_eq!(widgets.hidden, [DOTS]);
         let wifi = Some("wifi");
-        place(&mut profile, &mut widgets, PRIVACY, Lane::Right, wifi);
-        assert_eq!(profile.compact.right, ["battery", PRIVACY, "wifi"]);
+        place(&mut profile, &mut widgets, DOTS, Lane::Right, wifi);
+        assert_eq!(profile.compact.right, ["battery", DOTS, "wifi"]);
         assert!(widgets.hidden.is_empty());
+    }
+
+    #[test]
+    fn the_timer_stands_beside_the_clock_until_it_is_moved() {
+        let mut widgets = Widgets::default();
+        let mut profile = Profile::default();
+        profile.compact.center = vec!["clock".into()];
+        let shown = |profile: &Profile, widgets: &Widgets| on_island(&profile.compact, widgets);
+        assert_eq!(shown(&profile, &widgets).center, ["clock", "timer"]);
+        place(&mut profile, &mut widgets, "timer", Lane::Unused, None);
+        assert_eq!(widgets.hidden, ["timer"]);
+        assert!(!shown(&profile, &widgets).lists("timer"));
+        place(&mut profile, &mut widgets, "timer", Lane::Left, None);
+        assert!(widgets.hidden.is_empty());
+        assert_eq!(shown(&profile, &widgets).left, ["timer"]);
+        // Off in Widgets: nowhere to be seen, so nothing to place.
+        widgets.timer.enabled = false;
+        profile.compact.left.clear();
+        assert!(!shown(&profile, &widgets).lists("timer"));
     }
 
     #[test]

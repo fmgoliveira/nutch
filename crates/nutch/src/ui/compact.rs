@@ -9,6 +9,7 @@ use nutch_render::anim;
 use windows::UI::Composition::{CompositionObject, ContainerVisual};
 use windows::core::{Interface, Result};
 
+use super::touch::{Light, Spot};
 use super::widgets::{self, Item};
 use super::{Ctx, container, place};
 
@@ -39,6 +40,9 @@ pub struct Compact {
     gap: f32,
     /// The width the island needs, in device-independent pixels.
     island_width: f32,
+    pub light: Light,
+    /// Where the pointer is and the island's size, in pixels.
+    pointed: Option<((f32, f32), (f32, f32))>,
 }
 
 impl Compact {
@@ -118,7 +122,8 @@ impl Compact {
         if !listed("shelf") {
             right.push("shelf".to_owned());
         }
-        // So do the privacy dots, in the slot `widgets.privacy.slot` names.
+        // So do the privacy dots, in the slot `widgets.privacy.slot` names, and
+        // the time left of a timer, beside the clock.
         let CompactSlots {
             left,
             center,
@@ -128,13 +133,24 @@ impl Compact {
             center,
             right,
         }
-        .with_privacy(&ctx.config.widgets.privacy);
+        .joined(&ctx.config.widgets);
         let slots = [
             build(&left, Side::Left)?,
             build(&center, Side::Center)?,
             build(&right, Side::Right)?,
         ];
+        // From the visible corner of the island, like the slots.
+        let over = container(ctx.compositor, 0.0, 0.0)?;
+        anim::bind(
+            &over,
+            "Offset",
+            "Vector3(0, Floor(Max(0, -body.Offset.Y)), 0)",
+            &[("body", body)],
+        )?;
+        layer.Children()?.InsertAtTop(&over)?;
         let mut compact = Self {
+            light: Light::new(ctx, &over)?,
+            pointed: None,
             slots,
             height,
             padding,
@@ -206,6 +222,12 @@ impl Compact {
             .clamp(size.min_width, size.max_width);
         let changed = width != self.island_width;
         self.island_width = width;
+        if changed {
+            // Everything is about to move away from under the pointer.
+            self.unlight();
+        } else if let Some((at, size)) = self.pointed {
+            self.glide(ctx, at, size);
+        }
         Ok(changed)
     }
 
@@ -246,6 +268,44 @@ impl Compact {
             }
         }
         None
+    }
+
+    /// The pointer moved to `at`, from the corner of an island of `size`
+    /// pixels: a widget with something to click lights up.
+    pub fn glide(&mut self, ctx: &Ctx, at: (f32, f32), size: (f32, f32)) {
+        if !self.light.on() {
+            return;
+        }
+        self.pointed = Some((at, size));
+        let spot = self.touch(ctx, at.0, size);
+        self.light.point(spot, at.0, at.1);
+    }
+
+    pub fn unlight(&mut self) {
+        self.pointed = None;
+        self.light.leave();
+    }
+
+    fn touch(&mut self, ctx: &Ctx, x: f32, (width, height): (f32, f32)) -> Option<Spot> {
+        let (gap, tall) = (self.gap, ctx.px(ctx.tokens.size.hit_min));
+        let (item, inside) = self.at(x, width)?;
+        if !item.holds_open() {
+            return None;
+        }
+        let own = item.visual().Size().ok()?;
+        let corner = (x - inside, ((height - own.Y) / 2.0).round());
+        if let Some(part) = item.part(ctx, inside) {
+            return part.map(|part| part.spot(corner));
+        }
+        // Up to the middle of the gaps, and never narrower than it is tall.
+        let wide = (own.X + gap).max(tall);
+        let rect = (
+            corner.0 + (own.X - wide) / 2.0,
+            (height - tall) / 2.0,
+            wide,
+            tall,
+        );
+        Some(Spot::new(rect, tall / 2.0).with_at(item.visual(), corner))
     }
 
     /// Whether `x` pixels from the left is on a widget with something to

@@ -132,6 +132,9 @@
         "call.ended": {},
         "privacy.started": {},
         "notification": {},
+        "login.code": {},
+        "screenshot.taken": {},
+        "timer.done": {},
         "phone.notification": {},
         "phone.low": {},
         "phone.call": {},
@@ -186,6 +189,7 @@
             80,
             95
           ],
+          "forecast": true,
           "sessions": {
             "enabled": true,
             "max_rows": 4,
@@ -217,6 +221,22 @@
           "microphone": true,
           "ignore": [],
           "slot": "right"
+        },
+        "screenshots": {
+          "enabled": true,
+          "folder": ""
+        },
+        "timer": {
+          "enabled": true,
+          "presets": [
+            "5m",
+            "10m",
+            "25m"
+          ],
+          "focus": "25m",
+          "break": "5m",
+          "focus_dnd": true,
+          "sound": true
         },
         "shelf": {
           "radius": 60.0,
@@ -264,6 +284,11 @@
           "interval": "1s"
         },
         "updates": {
+          "nutch": {
+            "enabled": true,
+            "interval": "24h",
+            "auto_install": true
+          },
           "winget": {
             "interval": "4h",
             "exclude": [
@@ -303,7 +328,9 @@
             "sleep",
             "restart",
             "shutdown"
-          ]
+          ],
+          "app_volumes": true,
+          "brightness_monitor": "island"
         },
         "tray": {
           "hook": true
@@ -414,7 +441,8 @@
         "glass",
         "milky",
         "graphite",
-        "oled"
+        "oled",
+        "hyperglass"
       ]
     },
     "Shape": {
@@ -625,7 +653,7 @@
           "default": []
         },
         "hidden_views": {
-          "description": "Views never shown here, for those that come on their own: `call`,\n`phone`, `shelf` and `claude`.",
+          "description": "Views never shown here, for those that come on their own: `call`,\n`timer`, `phone`, `shelf` and `claude`.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/View"
@@ -698,6 +726,11 @@
           "description": "The linked phone.",
           "type": "string",
           "const": "phone"
+        },
+        {
+          "description": "The timer and focus mode.",
+          "type": "string",
+          "const": "timer"
         }
       ]
     },
@@ -761,6 +794,20 @@
           "default": {}
         },
         "notification": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "login.code": {
+          "description": "A notification with a one-time code in it.",
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "screenshot.taken": {
+          "$ref": "#/$defs/ActivityOverride",
+          "default": {}
+        },
+        "timer.done": {
+          "description": "A timer, a focus session or its break ran out.",
           "$ref": "#/$defs/ActivityOverride",
           "default": {}
         },
@@ -934,6 +981,7 @@
               80,
               95
             ],
+            "forecast": true,
             "sessions": {
               "enabled": true,
               "max_rows": 4,
@@ -971,6 +1019,28 @@
             "microphone": true,
             "ignore": [],
             "slot": "right"
+          }
+        },
+        "screenshots": {
+          "$ref": "#/$defs/Screenshots",
+          "default": {
+            "enabled": true,
+            "folder": ""
+          }
+        },
+        "timer": {
+          "$ref": "#/$defs/Timer",
+          "default": {
+            "enabled": true,
+            "presets": [
+              "5m",
+              "10m",
+              "25m"
+            ],
+            "focus": "25m",
+            "break": "5m",
+            "focus_dnd": true,
+            "sound": true
           }
         },
         "shelf": {
@@ -1036,6 +1106,11 @@
         "updates": {
           "$ref": "#/$defs/Updates",
           "default": {
+            "nutch": {
+              "enabled": true,
+              "interval": "24h",
+              "auto_install": true
+            },
             "winget": {
               "interval": "4h",
               "exclude": [
@@ -1081,7 +1156,9 @@
               "sleep",
               "restart",
               "shutdown"
-            ]
+            ],
+            "app_volumes": true,
+            "brightness_monitor": "island"
           }
         },
         "tray": {
@@ -1292,6 +1369,11 @@
             95
           ]
         },
+        "forecast": {
+          "description": "Say when a limit will run out, where that is before it starts over.",
+          "type": "boolean",
+          "default": true
+        },
         "sessions": {
           "$ref": "#/$defs/ClaudeSessions",
           "default": {
@@ -1441,6 +1523,64 @@
           "description": "The compact slot the dots join, unless the profile places them.",
           "$ref": "#/$defs/Slot",
           "default": "right"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Screenshots": {
+      "description": "The popup of a new screenshot (D53).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "folder": {
+          "description": "Where screenshots are saved; empty for Windows' Screenshots folder.",
+          "type": "string",
+          "default": ""
+        }
+      },
+      "additionalProperties": false
+    },
+    "Timer": {
+      "description": "The timer and focus mode (D54). Off, there is no Timer view or chip.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "presets": {
+          "description": "Lengths to start with one click, at most four.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Duration"
+          },
+          "default": [
+            "5m",
+            "10m",
+            "25m"
+          ]
+        },
+        "focus": {
+          "$ref": "#/$defs/Duration",
+          "default": "25m"
+        },
+        "break": {
+          "description": "The break offered after a focus session.",
+          "$ref": "#/$defs/Duration",
+          "default": "5m"
+        },
+        "focus_dnd": {
+          "description": "Do not disturb is on during a focus session.",
+          "type": "boolean",
+          "default": true
+        },
+        "sound": {
+          "description": "Windows' notification sound at the end.",
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false
@@ -1695,6 +1835,14 @@
     "Updates": {
       "type": "object",
       "properties": {
+        "nutch": {
+          "$ref": "#/$defs/NutchUpdate",
+          "default": {
+            "enabled": true,
+            "interval": "24h",
+            "auto_install": true
+          }
+        },
         "winget": {
           "$ref": "#/$defs/Winget",
           "default": {
@@ -1717,6 +1865,28 @@
             "interval": "24h",
             "exclude": []
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "NutchUpdate": {
+      "description": "Nutch's own updates, from its GitHub releases (D57).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Off, GitHub is never asked.",
+          "type": "boolean",
+          "default": true
+        },
+        "interval": {
+          "description": "At least 1h.",
+          "$ref": "#/$defs/Duration",
+          "default": "24h"
+        },
+        "auto_install": {
+          "description": "Install while nobody is at the PC. Off, a click in the Inbox does.",
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false
@@ -1834,9 +2004,34 @@
             "restart",
             "shutdown"
           ]
+        },
+        "app_volumes": {
+          "description": "The volume of each app under the output devices.",
+          "type": "boolean",
+          "default": true
+        },
+        "brightness_monitor": {
+          "description": "Which monitors the brightness slider moves.",
+          "$ref": "#/$defs/BrightnessOf",
+          "default": "island"
         }
       },
       "additionalProperties": false
+    },
+    "BrightnessOf": {
+      "description": "The monitors a brightness slider belongs to.",
+      "oneOf": [
+        {
+          "description": "The one its island is on.",
+          "type": "string",
+          "const": "island"
+        },
+        {
+          "description": "Every monitor that can be set.",
+          "type": "string",
+          "const": "all"
+        }
+      ]
     },
     "Tray": {
       "type": "object",

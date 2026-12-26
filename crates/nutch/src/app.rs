@@ -1,6 +1,10 @@
 //! The UI thread: dispatcher queue, compositor, island windows, message loop.
 
 mod phone;
+mod popups;
+mod timer;
+
+pub use timer::now as timer_now;
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
@@ -14,9 +18,13 @@ use nutch_core::accent;
 use nutch_core::action::Action;
 use nutch_core::activity::{DropTo, Kind, Payload, Scheduler};
 use nutch_core::bluetooth::{self, Bluetooth};
+use nutch_core::brightness::targets;
 use nutch_core::call::Call;
 use nutch_core::clock::{self, Tick};
-use nutch_core::config::{Config, HotkeyScope, Shape, View, WheelMonitor, WindowManager, file};
+use nutch_core::codes;
+use nutch_core::config::{
+    BrightnessOf, Config, ConfigError, HotkeyScope, Shape, View, WheelMonitor, WindowManager, file,
+};
 use nutch_core::fullscreen;
 use nutch_core::geometry::scale_for_dpi;
 use nutch_core::hit::{Button, PointerEvent};
@@ -28,6 +36,7 @@ use nutch_core::notifications;
 use nutch_core::power::{self, Battery};
 use nutch_core::privacy::{self, Sensor};
 use nutch_core::provider::{Demand, Host};
+use nutch_core::self_update::{Moment, may_install};
 use nutch_core::sessions;
 #[cfg(debug_assertions)]
 use nutch_core::shape::Target;
@@ -38,12 +47,13 @@ use nutch_core::tokens::{self, Rgb};
 use nutch_core::updates::{self, Package, Source};
 use nutch_core::workspaces;
 use nutch_providers::audio;
+use nutch_providers::self_update;
 use nutch_providers::shell_icon;
 use nutch_providers::tray as tray_icons;
 use windows::System::DispatcherQueueController;
 use windows::UI::Composition::Compositor;
 use windows::Win32::Foundation::{HWND, POINT};
-use windows::Win32::System::Ole::OleInitialize;
+use windows::Win32::System::Ole::{DROPEFFECT, DROPEFFECT_MOVE, DROPEFFECT_NONE, OleInitialize};
 use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions,
 };
@@ -88,6 +98,10 @@ const CLAUDE: char = '\u{E99A}';
 /// have had time to answer too.
 const UPDATES_TIMER: usize = 9;
 const UPDATES_DELAY_MS: u32 = 90_000;
+/// One-shot controller timer that looks again whether an update of Nutch may be
+/// installed; armed only while one waits.
+const INSTALL_TIMER: usize = 15;
+const INSTALL_DELAY_MS: u32 = 600_000;
 /// The icon of pending updates.
 const DOWNLOAD: char = '\u{E896}';
 /// The icon of a layout switch.
@@ -159,6 +173,8 @@ struct DragOut {
     window: HWND,
     ids: Vec<u64>,
     paths: Vec<String>,
+    /// The target may not move the files away.
+    copy_only: bool,
 }
 
 /// The file drag over an island.
@@ -206,6 +222,8 @@ struct App {
     /// Where providers send; set once the bus is up.
     bus: Option<Sender<Msg>>,
     scheduler: Scheduler,
+    /// The code last offered, to tell its repeat.
+    codes: codes::Recent,
     expanded_input: Option<ExpandedInput>,
     win_events: Option<WinEvents>,
     drag_watch: Option<DragWatch>,
@@ -236,6 +254,8 @@ struct App {
     dismissed: BTreeSet<u32>,
     /// The day the updates were last summed up.
     announced: Option<String>,
+    /// An update of Nutch is here and waits for a quiet moment.
+    update_ready: bool,
     /// The countdown to the next summary runs.
     summing: bool,
     /// The island taking typed text, and the window that has the keyboard.
@@ -295,6 +315,7 @@ impl App {
                 .insert(island.device.clone(), island.state.view());
         }
         let old = std::mem::take(&mut self.islands);
+        self.unwatch_apps();
         self.held = None;
         self.pinned = None;
         if let Some((_, input)) = self.typing.take() {
@@ -479,6 +500,7 @@ impl App {
             }
             Action::ToggleDndPopups => {
                 self.store.dnd_popups = !self.store.dnd_popups;
+                self.timer_saw_flavour();
                 self.refresh();
             }
             Action::ToggleMicMute => {
@@ -510,13 +532,36 @@ impl App {
                 self.audio(audio::Command::SetVolume(percent));
             }
             Action::MicVolume(percent) => self.audio(audio::Command::SetMicVolume(percent)),
-            Action::Brightness(percent) => {
+            Action::Brightness(device, percent) => {
+                let all = self.config.widgets.controls.brightness_monitor == BrightnessOf::All;
+                let monitors = &mut self.store.monitors;
+                // Shown at once: the monitor takes a moment, and says nothing.
+                for name in targets(all, &device, self.store.panel.as_deref(), monitors).external {
+                    monitors.insert(name, percent);
+                }
                 if let Some(brightness) = &self.commands.brightness {
-                    brightness.set(percent);
+                    brightness.set(device, percent);
                 }
             }
+            Action::WatchApps(on) => {
+                if on {
+                    self.audio(audio::Command::WatchApps(true));
+                } else {
+                    self.unwatch_apps();
+                }
+                self.refresh();
+            }
+            Action::AppVolume(key, percent) => {
+                self.audio(audio::Command::SetAppVolume(key, percent));
+            }
+            Action::AppMute(key, muted) => self.audio(audio::Command::SetAppMute(key, muted)),
+            Action::Timer(command) => self.timer_command(command),
+            Action::UsePopup => self.use_popup(),
+            Action::ClosePopup => self.close_popup(),
             Action::AudioDevice(id) => {
                 self.audio(audio::Command::SetDefault(id));
+                // The list closes, and with it the volumes of the apps.
+                self.unwatch_apps();
                 // The list closes now; the new device arrives on its own.
                 self.refresh();
             }
@@ -578,6 +623,10 @@ impl App {
             Action::TrayOverflow => {
                 self.broadcast(Event::Escape);
                 system::open_overflow();
+            }
+            Action::UpdateAll(Source::Nutch) => {
+                self.broadcast(Event::Escape);
+                self.update_nutch();
             }
             Action::UpdateAll(source) => {
                 self.broadcast(Event::Escape);
@@ -693,6 +742,9 @@ impl App {
             return;
         }
         for new in notifications::arrived(before.list(), inbox.list()) {
+            if self.offer_code(&new.title, &new.body, &new.app_name) {
+                continue;
+            }
             self.activity(
                 Kind::Notification,
                 Payload::Toast {
@@ -706,7 +758,13 @@ impl App {
 
     /// Keeps what a source has to update.
     fn on_updates(&mut self, source: Source, packages: Vec<Package>) {
-        let pending = !packages.is_empty();
+        // One that installs by itself is announced once it has.
+        let own = source == Source::Nutch;
+        let quiet = own && self.updates_itself();
+        let pending = !packages.is_empty() && !quiet;
+        if own && packages.is_empty() {
+            self.update_ready = false;
+        }
         self.store.updates.insert(source, packages);
         self.refresh();
         let today = Local::now().date_naive().to_string();
@@ -716,14 +774,58 @@ impl App {
         }
     }
 
+    /// Whether new versions of Nutch install by themselves.
+    fn updates_itself(&self) -> bool {
+        self.config.widgets.updates.nutch.auto_install && self_update::from_setup()
+    }
+
+    /// Someone asked for the new version now.
+    fn update_nutch(&self) {
+        match &self.commands.self_update {
+            Some(commands) if self_update::from_setup() => commands.install(),
+            _ => system::open(nutch_core::self_update::PAGE),
+        }
+    }
+
+    /// Installs the update that waits, or looks again later.
+    fn install_when_quiet(&mut self) {
+        // Switched off meanwhile, it waits for a click.
+        if !self.update_ready || !self.updates_itself() {
+            return;
+        }
+        let shelf = &self.store.shelf;
+        let moment = Moment {
+            locked: self.locked,
+            idle_ms: system::idle_ms(),
+            call: self.store.call.is_some(),
+            fullscreen: system::fullscreen(),
+            timer: self.store.timer.is_active(),
+            files: self.copying.is_some()
+                || self.dragging
+                || self.dragging_out
+                || !self.store.phone.transfers.is_empty()
+                || (!self.config.widgets.shelf.persist && !shelf.is_empty()),
+        };
+        if !may_install(&moment) {
+            self.arm(INSTALL_TIMER, INSTALL_DELAY_MS);
+            return;
+        }
+        self.update_ready = false;
+        if let Some(commands) = &self.commands.self_update {
+            commands.install();
+        }
+    }
+
     /// Sums up the pending updates, the first time of the day.
     fn announce_updates(&mut self) {
         self.summing = false;
         let today = Local::now().date_naive().to_string();
+        let quiet = self.updates_itself();
         let text = updates::summary(
             self.store
                 .updates
                 .iter()
+                .filter(|(source, _)| **source != Source::Nutch || !quiet)
                 .map(|(source, list)| (source, list.len())),
         );
         if text.is_empty() {
@@ -952,34 +1054,50 @@ impl App {
         let items: Vec<_> = match armed.source {
             DragSource::All => shelf.items().to_vec(),
             DragSource::One(id) => shelf.get(id).cloned().into_iter().collect(),
+            DragSource::Shot => Vec::new(),
         };
         let Some(window) = self.islands.get(armed.island) else {
             return;
         };
-        if items.is_empty() {
+        let shot = (armed.source == DragSource::Shot)
+            .then(|| self.popup_shot())
+            .flatten();
+        if items.is_empty() && shot.is_none() {
             return;
         }
         self.drag_out = Some(DragOut {
+            copy_only: shot.is_some(),
             island: armed.island,
             window: window.hit.window().hwnd(),
             ids: items.iter().map(|item| item.id).collect(),
-            paths: items.into_iter().map(|item| item.path).collect(),
+            paths: items
+                .into_iter()
+                .map(|item| item.path)
+                .chain(shot)
+                .collect(),
         });
         self.dragging_out = true;
         self.event(armed.island, Event::ControlUsed);
     }
 
-    fn dragged_out(&mut self, island: usize, ids: &[u64], moved: bool) {
+    fn dragged_out(&mut self, island: usize, ids: &[u64], effect: DROPEFFECT) {
         self.dragging_out = false;
+        // Only the popup's own drag has no ids. Given up, the popup stays.
+        if ids.is_empty() && effect != DROPEFFECT_NONE {
+            self.finish_popup(Kind::Screenshot);
+        }
         let rule = self.config.widgets.shelf.remove_on_drag_out;
-        let left = self
-            .store
-            .shelf
-            .dragged_out(ids, rule, moved, shelf_files::exists);
+        let left =
+            self.store
+                .shelf
+                .dragged_out(ids, rule, effect == DROPEFFECT_MOVE, shelf_files::exists);
         if !left.is_empty() {
             self.shelf_changed(&left);
         }
         // The drag took the button's release and the pointer's leaving.
+        if let Some(window) = self.islands.get_mut(island) {
+            window.release();
+        }
         let outside = gestures::cursor().is_some_and(|(x, y)| {
             self.islands
                 .get(island)
@@ -1138,6 +1256,12 @@ impl App {
         }
     }
 
+    /// Stops following the volumes of the apps.
+    fn unwatch_apps(&mut self) {
+        self.audio(audio::Command::WatchApps(false));
+        self.store.app_volumes.clear();
+    }
+
     fn audio(&self, command: audio::Command) {
         if let Some(audio) = &self.commands.audio {
             audio.run(command);
@@ -1220,6 +1344,7 @@ impl App {
             return;
         }
         let on_dots = window.state.over_dots();
+        let timed = window.shows_timer(&self.config);
         for effect in window.handle(event, &self.config) {
             self.effect(island, effect);
         }
@@ -1228,6 +1353,15 @@ impl App {
             .islands
             .get(island)
             .is_some_and(|window| window.state.over_dots() != on_dots)
+        {
+            self.refresh();
+        }
+        // The time left was not kept up while it was out of sight.
+        if self.store.timer.is_active()
+            && self
+                .islands
+                .get(island)
+                .is_some_and(|window| window.shows_timer(&self.config) != timed)
         {
             self.refresh();
         }
@@ -1252,6 +1386,10 @@ impl App {
                 self.store.wifi = Default::default();
             }
             self.store.bluetooth_manage = Default::default();
+            // An island that stays open may be the one showing them.
+            if !self.islands.iter().any(IslandWindow::expanded) {
+                self.unwatch_apps();
+            }
             let wait = tokens::get().motion.content.out_ms + SETTLE_AFTER_MS;
             self.arm(SETTLE_TIMER, wait as u32);
         }
@@ -1261,6 +1399,7 @@ impl App {
         self.mark_read();
         self.watch_shelf();
         self.watch_phone_view();
+        self.watch_popup();
     }
 
     fn broadcast(&mut self, event: Event) {
@@ -1632,6 +1771,9 @@ impl App {
         // The open windows are only followed while somebody looks at them.
         let apps = self.islands.iter().any(|w| w.showing(View::Apps));
         self.providers.set_demand("apps", wanted(apps));
+        // External monitors are read when their slider comes on screen.
+        let controls = self.controls_open();
+        self.providers.set_demand("brightness", wanted(controls));
         // What was only stored while unseen is drawn when it comes on screen.
         let seen = system || ring;
         if seen && !self.stats_seen {
@@ -1973,6 +2115,13 @@ impl App {
             Msg::Bluetooth(state) => self.on_bluetooth(state),
             Msg::Notifications(inbox) => self.on_notifications(inbox),
             Msg::Updates(source, packages) => self.on_updates(source, packages),
+            Msg::UpdateReady => {
+                self.update_ready = true;
+                self.install_when_quiet();
+            }
+            Msg::UpdateNote(text) => {
+                self.activity(Kind::UpdatesAvailable, nutch_core::self_update::note(text));
+            }
             Msg::Tray(icons) => {
                 self.store.tray = icons;
                 self.refresh();
@@ -1996,6 +2145,7 @@ impl App {
             }
             Msg::Dnd(on) => {
                 self.store.dnd = on;
+                self.timer_saw_dnd();
                 self.refresh();
             }
             Msg::WifiRadio(on) => {
@@ -2024,6 +2174,16 @@ impl App {
                     );
                 }
             }
+            Msg::Monitors(panel, monitors) => {
+                self.store.panel = panel;
+                self.store.monitors = monitors;
+                self.refresh();
+            }
+            Msg::AppVolumes(volumes) => {
+                self.store.app_volumes = volumes;
+                self.refresh();
+            }
+            Msg::Screenshot(path, picture) => self.on_screenshot(path, picture),
             Msg::Cpu(percent, processor) => {
                 let length = self.config.widgets.stats.history as usize;
                 self.store.stats.cpu.push(percent, length);
@@ -2271,10 +2431,16 @@ impl App {
         }
         if config.behavior.dnd_popups != self.config.behavior.dnd_popups {
             self.store.dnd_popups = config.behavior.dnd_popups;
+            self.timer_saw_flavour();
         }
+        self.timer_reconfigured(&config);
         self.config = config;
         if self.config.widgets.shelf.persist && !kept {
             shelf_files::save(&self.store.shelf);
+        }
+        if !self.config.widgets.updates.nutch.enabled {
+            self.store.updates.remove(&Source::Nutch);
+            self.update_ready = false;
         }
         // The audio provider starts afresh and says if a call is on.
         self.store.call = None;
@@ -2319,6 +2485,11 @@ impl App {
         self.refresh();
         let kind = self.scheduler.current().map(|activity| activity.kind);
         self.broadcast(Event::Activity(kind));
+        self.arm_activity();
+    }
+
+    /// Sets the countdown to the end of what shows.
+    fn arm_activity(&self) {
         let now = self.now_ms();
         // SAFETY: timers on our own window.
         unsafe {
@@ -2339,7 +2510,12 @@ impl App {
 
     fn session(&mut self, event: usize) {
         match event {
-            session_event::LOCKED => self.locked = true,
+            session_event::LOCKED => {
+                self.locked = true;
+                if self.update_ready {
+                    self.install_when_quiet();
+                }
+            }
             session_event::UNLOCKED => self.locked = false,
             session_event::DISPLAY_OFF => self.display_off = true,
             session_event::DISPLAY_ON => self.display_off = false,
@@ -2355,6 +2531,9 @@ impl App {
             self.update_demand();
             // Catches the clocks up, and stops or restarts their timer.
             self.refresh();
+            if !paused {
+                self.check_timer();
+            }
         }
     }
 
@@ -2508,6 +2687,12 @@ impl App {
                     }
                 }
                 self.islands[island].hover(true);
+                if tokens::get().color.glass.touch.on() {
+                    self.with_island(island, |window, shared| {
+                        window.glide(shared);
+                        None::<()>
+                    });
+                }
                 let on_dots = self.islands[island].over_dots();
                 self.event(island, Event::OverDots(on_dots));
                 let over = self.islands[island].over_control();
@@ -2589,6 +2774,7 @@ impl App {
                     }
                     // The time or the time zone may have changed.
                     self.refresh();
+                    self.check_timer();
                     return true;
                 }
                 window::WM_APP_SESSION => {
@@ -2714,6 +2900,9 @@ impl App {
                 if let Err(err) = unsafe { KillTimer(controller, REBUILD_TIMER) } {
                     log::warn!("KillTimer failed: {err}");
                 }
+                if let Some(brightness) = &self.commands.brightness {
+                    brightness.displays_changed();
+                }
                 self.rebuild();
             }
             CLOCK_TIMER => {
@@ -2742,6 +2931,11 @@ impl App {
                 let _ = unsafe { KillTimer(controller, UPDATES_TIMER) };
                 self.announce_updates();
             }
+            INSTALL_TIMER => {
+                // SAFETY: this countdown fires once.
+                let _ = unsafe { KillTimer(controller, INSTALL_TIMER) };
+                self.install_when_quiet();
+            }
             LOCK_TIMER => {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, LOCK_TIMER) };
@@ -2758,6 +2952,11 @@ impl App {
                 self.watch_sessions();
             }
             phone::HOTSPOT_TIMER => self.hotspot_timeout(),
+            timer::TIMER_END => {
+                // SAFETY: this countdown fires once.
+                let _ = unsafe { KillTimer(controller, timer::TIMER_END) };
+                self.check_timer();
+            }
             phone::PAIRING_TIMER => self.pairing_over(),
             ACTIVITY_TIMER => {
                 let now = self.now_ms();
@@ -2840,7 +3039,7 @@ fn drain() {
 }
 
 /// Runs the UI thread until the message loop ends.
-pub fn run(config: Config) -> Result<()> {
+pub fn run(config: Config, config_error: Option<ConfigError>) -> Result<()> {
     // Must exist before the compositor and live as long as the loop does.
     let _queue = dispatcher_queue()?;
     window::register_classes()?;
@@ -2889,12 +3088,14 @@ pub fn run(config: Config) -> Result<()> {
         pinned: None,
         typing: None,
         announced: None,
+        update_ready: false,
         summing: false,
         seen: BTreeSet::new(),
         looking: false,
         dismissed: BTreeSet::new(),
         menu: None,
         scheduler: Scheduler::default(),
+        codes: codes::Recent::default(),
         privacy: privacy::Tracker::new(Instant::now()),
         expanded_input: None,
         win_events: None,
@@ -2928,10 +3129,24 @@ pub fn run(config: Config) -> Result<()> {
 
     let tx = crate::bus::start(deliver)?;
     let _watcher = watch_config(&app.config, tx.clone());
+    let updated = match self_update::outcome() {
+        Some(Ok(version)) => Some(format!("Nutch was updated to {version}")),
+        Some(Err(version)) => Some(format!("Nutch {version} could not be installed")),
+        None => None,
+    };
+    if let Some(text) = updated {
+        log::info!("self update: {text}");
+        let _ = tx.send(Msg::UpdateNote(text));
+    }
+    if let Some(err) = config_error {
+        // Shown once the message loop runs; the receiver is there until then.
+        let _ = tx.send(Msg::ConfigError(err));
+    }
     app.commands = providers::restart(&mut app.providers, &tx, &app.config, max_scale());
     app.bus = Some(tx);
     app.update_demand();
     app.watch_phone();
+    app.load_timer();
     APP.with_borrow_mut(|slot| *slot = Some(app));
 
     // Reports the current battery saver state right away, then every change.
@@ -2972,10 +3187,10 @@ fn message_loop() -> Result<()> {
         let consumed = with_app(|app| app.window_message(&message)) == Some(true);
         // Run here: a drag runs a message loop of its own.
         if let Some(drag) = with_app(|app| app.drag_out.take()).flatten() {
-            let moved = shelf_files::drag_out(drag.window, &drag.paths)
+            let effect = shelf_files::drag_out(drag.window, &drag.paths, drag.copy_only)
                 .inspect_err(|err| log::warn!("drag: {err}"))
-                .unwrap_or(false);
-            with_app(|app| app.dragged_out(drag.island, &drag.ids, moved));
+                .unwrap_or(DROPEFFECT_NONE);
+            with_app(|app| app.dragged_out(drag.island, &drag.ids, effect));
         }
         if !consumed {
             // The application is not borrowed here: dispatching may run queued

@@ -19,8 +19,9 @@ use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::{Interface, Result};
 
 use super::phone::{CALL, MESSAGE, NEXT, PAUSE, PHONE, PLAY, PREVIOUS, now, words};
-use super::sheet::{Hit, SILENCE, word_of};
+use super::sheet::{Hit, SILENCE, face, word_of};
 use crate::ui::parts::glyph;
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container, jump, place};
 
 const RING: char = '\u{EA8F}';
@@ -351,6 +352,8 @@ struct Drawn {
     back: Panel,
     /// Each button's left edge, on the page, its width and its icon.
     buttons: Vec<(f32, f32, char)>,
+    /// What each of them is drawn with.
+    faces: Vec<Vec<Visual>>,
 }
 
 pub struct Card {
@@ -369,7 +372,7 @@ pub struct Card {
     shown: Option<Front>,
     gear: Area,
     /// Where each round button is hit, with its circle.
-    circles: Vec<(&'static str, Area, Panel)>,
+    circles: Vec<(&'static str, Area, Panel, TextVisual)>,
     drawn: Vec<Drawn>,
     /// The list on the page.
     view: Area,
@@ -381,7 +384,7 @@ fn card(ctx: &Ctx, width: f32, height: f32) -> Result<Panel> {
     let t = &ctx.tokens;
     let radius = ctx.px(t.radius.island_max - t.island.padding);
     let tile = &t.color.tile;
-    Panel::new(
+    Panel::surface(
         ctx.compositor,
         width,
         height,
@@ -663,7 +666,7 @@ impl Card {
             let label = ctx.label(act.label, TypeToken::Caption, ctx.secondary(), Some(room))?;
             let y = top + ((tall - side - gap - label.size().1) / 2.0).round();
             let tile = &t.color.tile;
-            let circle = Panel::new(
+            let circle = Panel::surface(
                 ctx.compositor,
                 side,
                 side,
@@ -688,7 +691,7 @@ impl Card {
             )?;
             children.InsertAtTop(label.visual())?;
             self.circles
-                .push((act.key, Area(x, top, each, tall), circle));
+                .push((act.key, Area(x, top, each, tall), circle, picture));
         }
         Ok(())
     }
@@ -740,7 +743,7 @@ impl Card {
         let (width, tall) = (self.view.2, ctx.px(LINE));
         let radius = ctx.px(t.radius.control);
         let tile = &t.color.tile;
-        let back = Panel::new(ctx.compositor, width, tall, radius, tile.color, 0.0)?;
+        let back = Panel::surface(ctx.compositor, width, tall, radius, tile.color, 0.0)?;
         place(&back.visual, 0.0, y)?;
         children.InsertAtTop(&back.visual)?;
         let inset = ctx.px(t.space[1]);
@@ -754,7 +757,7 @@ impl Card {
                 children.InsertAtTop(&picture.visual)?;
             }
             Mark::Icon(icon) => {
-                let under = Panel::new(
+                let under = Panel::surface(
                     ctx.compositor,
                     side,
                     side,
@@ -774,6 +777,7 @@ impl Card {
         // The end of the line, backwards.
         let mut end = width - inset;
         let mut buttons = Vec::new();
+        let mut faces = Vec::new();
         for &button in line.buttons.iter().rev() {
             if let Some(word) = word_of(button) {
                 let label = ctx.label(word, TypeToken::Compact, ctx.primary(), None)?;
@@ -793,6 +797,7 @@ impl Card {
                 let x = end + (wide - label.size().0) / 2.0;
                 place(label.visual(), x, middle(label.size().1))?;
                 children.InsertAtTop(label.visual())?;
+                faces.push(face(Some(&pill), &[&label]));
                 buttons.push((self.view.0 + end, wide, button));
             } else {
                 let wide = ctx.px(BUTTON);
@@ -801,6 +806,7 @@ impl Card {
                 let x = end + (wide - picture.size().0) / 2.0;
                 place(picture.visual(), x, middle(picture.size().1))?;
                 children.InsertAtTop(picture.visual())?;
+                faces.push(face(None, &[&picture]));
                 buttons.push((self.view.0 + end, wide, button));
             }
             end -= ctx.px(t.space[0]);
@@ -831,6 +837,7 @@ impl Card {
             key: line.key.clone(),
             back,
             buttons,
+            faces,
         })
     }
 
@@ -877,7 +884,7 @@ impl Card {
         if self.gear.holds(x, y) {
             return Some(Hit::Gear);
         }
-        if let Some((key, ..)) = self.circles.iter().find(|(_, area, _)| area.holds(x, y)) {
+        if let Some((key, ..)) = self.circles.iter().find(|(_, area, ..)| area.holds(x, y)) {
             return Some(Hit::Row((*key).to_owned()));
         }
         let line = self.line_at(x, y)?;
@@ -891,9 +898,51 @@ impl Card {
         })
     }
 
+    /// The button or line at a point (see [`crate::ui::touch`]).
+    pub fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        let page = (0.0, 0.0);
+        let Area(left, top, width, height) = self.gear;
+        if self.gear.holds(x, y) {
+            return Some(Spot::new((left, top, width, height), width / 2.0));
+        }
+        let round = self.circles.iter().find(|(_, area, ..)| area.holds(x, y));
+        if let Some((_, _, circle, picture)) = round {
+            let (at, size) = (circle.visual.Offset().ok()?, circle.visual.Size().ok()?);
+            return Some(
+                Spot::new((at.X, at.Y, size.X, size.Y), size.X / 2.0)
+                    .with(&circle.visual, page)
+                    .with(picture.visual(), page),
+            );
+        }
+        let line = self.line_at(x, y)?;
+        let list = (self.view.0, self.view.1 - self.scroll);
+        let (at, size) = (
+            line.back.visual.Offset().ok()?,
+            line.back.visual.Size().ok()?,
+        );
+        let button = line
+            .buttons
+            .iter()
+            .position(|(left, width, _)| x >= *left && x < left + width);
+        let spot = if let Some(index) = button {
+            let (left, width, _) = line.buttons[index];
+            let tall = ctx.px(PILL);
+            let top = list.1 + at.Y + ((size.Y - tall) / 2.0).round();
+            let spot = Spot::new((left, top, width, tall), tall / 2.0);
+            let faces = line.faces[index].iter();
+            faces.fold(spot, |spot, visual| spot.with(visual, list))
+        } else if line.key.starts_with("t:") || line.key.starts_with("n:") {
+            let rect = (list.0 + at.X, list.1 + at.Y, size.X, size.Y);
+            Spot::new(rect, ctx.px(ctx.tokens.radius.control))
+        } else {
+            return None;
+        };
+        spot.within(self.view.1, self.view.3)
+    }
+
     pub fn hover(&self, at: Option<(f32, f32)>) -> Result<()> {
         let color = &nutch_core::tokens::get().color;
-        for (_, area, circle) in &self.circles {
+        for (_, area, circle, _) in &self.circles {
             let over = at.is_some_and(|(x, y)| area.holds(x, y));
             if over {
                 circle.set_color(color.track.color, color.track.opacity)?;

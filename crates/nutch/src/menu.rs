@@ -12,21 +12,22 @@ use nutch_render::draw::Panel;
 use nutch_render::glass;
 use nutch_render::island::Island;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
-use windows::UI::Composition::{Compositor, ContainerVisual};
+use windows::UI::Composition::{Compositor, ContainerVisual, Visual};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SetFocus, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_RETURN, VK_SPACE, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetForegroundWindow, MSG, SetForegroundWindow, WM_CHAR, WM_KEYDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_RBUTTONUP, WM_SYSCHAR,
+    GetCursorPos, GetForegroundWindow, MSG, SetForegroundWindow, WM_CHAR, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_SYSCHAR,
 };
 use windows::core::{Interface, Result};
 use windows_numerics::{Vector2, Vector3};
 
 use crate::monitors;
 use crate::ui::parts::glyph;
+use crate::ui::touch::{Light, Spot};
 use crate::ui::{Ctx, Shared, container, place};
 use crate::window::Window;
 
@@ -145,6 +146,11 @@ struct Row {
     back: Panel,
     /// Top and bottom in window pixels.
     span: (f32, f32),
+    /// Left, top, width and height on the glass, and the corner radius.
+    rect: (f32, f32, f32, f32),
+    radius: f32,
+    /// What swells while it is pressed.
+    faces: Vec<Visual>,
 }
 
 /// Field order is drop order: the composition target goes before its window.
@@ -154,6 +160,9 @@ pub struct Popup {
     _target: DesktopWindowTarget,
     window: Window,
     rows: Vec<Row>,
+    light: Light,
+    /// The top of the glass in window pixels.
+    above: f32,
     selection: Selection,
     /// The glass in screen pixels.
     area: Rect,
@@ -287,7 +296,7 @@ impl Popup {
             }
             let tall = ctx.px(ROW);
             let wide = layout.width - 2.0 * padding;
-            let back = Panel::new(compositor, wide, tall, radius, t.color.tile.color, 0.0)?;
+            let back = Panel::surface(compositor, wide, tall, radius, t.color.tile.color, 0.0)?;
             place(&back.visual, padding, y)?;
             let children = content.Children()?;
             children.InsertAtTop(&back.visual)?;
@@ -297,18 +306,29 @@ impl Popup {
             place(label.visual(), x + icon_side + gap, middle(label.size().1))?;
             children.InsertAtTop(icon.visual())?;
             children.InsertAtTop(label.visual())?;
+            let mut faces = vec![
+                back.visual.cast()?,
+                icon.visual().cast()?,
+                label.visual().cast()?,
+            ];
             if let Some(check) = check {
                 let x = layout.width - padding - inset - check.size().0;
                 place(check.visual(), x, middle(check.size().1))?;
                 children.InsertAtTop(check.visual())?;
+                faces.push(check.visual().cast()?);
             }
             rows.push(Row {
                 command: item.command,
                 back,
                 span: (above as f32 + y, above as f32 + y + tall),
+                rect: (padding, y, wide, tall),
+                radius,
+                faces,
             });
             y += tall;
         }
+
+        let light = Light::new(&ctx, &content)?;
 
         // It grows from the corner nearest the pointer.
         let spring = t.motion.spring.pop;
@@ -343,6 +363,8 @@ impl Popup {
             _target: target,
             window,
             rows,
+            light,
+            above: above as f32,
             selection: Selection::new(list.iter().map(|item| item.key).collect()),
             area,
             sides: (left, left + layout.width),
@@ -368,6 +390,21 @@ impl Popup {
                     .position(|row| y >= row.span.0 && y < row.span.1)
             })
             .flatten()
+    }
+
+    /// The row under the pointer answers it as glass does.
+    fn glide(&mut self, x: f32, y: f32) {
+        if !self.light.on() {
+            return;
+        }
+        let spot = self.row_at(x, y).map(|index| {
+            let row = &self.rows[index];
+            let spot = Spot::new(row.rect, row.radius);
+            row.faces
+                .iter()
+                .fold(spot, |spot, face| spot.with(face, (0.0, 0.0)))
+        });
+        self.light.point(spot, x - self.sides.0, y - self.above);
     }
 
     fn highlight(&self) {
@@ -412,16 +449,28 @@ impl Popup {
         let outcome = match message.message {
             WM_MOUSEMOVE => {
                 self.window.track_leave();
+                self.glide(x, y);
                 let row = self.row_at(x, y);
                 self.selection.point(row)
             }
-            WM_MOUSELEAVE => self.selection.point(None),
-            WM_LBUTTONUP | WM_RBUTTONUP => match self.row_at(x, y) {
-                Some(index) => Outcome::Choose(index),
-                // The shadow's margin counts as outside.
-                None if x < self.sides.0 || x >= self.sides.1 => Outcome::Close,
-                None => Outcome::None,
-            },
+            WM_MOUSELEAVE => {
+                self.light.leave();
+                self.selection.point(None)
+            }
+            WM_LBUTTONDOWN => {
+                self.glide(x, y);
+                self.light.press();
+                Outcome::None
+            }
+            WM_LBUTTONUP | WM_RBUTTONUP => {
+                self.light.release();
+                match self.row_at(x, y) {
+                    Some(index) => Outcome::Choose(index),
+                    // The shadow's margin counts as outside.
+                    None if x < self.sides.0 || x >= self.sides.1 => Outcome::Close,
+                    None => Outcome::None,
+                }
+            }
             WM_KEYDOWN => {
                 let key = message.wParam.0 as u16;
                 let key = if key == VK_UP.0 {
@@ -439,6 +488,8 @@ impl Popup {
                 } else {
                     return Answer::Stay;
                 };
+                // The keys take the highlight elsewhere.
+                self.light.leave();
                 self.selection.key(key)
             }
             WM_CHAR | WM_SYSCHAR => match char::from_u32(message.wParam.0 as u32) {

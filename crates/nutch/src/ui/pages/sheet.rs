@@ -5,6 +5,8 @@
 
 use std::sync::Arc;
 
+use nutch_core::controls::wheeled;
+use nutch_core::mixer::keep_order;
 use nutch_core::store::Pixels;
 use nutch_core::text::TypeToken;
 use nutch_core::tray::Key;
@@ -12,11 +14,13 @@ use nutch_render::anim;
 use nutch_render::draw::{Bitmap, Panel, v2};
 use nutch_render::layer::Layer;
 use nutch_render::text::TextVisual;
-use windows::UI::Composition::ContainerVisual;
-use windows::core::Result;
+use windows::UI::Composition::{ContainerVisual, Visual};
+use windows::core::{Interface, Result};
 
 use super::detail::{Rect, spring_to, surface};
 use crate::ui::parts::glyph;
+use crate::ui::slider::{self, Slider};
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container, jump, place};
 
 const HEADER: f32 = 40.0;
@@ -47,6 +51,8 @@ const KNOB: f32 = 14.0;
 /// One notch of the wheel moves this far.
 const STEP: f32 = 56.0;
 const WHEEL_DELTA: f32 = 120.0;
+/// Where the slider of a level runs, from the top of its row.
+const LEVEL_LINE: f32 = 35.0;
 const INSET: f32 = 10.0;
 
 const BACK: char = '\u{E72B}';
@@ -108,6 +114,14 @@ pub enum Row {
     Pills(Vec<(String, String)>),
     /// A text shown whole, at the right if it is one's own.
     Words { text: String, own: bool },
+    /// A named volume: a slider, and its icon mutes it.
+    Level {
+        key: String,
+        icon: char,
+        title: String,
+        percent: u8,
+        muted: bool,
+    },
 }
 
 /// A list of cells, six to a row.
@@ -144,6 +158,8 @@ pub enum Hit {
     Button(String, char),
     Cell(Key),
     Submit,
+    /// The icon of a level.
+    Mute(String),
 }
 
 /// The width of a sheet's rows, in pixels.
@@ -186,8 +202,19 @@ pub fn height(ctx: &Ctx, sheet: &Sheet) -> f32 {
 struct Drawn {
     root: ContainerVisual,
     back: Option<Panel>,
+    /// The slider of a level and the icon that mutes it.
+    level: Option<(Slider, TextVisual)>,
     /// Each button's left edge, width and name.
     buttons: Vec<(f32, f32, char)>,
+    /// What each button, or each cell of a grid, is drawn with.
+    faces: Vec<Vec<Visual>>,
+}
+
+/// The visuals of one button.
+pub fn face(back: Option<&Panel>, words: &[&TextVisual]) -> Vec<Visual> {
+    let back = back.and_then(|panel| panel.visual.cast().ok());
+    let words = words.iter().filter_map(|text| text.visual().cast().ok());
+    back.into_iter().chain(words).collect()
 }
 
 struct Placed {
@@ -201,6 +228,8 @@ pub struct Grown {
     back: Panel,
     layer: Layer,
     header: ContainerVisual,
+    /// The buttons of the header: where each is and what it is drawn with.
+    header_faces: Vec<(Rect, Vec<Visual>)>,
     window: ContainerVisual,
     list: ContainerVisual,
     rows: Vec<Placed>,
@@ -211,6 +240,8 @@ pub struct Grown {
     scroll: f32,
     /// Where it came from and goes back to.
     from: Rect,
+    /// The level being dragged: its key and the value under the pointer.
+    held: Option<(String, u8)>,
 }
 
 /// The whole of the view, above the indicator.
@@ -247,6 +278,7 @@ impl Grown {
             back,
             layer,
             header,
+            header_faces: Vec::new(),
             window,
             list,
             rows: Vec::new(),
@@ -255,6 +287,7 @@ impl Grown {
             content: 0.0,
             scroll: 0.0,
             from,
+            held: None,
         };
         grown.show(ctx, sheet)?;
         let wanted = height(ctx, sheet);
@@ -266,7 +299,32 @@ impl Grown {
 
     /// Redraws what changed.
     pub fn show(&mut self, ctx: &Ctx, sheet: &Sheet) -> Result<()> {
+        // While a level is held, the rows stay where they are and it follows
+        // the pointer, not the echo of it.
+        let patched = self
+            .held
+            .as_ref()
+            .zip(self.shown.as_ref())
+            .map(|(held, shown)| hold(sheet, shown, held));
+        let sheet = patched.as_ref().unwrap_or(sheet);
         if self.shown.as_ref() == Some(sheet) {
+            return Ok(());
+        }
+        // A level that changed moves its bar; nothing is built again.
+        if self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| only_levels_differ(shown, sheet))
+        {
+            for (placed, row) in self.rows.iter_mut().zip(&sheet.rows) {
+                if placed.row != *row {
+                    placed.row = row.clone();
+                    if let Some(drawn) = &mut placed.drawn {
+                        show_level(ctx, drawn, row)?;
+                    }
+                }
+            }
+            self.shown = Some(sheet.clone());
             return Ok(());
         }
         let wanted = height(ctx, sheet);
@@ -321,12 +379,13 @@ impl Grown {
         let t = &ctx.tokens;
         let children = self.header.Children()?;
         children.RemoveAll()?;
+        let mut faces = Vec::new();
         let (padding, height) = (ctx.px(t.island.padding), ctx.px(HEADER));
         let side = ctx.px(ROUND);
         let y = padding + ((height - side) / 2.0).round();
         // A round button with its icon.
-        let round = |icon: char, left: f32| -> Result<()> {
-            let back = Panel::new(
+        let round = |icon: char, left: f32| -> Result<(Rect, Vec<Visual>)> {
+            let back = Panel::surface(
                 ctx.compositor,
                 side,
                 side,
@@ -344,9 +403,12 @@ impl Grown {
                 y + (side - h) / 2.0,
             )?;
             children.InsertAtTop(visual.visual())?;
-            Ok(())
+            Ok(((left, y, side, side), face(Some(&back), &[&visual])))
         };
-        round(if sheet.back { BACK } else { sheet.icon }, padding)?;
+        let first = round(if sheet.back { BACK } else { sheet.icon }, padding)?;
+        if sheet.back {
+            faces.push(first);
+        }
         let title = ctx.label(&sheet.title, TypeToken::Title, ctx.primary(), None)?;
         place(
             title.visual(),
@@ -356,25 +418,44 @@ impl Grown {
         children.InsertAtTop(title.visual())?;
         let places = header_places(ctx, sheet);
         if let Some(left) = places.gear {
-            round(GEAR, left)?;
+            faces.push(round(GEAR, left)?);
         }
         if let Some(left) = places.refresh {
-            round(REFRESH, left)?;
+            faces.push(round(REFRESH, left)?);
         }
         if let (Some(left), Some(on)) = (places.switch, sheet.switch) {
             let (width, tall) = (ctx.px(SWITCH.0), ctx.px(SWITCH.1));
             let y = padding + ((height - tall) / 2.0).round();
-            let (color, opacity) = if on {
-                (ctx.accent, 1.0)
-            } else {
-                (t.color.track.color, t.color.track.opacity)
-            };
-            let pill = Panel::new(ctx.compositor, width, tall, tall / 2.0, color, opacity)?;
-            if on {
-                pill.fill_with(&ctx.accents.solid)?;
+            // In a theme of glass a change is seen happening: the accent washes
+            // in or out while the knob glides over, stretched on the way.
+            let before = self.shown.as_ref().and_then(|old| old.switch);
+            let turning = t.color.glass.touch.on() && before == Some(!on);
+            let mut pills = Vec::with_capacity(2);
+            for accent in [false, true] {
+                if accent != on && !turning {
+                    continue;
+                }
+                let track = t.color.track;
+                let pill = Panel::new(
+                    ctx.compositor,
+                    width,
+                    tall,
+                    tall / 2.0,
+                    track.color,
+                    track.opacity,
+                )?;
+                if accent {
+                    pill.fill_with(&ctx.accents.solid)?;
+                    if turning {
+                        let (from, to) = if on { (0.0, 1.0) } else { (1.0, 0.0) };
+                        let fade = t.motion.duration.base;
+                        anim::ease(&pill.visual, "Opacity", Some(from), to, 0, fade)?;
+                    }
+                }
+                place(&pill.visual, left, y)?;
+                children.InsertAtTop(&pill.visual)?;
+                pills.push(pill);
             }
-            place(&pill.visual, left, y)?;
-            children.InsertAtTop(&pill.visual)?;
             let knob = ctx.px(KNOB);
             let gap = (tall - knob) / 2.0;
             let dot = Panel::new(
@@ -392,7 +473,23 @@ impl Grown {
             };
             place(&dot.visual, x, y + gap)?;
             children.InsertAtTop(&dot.visual)?;
+            if turning {
+                let other = 2.0 * left + width - knob - x;
+                let spring = t.motion.spring.pop;
+                let stretch = t.color.glass.touch.stretch;
+                dot.visual
+                    .SetCenterPoint(anim::center_point(knob / 2.0, knob / 2.0))?;
+                anim::spring_from(&dot.visual, "Offset.X", other, x, spring)?;
+                anim::spring_from(&dot.visual, "Scale.X", 1.0 + stretch, 1.0, spring)?;
+                anim::spring_from(&dot.visual, "Scale.Y", 1.0 - stretch / 2.0, 1.0, spring)?;
+            }
+            let mut visuals = face(Some(&dot), &[]);
+            for pill in &pills {
+                visuals.extend(face(Some(pill), &[]));
+            }
+            faces.push(((left, y, width, tall), visuals));
         }
+        self.header_faces = faces;
         Ok(())
     }
 
@@ -415,7 +512,12 @@ impl Grown {
         for placed in &mut self.rows {
             let wanted = placed.top + height_of(ctx, &placed.row) > from && placed.top < to;
             if wanted && placed.drawn.is_none() {
-                let drawn = draw(ctx, &placed.row)?;
+                let mut drawn = draw(ctx, &placed.row)?;
+                if let (Row::Level { key, .. }, Some((slider, _))) = (&placed.row, &mut drawn.level)
+                    && self.held.as_ref().is_some_and(|(held, _)| held == key)
+                {
+                    slider.press()?;
+                }
                 place(&drawn.root, 0.0, placed.top)?;
                 list.InsertAtTop(&drawn.root)?;
                 placed.drawn = Some(drawn);
@@ -520,11 +622,189 @@ impl Grown {
                     .position(|(left, width, _)| x >= *left && x < left + width)?;
                 pills.get(at).map(|(key, _)| Hit::Row(key.clone()))
             }
+            Row::Level { key, .. } => {
+                let end = padding + ctx.px(INSET) + ctx.px(ROUND);
+                (x >= padding && x < end).then(|| Hit::Mute(key.clone()))
+            }
             Row::Section(_) | Row::Note(_) | Row::Words { .. } => None,
         }
     }
 
-    pub fn hover_at(&self, at: Option<(f32, f32)>) {
+    /// The level whose slider's track is at a point of the page.
+    fn level_at(&self, ctx: &Ctx, x: f32, y: f32) -> Option<usize> {
+        let (top, height) = self.view;
+        if y < top || y >= top + height {
+            return None;
+        }
+        let y = y - top + self.scroll;
+        let middle = ctx.px(LEVEL_LINE);
+        // A thumb's height to either side of the line, which is easy to hit
+        // and leaves the name's half of the row to scroll the list.
+        let reach = ctx.px(slider::THUMB);
+        self.rows.iter().position(|placed| {
+            let track = y - placed.top - middle;
+            track.abs() <= reach
+                && placed
+                    .drawn
+                    .as_ref()
+                    .and_then(|drawn| drawn.level.as_ref())
+                    .is_some_and(|(slider, _)| slider.takes(ctx, x))
+        })
+    }
+
+    /// Shows a level at once, before Windows says it changed.
+    fn set_level(&mut self, ctx: &Ctx, index: usize, value: u8) -> Option<(String, u8)> {
+        let placed = self.rows.get_mut(index)?;
+        let Row::Level { key, percent, .. } = &mut placed.row else {
+            return None;
+        };
+        *percent = value;
+        let key = key.clone();
+        if let Some(shown) = &mut self.shown {
+            shown.rows[index] = placed.row.clone();
+        }
+        if let Some((slider, _)) = placed.drawn.as_mut().and_then(|drawn| drawn.level.as_mut())
+            && let Err(err) = slider.set(ctx, value)
+        {
+            log::warn!("sheet: {err}");
+        }
+        Some((key, value))
+    }
+
+    /// Takes the slider at a point of the page, giving its key and value.
+    pub fn press(&mut self, ctx: &Ctx, x: f32, y: f32) -> Option<(String, u8)> {
+        let index = self.level_at(ctx, x, y)?;
+        let (slider, _) = self.rows[index].drawn.as_mut()?.level.as_mut()?;
+        let value = slider.value_at(x);
+        if let Err(err) = slider.press() {
+            log::warn!("sheet: {err}");
+        }
+        let held = self.set_level(ctx, index, value)?;
+        self.held = Some(held.clone());
+        Some(held)
+    }
+
+    /// The pointer moved while a slider is held.
+    pub fn drag(&mut self, ctx: &Ctx, x: f32) -> Option<(String, u8)> {
+        let (held, before) = self.held.as_ref()?;
+        let index = self
+            .rows
+            .iter()
+            .position(|p| matches!(&p.row, Row::Level { key, .. } if key == held))?;
+        let (slider, _) = self.rows[index].drawn.as_ref()?.level.as_ref()?;
+        let value = slider.value_at(x);
+        if value == *before {
+            return None;
+        }
+        let held = self.set_level(ctx, index, value)?;
+        self.held = Some(held.clone());
+        Some(held)
+    }
+
+    pub fn release(&mut self) {
+        self.held = None;
+        for placed in &mut self.rows {
+            if let Some((slider, _)) = placed.drawn.as_mut().and_then(|d| d.level.as_mut())
+                && let Err(err) = slider.release()
+            {
+                log::warn!("sheet: {err}");
+            }
+        }
+    }
+
+    /// The wheel over a slider moves its level instead of the list.
+    pub fn turn(&mut self, ctx: &Ctx, x: f32, y: f32, delta: i32) -> Option<(String, u8)> {
+        let index = self.level_at(ctx, x, y)?;
+        let Row::Level { percent, .. } = self.rows[index].row else {
+            return None;
+        };
+        self.set_level(ctx, index, wheeled(percent, delta))
+    }
+
+    /// The button or row at a point of the page (see [`crate::ui::touch`]).
+    pub fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        let hit = self.hit(ctx, x, y)?;
+        let t = &ctx.tokens;
+        let dress = |spot: Spot, faces: Option<&Vec<Visual>>, parent: (f32, f32)| {
+            let faces = faces.into_iter().flatten();
+            faces.fold(spot, |spot, visual| spot.with(visual, parent))
+        };
+        if y < ctx.px(t.island.padding) + ctx.px(HEADER) {
+            let (rect, visuals) = self
+                .header_faces
+                .iter()
+                .find(|((left, _, width, _), _)| x >= *left && x < left + width)?;
+            return Some(dress(
+                Spot::new(*rect, rect.3 / 2.0),
+                Some(visuals),
+                (0.0, 0.0),
+            ));
+        }
+        let (top, height) = self.view;
+        let list = top - self.scroll;
+        let placed = self
+            .rows
+            .iter()
+            .find(|p| y - list >= p.top && y - list < p.top + height_of(ctx, &p.row))?;
+        let drawn = placed.drawn.as_ref()?;
+        let (row_top, tall) = (list + placed.top, height_of(ctx, &placed.row));
+        let button = drawn
+            .buttons
+            .iter()
+            .position(|(left, width, _)| x >= *left && x < left + width);
+        let inside = (0.0, row_top);
+        let spot = match (&placed.row, hit) {
+            (Row::Level { .. }, Hit::Mute(_)) => {
+                let side = ctx.px(ROUND);
+                let rect = (
+                    ctx.px(t.island.padding) + ctx.px(INSET),
+                    row_top + ((ctx.px(ROW) - side) / 2.0).round(),
+                    side,
+                    side,
+                );
+                dress(Spot::new(rect, side / 2.0), drawn.faces.first(), inside)
+            }
+            (Row::Cells(_), _) => {
+                let (left, width) = cell_places(ctx);
+                let column = ((x - left) / width).floor();
+                let tight = ctx.px(t.space[0]);
+                let rect = (
+                    left + column * width + tight / 2.0,
+                    row_top,
+                    width - tight,
+                    tall,
+                );
+                let spot = Spot::new(rect, ctx.px(t.radius.control));
+                dress(spot, drawn.faces.get(column as usize), inside)
+            }
+            (Row::Item { .. } | Row::Field { .. } | Row::Pills(_), _) if button.is_some() => {
+                let index = button?;
+                let (left, width, _) = drawn.buttons[index];
+                let side = ctx.px(PILL).min(tall);
+                // Pills stand at the top of their row, buttons in its middle.
+                let at = match placed.row {
+                    Row::Pills(_) => row_top,
+                    _ => row_top + ((tall - side) / 2.0).round(),
+                };
+                let spot = Spot::new((left, at, width, side), side / 2.0);
+                dress(spot, drawn.faces.get(index), inside)
+            }
+            (_, Hit::Row(_)) => {
+                let rect = (
+                    ctx.px(t.island.padding),
+                    row_top,
+                    row_width(ctx),
+                    drawn.root.Size().ok()?.Y,
+                );
+                let radius = ctx.px(t.radius.island_max - t.island.padding);
+                Spot::new(rect, radius).with(&drawn.root, (0.0, list))
+            }
+            _ => return None,
+        };
+        spot.within(top, height)
+    }
+
+    pub fn hover_at(&mut self, at: Option<(f32, f32)>) {
         let (top, height) = self.view;
         let over = at.and_then(|(_, y)| {
             if y < top || y >= top + height {
@@ -536,7 +816,12 @@ impl Grown {
         });
         let tokens = nutch_core::tokens::get();
         let tile = &tokens.color.tile;
-        for (index, placed) in self.rows.iter().enumerate() {
+        for (index, placed) in self.rows.iter_mut().enumerate() {
+            if let Some((slider, _)) = placed.drawn.as_mut().and_then(|d| d.level.as_mut())
+                && let Err(err) = slider.hover(over == Some(index))
+            {
+                log::warn!("sheet: {err}");
+            }
             // The one in use keeps its card; the others show one on hover.
             let Row::Item { lit: false, .. } = placed.row else {
                 continue;
@@ -570,6 +855,135 @@ impl Grown {
             duration.fast,
         )
     }
+}
+
+/// `sheet` with the rows in the order of `shown` and the held level kept at
+/// its value.
+fn hold(sheet: &Sheet, shown: &Sheet, held: &(String, u8)) -> Sheet {
+    let key = |row: &Row| match row {
+        Row::Level { key, .. } => Some(key.clone()),
+        _ => None,
+    };
+    let before: Vec<String> = shown.rows.iter().filter_map(key).collect();
+    let mut sheet = sheet.clone();
+    let (levels, mut rows): (Vec<Row>, Vec<Row>) = std::mem::take(&mut sheet.rows)
+        .into_iter()
+        .partition(|row| matches!(row, Row::Level { .. }));
+    let mut levels = keep_order(levels, &before, |row| match row {
+        Row::Level { key, .. } => key,
+        _ => "",
+    });
+    for row in &mut levels {
+        if let Row::Level { key, percent, .. } = row
+            && *key == held.0
+        {
+            *percent = held.1;
+        }
+    }
+    // The levels are the last rows of a sheet.
+    rows.append(&mut levels);
+    sheet.rows = rows;
+    sheet
+}
+
+/// Whether nothing but the values of some levels changed.
+fn only_levels_differ(old: &Sheet, new: &Sheet) -> bool {
+    let same = |a: &Row, b: &Row| match (a, b) {
+        (
+            Row::Level { key, title, .. },
+            Row::Level {
+                key: other,
+                title: named,
+                ..
+            },
+        ) => key == other && title == named,
+        _ => a == b,
+    };
+    old.view == new.view
+        && old.back == new.back
+        && old.icon == new.icon
+        && old.title == new.title
+        && old.switch == new.switch
+        && old.refresh == new.refresh
+        && old.gear == new.gear
+        && old.rows.len() == new.rows.len()
+        && old.rows.iter().zip(&new.rows).all(|(a, b)| same(a, b))
+}
+
+/// Brings a drawn level up to date.
+fn show_level(ctx: &Ctx, drawn: &mut Drawn, row: &Row) -> Result<()> {
+    let (Row::Level { icon, percent, .. }, Some((slider, picture))) = (row, &mut drawn.level)
+    else {
+        return Ok(());
+    };
+    slider.set(ctx, *percent)?;
+    if ctx.set_label(
+        picture,
+        &icon.to_string(),
+        TypeToken::IconMediaControls,
+        ctx.primary(),
+    )? {
+        center_icon(ctx, picture)?;
+    }
+    Ok(())
+}
+
+/// Puts the icon of a level in the middle of its circle.
+fn center_icon(ctx: &Ctx, picture: &TextVisual) -> Result<()> {
+    let left = ctx.px(ctx.tokens.island.padding) + ctx.px(INSET);
+    let (width, height) = picture.size();
+    place(
+        picture.visual(),
+        left + (ctx.px(ROUND) - width) / 2.0,
+        (ctx.px(ROW) - height) / 2.0,
+    )
+}
+
+/// A volume: its icon in a circle, its name and the slider under it.
+fn draw_level(ctx: &Ctx, icon: char, title: &str, percent: u8) -> Result<Drawn> {
+    let t = &ctx.tokens;
+    let (padding, inset) = (ctx.px(t.island.padding), ctx.px(INSET));
+    let (height, side) = (ctx.px(ROW), ctx.px(ROUND));
+    let root = container(ctx.compositor, ctx.px(t.size.expanded.width), height)?;
+    let children = root.Children()?;
+    let circle = Panel::surface(
+        ctx.compositor,
+        side,
+        side,
+        side / 2.0,
+        t.color.tile.color,
+        t.color.tile.hover_opacity,
+    )?;
+    place(&circle.visual, padding + inset, (height - side) / 2.0)?;
+    children.InsertAtTop(&circle.visual)?;
+    let mut picture = TextVisual::new(ctx.compositor)?;
+    ctx.set_label(
+        &mut picture,
+        &icon.to_string(),
+        TypeToken::IconMediaControls,
+        ctx.primary(),
+    )?;
+    center_icon(ctx, &picture)?;
+    children.InsertAtTop(picture.visual())?;
+
+    let left = padding + inset + side + ctx.px(t.island.gap);
+    let width = padding + row_width(ctx) - inset - left;
+    let room = Some(width / ctx.scale);
+    let name = ctx.label(title, TypeToken::Body, ctx.primary(), room)?;
+    let line = ctx.px(LEVEL_LINE);
+    let above = line - ctx.px(slider::THUMB) / 2.0;
+    place(name.visual(), left, ((above - name.size().1) / 2.0).round())?;
+    children.InsertAtTop(name.visual())?;
+    let mut bar = Slider::new(ctx, &root, left, line, width)?;
+    bar.set(ctx, percent)?;
+    let faces = vec![face(Some(&circle), &[&picture])];
+    Ok(Drawn {
+        root,
+        back: None,
+        level: Some((bar, picture)),
+        buttons: Vec::new(),
+        faces,
+    })
 }
 
 struct HeaderPlaces {
@@ -623,9 +1037,10 @@ fn draw_cells(ctx: &Ctx, cells: &[Cell]) -> Result<Drawn> {
     let children = root.Children()?;
     let tight = ctx.px(t.space[0]);
     let side = ctx.px(CELL_ICON);
+    let mut faces = Vec::with_capacity(cells.len());
     for (index, cell) in cells.iter().enumerate() {
         let x = left + index as f32 * width;
-        let back = Panel::new(
+        let back = Panel::surface(
             ctx.compositor,
             width - tight,
             height,
@@ -635,10 +1050,12 @@ fn draw_cells(ctx: &Ctx, cells: &[Cell]) -> Result<Drawn> {
         )?;
         place(&back.visual, x + tight / 2.0, 0.0)?;
         children.InsertAtTop(&back.visual)?;
+        let mut visuals = face(Some(&back), &[]);
         if let Some(pixels) = &cell.image {
             let bitmap = Bitmap::new(ctx.graphics, ctx.compositor, pixels, side, side, 0.0)?;
             place(&bitmap.visual, x + (width - side) / 2.0, ctx.px(CELL_TOP))?;
             children.InsertAtTop(&bitmap.visual)?;
+            visuals.extend(bitmap.visual.cast());
         }
         if !cell.label.is_empty() {
             let room = (width - 3.0 * tight) / ctx.scale;
@@ -649,12 +1066,16 @@ fn draw_cells(ctx: &Ctx, cells: &[Cell]) -> Result<Drawn> {
                 height - label.size().1 - ctx.px(t.space[1]),
             )?;
             children.InsertAtTop(label.visual())?;
+            visuals.extend(face(None, &[&label]));
         }
+        faces.push(visuals);
     }
     Ok(Drawn {
         root,
         back: None,
+        level: None,
         buttons: Vec::new(),
+        faces,
     })
 }
 
@@ -674,6 +1095,7 @@ fn draw_pills(ctx: &Ctx, pills: &[(String, String)]) -> Result<Drawn> {
     let inside = ctx.px(t.space[2]);
     let mut x = padding;
     let mut buttons = Vec::new();
+    let mut faces = Vec::new();
     for (_, words) in pills {
         let label = ctx.label(words, TypeToken::Compact, ctx.primary(), None)?;
         let width = label.size().0 + 2.0 * inside;
@@ -686,12 +1108,15 @@ fn draw_pills(ctx: &Ctx, pills: &[(String, String)]) -> Result<Drawn> {
         place(label.visual(), x + inside, (tall - label.size().1) / 2.0)?;
         children.InsertAtTop(label.visual())?;
         buttons.push((x, width, ' '));
+        faces.push(face(Some(&back), &[&label]));
         x += width + ctx.px(t.space[1]);
     }
     Ok(Drawn {
         root,
         back: None,
+        level: None,
         buttons,
+        faces,
     })
 }
 
@@ -720,7 +1145,9 @@ fn draw_words(ctx: &Ctx, text: &str, own: bool) -> Result<Drawn> {
     Ok(Drawn {
         root,
         back: None,
+        level: None,
         buttons: Vec::new(),
+        faces: Vec::new(),
     })
 }
 
@@ -730,6 +1157,12 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
         Row::Cells(cells) => return draw_cells(ctx, cells),
         Row::Pills(pills) => return draw_pills(ctx, pills),
         Row::Words { text, own } => return draw_words(ctx, text, *own),
+        Row::Level {
+            icon,
+            title,
+            percent,
+            ..
+        } => return draw_level(ctx, *icon, title, *percent),
         _ => {}
     }
     let t = &ctx.tokens;
@@ -744,6 +1177,7 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
     let text_left = padding + inset + side + ctx.px(t.island.gap);
     let button = ctx.px(BUTTON);
     let mut drawn_buttons = Vec::new();
+    let mut faces = Vec::new();
 
     if let Row::Section(words) | Row::Note(words) = row {
         let label = ctx.label(
@@ -761,7 +1195,9 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
         return Ok(Drawn {
             root,
             back: None,
+            level: None,
             buttons: drawn_buttons,
+            faces,
         });
     }
 
@@ -841,12 +1277,14 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
                     center(&label, end + (wide - label.size().0) / 2.0)?;
                     children.InsertAtTop(label.visual())?;
                     drawn_buttons.push((end, wide, name));
+                    faces.push(face(Some(&pill), &[&label]));
                 } else {
                     end -= button;
                     let visual = glyph(ctx, name, TypeToken::Icon, ctx.secondary())?;
                     center(&visual, end + (button - visual.size().0) / 2.0)?;
                     children.InsertAtTop(visual.visual())?;
                     drawn_buttons.push((end, button, name));
+                    faces.push(face(None, &[&visual]));
                 }
                 end -= tight;
             }
@@ -887,10 +1325,10 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
             place(&caret.visual, after, (height - tall) / 2.0)?;
             children.InsertAtTop(&caret.visual)?;
             let send = glyph(ctx, SUBMIT, TypeToken::IconMediaControls, ctx.primary())?;
-            center(
-                &send,
-                padding + width - inset - button + (button - send.size().0) / 2.0,
-            )?;
+            let at = padding + width - inset - button;
+            center(&send, at + (button - send.size().0) / 2.0)?;
+            drawn_buttons.push((at, button, SUBMIT));
+            faces.push(face(None, &[&send]));
             children.InsertAtTop(send.visual())?;
         }
         // Drawn above.
@@ -899,6 +1337,8 @@ fn draw(ctx: &Ctx, row: &Row) -> Result<Drawn> {
     Ok(Drawn {
         root,
         back: Some(back),
+        level: None,
         buttons: drawn_buttons,
+        faces,
     })
 }

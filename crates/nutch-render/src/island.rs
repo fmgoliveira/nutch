@@ -6,7 +6,8 @@
 //! │                    visual surface of the same rounded rectangle
 //! ├── body             Size and Offset.Y are sprung; Offset.X follows Size
 //! │   ├── surface      solid fill, clipped by the sprung rounded rectangle
-//! │   ├── acrylic      the same, cross-faded over the solid fill
+//! │   ├── acrylic      the same, cross-faded over the solid fill; with a lens,
+//! │   │                nested steps of it from the edge in
 //! │   ├── tint         a wash of color over either, clear unless set
 //! │   ├── edges        1 px inset stroke and top highlight
 //! │   └── content      same clip
@@ -32,6 +33,7 @@ use windows::core::{HSTRING, IInspectable, Interface, Result, h};
 use windows_numerics::{Vector2, Vector3};
 
 use crate::flare;
+use crate::glass::{LensBrush, Material};
 
 pub struct Island {
     root: ContainerVisual,
@@ -44,6 +46,7 @@ pub struct Island {
     clip_geometry: CompositionRoundedRectangleGeometry,
     /// Cross-faded over the solid fill: the body's sprite and the flares'.
     /// Empty when the effect could not be built.
+    /// With a lens, also its steps.
     acrylic: Vec<SpriteVisual>,
     tint: CompositionColorBrush,
     /// The hairline stroke.
@@ -66,7 +69,7 @@ impl Island {
         scale: f32,
         target: Target,
         variant: Variant,
-        acrylic_brush: Option<&CompositionBrush>,
+        glass: Option<&Material>,
     ) -> Result<Self> {
         let layout = shape::layout(target, variant, canvas_width, scale);
 
@@ -114,11 +117,17 @@ impl Island {
         let children = body.Children()?;
         children.InsertAtTop(&surface)?;
         let mut acrylic = Vec::new();
-        if let Some(brush) = acrylic_brush {
-            let sprite = clipped_sprite(compositor, &clip_geometry, brush)?;
-            sprite.SetOpacity(0.0)?;
-            children.InsertAtTop(&sprite)?;
-            acrylic.push(sprite);
+        if let Some(glass) = glass {
+            acrylic = glass_sprites(compositor, &clip_geometry, &body, glass, scale)
+                .inspect_err(|err| log::warn!("the glass has no lens: {err}"))
+                .or_else(|_| {
+                    clipped_sprite(compositor, &clip_geometry, &glass.brush)
+                        .map(|sprite| vec![sprite])
+                })?;
+            for sprite in &acrylic {
+                sprite.SetOpacity(0.0)?;
+                children.InsertAtTop(sprite)?;
+            }
         }
         // One brush for the body and the flares, so they change together.
         let tint = compositor.CreateColorBrushWithColor(windows::UI::Color::default())?;
@@ -128,14 +137,14 @@ impl Island {
         children.InsertAtTop(&content)?;
 
         let brushes: Vec<&CompositionBrush> = std::iter::once(&fill)
-            .chain(acrylic_brush)
+            .chain(glass.map(|glass| &glass.brush))
             .chain(std::iter::once(&tint_brush))
             .collect();
         let mut flares = Vec::new();
         for side in [flare::Side::Left, flare::Side::Right] {
             let mut flare = flare::add(compositor, &root, &body, &brushes, side, scale)?;
             // The acrylic is the second fill, between the solid and the tint.
-            if acrylic_brush.is_some() && flare.fills.len() > 1 {
+            if glass.is_some() && flare.fills.len() > 1 {
                 let sprite = flare.fills.remove(1);
                 sprite.SetOpacity(0.0)?;
                 acrylic.push(sprite);
@@ -500,6 +509,66 @@ fn clipped_sprite(
     Ok(sprite)
 }
 
+/// The rounded rectangle `inset` pixels inside the body, following it.
+fn inset_geometry(
+    compositor: &Compositor,
+    clip: &CompositionRoundedRectangleGeometry,
+    body: &ContainerVisual,
+    inset: f32,
+) -> Result<CompositionRoundedRectangleGeometry> {
+    let geometry = compositor.CreateRoundedRectangleGeometry()?;
+    geometry.SetOffset(uniform(inset))?;
+    let size = compositor.CreateExpressionAnimationWithExpression(h!(
+        "Max(body.Size - Vector2(d, d), Vector2(0, 0))"
+    ))?;
+    size.SetReferenceParameter(h!("body"), body)?;
+    size.SetScalarParameter(h!("d"), 2.0 * inset)?;
+    geometry.StartAnimation(h!("Size"), &size)?;
+    let radius = compositor.CreateExpressionAnimationWithExpression(h!(
+        "Max(clip.CornerRadius - Vector2(i, i), Vector2(0, 0))"
+    ))?;
+    radius.SetReferenceParameter(h!("clip"), clip)?;
+    radius.SetScalarParameter(h!("i"), inset)?;
+    geometry.StartAnimation(h!("CornerRadius"), &radius)?;
+    Ok(geometry)
+}
+
+/// The glass, bottom first: each step of the lens fills the shape a little
+/// further in and covers the middle of the one before, and the plain glass
+/// covers the rest. What shows of each step is a narrow ring.
+fn glass_sprites(
+    compositor: &Compositor,
+    clip: &CompositionRoundedRectangleGeometry,
+    body: &ContainerVisual,
+    glass: &Material,
+    scale: f32,
+) -> Result<Vec<SpriteVisual>> {
+    if glass.lens.is_empty() {
+        return Ok(vec![clipped_sprite(compositor, clip, &glass.brush)?]);
+    }
+    let mut sprites = Vec::with_capacity(glass.lens.len() + 1);
+    for LensBrush { brush, step } in &glass.lens {
+        // Scales the backdrop around the middle, so that what shows at the edge
+        // is what lies `pull` pixels further in. Never more than doubled.
+        let bend = compositor.CreateExpressionAnimationWithExpression(h!("Matrix3x2(\
+                1 / Max(1 - 2 * pull / Max(body.Size.X, 1), 0.5), 0, \
+                0, 1 / Max(1 - 2 * pull / Max(body.Size.Y, 1), 0.5), \
+                body.Size.X / 2 * (1 - 1 / Max(1 - 2 * pull / Max(body.Size.X, 1), 0.5)), \
+                body.Size.Y / 2 * (1 - 1 / Max(1 - 2 * pull / Max(body.Size.Y, 1), 0.5)))"))?;
+        bend.SetReferenceParameter(h!("body"), body)?;
+        bend.SetScalarParameter(h!("pull"), step.pull * scale)?;
+        brush
+            .Properties()?
+            .StartAnimation(h!("lens.TransformMatrix"), &bend)?;
+        let shape = inset_geometry(compositor, clip, body, step.inset * scale)?;
+        sprites.push(clipped_sprite(compositor, &shape, &brush.cast()?)?);
+    }
+    let width = tokens::get().color.glass.lens.width * scale;
+    let middle = inset_geometry(compositor, clip, body, width)?;
+    sprites.push(clipped_sprite(compositor, &middle, &glass.brush)?);
+    Ok(sprites)
+}
+
 /// A sprite that paints nothing but a drop shadow in the island's shape. It sits
 /// outside the body so that no parent bounds cut the blur off.
 fn shadow(
@@ -559,6 +628,36 @@ fn shadow(
     Ok(sprite)
 }
 
+/// Light from the upper left on a glass edge: brightest there, faint along the
+/// sides and caught again at the lower right.
+fn rim_light(
+    compositor: &Compositor,
+    body: &ContainerVisual,
+    color: Rgb,
+    opacity: f32,
+) -> Result<CompositionBrush> {
+    let gradient = compositor.CreateLinearGradientBrush()?;
+    gradient.SetMappingMode(CompositionMappingMode::Absolute)?;
+    gradient.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+    // Runs so that the other two corners sit exactly halfway, whatever the
+    // proportions; a plain diagonal would light both long sides of a wide pill
+    // the same.
+    let end = compositor.CreateExpressionAnimationWithExpression(h!(
+        "Vector2(body.Size.Y, body.Size.X) * (2 * body.Size.X * body.Size.Y / \
+            Max(body.Size.X * body.Size.X + body.Size.Y * body.Size.Y, 1))"
+    ))?;
+    end.SetReferenceParameter(h!("body"), body)?;
+    gradient.StartAnimation(h!("EndPoint"), &end)?;
+    let stops = gradient.ColorStops()?;
+    for (offset, share) in nutch_core::surface::RIM_LIGHT {
+        stops.Append(&compositor.CreateColorGradientStopWithOffsetAndColor(
+            offset,
+            crate::with_opacity(color, opacity * share),
+        )?)?;
+    }
+    gradient.cast()
+}
+
 /// The hairline stroke just inside the edge, plus a highlight that is strongest
 /// along the top edge and fades out where the corners turn down.
 fn edges(
@@ -576,20 +675,22 @@ fn edges(
 
     // `inset` is how far the center line of the stroke sits inside the edge.
     let ring = |inset: f32| -> Result<CompositionGeometry> {
-        let geometry = compositor.CreateRoundedRectangleGeometry()?;
-        geometry.SetOffset(uniform(inset))?;
-        let size =
-            compositor.CreateExpressionAnimationWithExpression(h!("body.Size - Vector2(d, d)"))?;
-        size.SetReferenceParameter(h!("body"), body)?;
-        size.SetScalarParameter(h!("d"), 2.0 * inset)?;
-        geometry.StartAnimation(h!("Size"), &size)?;
-        let radius = compositor
-            .CreateExpressionAnimationWithExpression(h!("clip.CornerRadius - Vector2(i, i)"))?;
-        radius.SetReferenceParameter(h!("clip"), clip)?;
-        radius.SetScalarParameter(h!("i"), inset)?;
-        geometry.StartAnimation(h!("CornerRadius"), &radius)?;
-        geometry.cast()
+        inset_geometry(compositor, clip, body, inset)?.cast()
     };
+
+    // Under the hairline, so that a muted call still turns the edge red.
+    for (width, opacity) in [
+        (color.rim.glow_width, color.rim.glow),
+        (1.0, color.rim.opacity),
+    ] {
+        if opacity > 0.0 {
+            let width = (width * scale).round().max(1.0);
+            let rim = compositor.CreateSpriteShapeWithGeometry(&ring(width / 2.0)?)?;
+            rim.SetStrokeBrush(&rim_light(compositor, body, color.rim.color, opacity)?)?;
+            rim.SetStrokeThickness(width)?;
+            shapes.Append(&rim)?;
+        }
+    }
 
     let stroke = compositor.CreateSpriteShapeWithGeometry(&ring(thickness / 2.0)?)?;
     let hairline = compositor

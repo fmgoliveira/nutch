@@ -18,6 +18,7 @@ use windows::core::{Interface, Result};
 use super::Page;
 use crate::system::first_weekday;
 use crate::ui::parts::glyph;
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container, place};
 
 const PREVIOUS: char = '\u{E76B}';
@@ -73,6 +74,22 @@ pub struct Calendar {
     window: ContainerVisual,
     days: Option<ContainerVisual>,
     leaving: Option<ContainerVisual>,
+    /// What swells with a pressed control: the surface of the date panel, the
+    /// two arrows, and the number and mark of each day.
+    dates: Option<Visual>,
+    arrows: Vec<Visual>,
+    faces: Vec<Vec<Visual>>,
+}
+
+/// What a point of the calendar is on.
+#[derive(Clone, Copy)]
+enum Hit {
+    /// The month's name, the way back to today.
+    Name,
+    Previous,
+    Next,
+    /// A day, counted from the first cell.
+    Day(usize),
 }
 
 impl Calendar {
@@ -93,6 +110,9 @@ impl Calendar {
             window: empty()?,
             days: None,
             leaving: None,
+            dates: None,
+            arrows: Vec::new(),
+            faces: Vec::new(),
         })
     }
 
@@ -183,7 +203,7 @@ impl Calendar {
         self.root.SetSize(v2(width, height))?;
         place(&self.root, left, top)?;
         let radius = ctx.px(t.radius.island_max - t.island.padding);
-        let back = Panel::new(
+        let back = Panel::surface(
             ctx.compositor,
             width,
             height,
@@ -194,7 +214,7 @@ impl Calendar {
         if !self.bare {
             children.InsertAtTop(&back.visual)?;
         }
-        let dates = Panel::new(
+        let dates = Panel::surface(
             ctx.compositor,
             panel,
             height - 2.0 * padding,
@@ -204,6 +224,8 @@ impl Calendar {
         )?;
         place(&dates.visual, padding, padding)?;
         children.InsertAtTop(&dates.visual)?;
+        self.dates = dates.visual.cast().ok();
+        self.arrows.clear();
 
         let side = ctx.px(t.icon.size);
         let y = padding + (layout.row - side) / 2.0;
@@ -212,6 +234,7 @@ impl Calendar {
             let x = grid + column * layout.column + (layout.column - side) / 2.0;
             place(arrow.visual(), x, y)?;
             children.InsertAtTop(arrow.visual())?;
+            self.arrows.push(arrow.visual().cast()?);
         }
         for (index, heading) in headings(frame.first).into_iter().enumerate() {
             let label = ctx.label(heading, self.style(), ctx.secondary(), None)?;
@@ -333,11 +356,13 @@ impl Calendar {
         let shown = month(frame.today, self.offset);
         let mark = layout.row.min(layout.column);
         let (secondary, primary) = (ctx.secondary(), ctx.primary());
+        self.faces.clear();
         for (index, date) in cells(shown, frame.first).into_iter().enumerate() {
             let (column, week) = (index % 7, index / 7);
             let y = week as f32 * layout.row;
             let today = date == frame.today;
             let picked = self.selected == Some(date);
+            let mut face = Vec::new();
             if today || picked {
                 let fill: (Rgb, f32) = if today {
                     (ctx.accent, 1.0)
@@ -351,6 +376,7 @@ impl Calendar {
                 let x = column as f32 * layout.column + (layout.column - mark) / 2.0;
                 place(&circle.visual, x, y + (layout.row - mark) / 2.0)?;
                 children.InsertAtTop(&circle.visual)?;
+                face.push(circle.visual.cast()?);
             }
             let weekend = date.weekday().num_days_from_monday() >= 5;
             let color = if date.month() != shown.month() {
@@ -363,6 +389,8 @@ impl Calendar {
             let label = ctx.label(&date.day().to_string(), self.style(), color, None)?;
             self.center(&label, 0.0, column, y)?;
             children.InsertAtTop(label.visual())?;
+            face.push(label.visual().cast()?);
+            self.faces.push(face);
         }
 
         let window = self.window.Children()?;
@@ -392,37 +420,96 @@ impl Calendar {
         Ok(())
     }
 
-    /// A left click at `(x, y)` on the page. Returns whether anything changed.
-    pub fn click(&mut self, ctx: &Ctx, x: f32, y: f32) -> bool {
-        let Some(frame) = self.frame else {
-            return false;
-        };
+    fn hit(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Hit> {
         let layout = self.layout;
-        let (left, top, ..) = frame.rect;
+        let (left, top, ..) = self.frame?.rect;
         let (x, y) = (x - left - layout.grid, y - top - layout.padding);
         if x < 0.0 || y < 0.0 || x >= 7.0 * layout.column {
-            return false;
+            return None;
         }
         let column = (x / layout.column) as usize;
         let row = (y / layout.row) as usize;
         // The arrows and the name take at least `size.hit_min` of height.
         if y < layout.row.max(ctx.px(ctx.tokens.size.hit_min)) && row == 0 {
-            match column {
-                5 => self.offset -= 1,
-                6 => self.offset += 1,
-                0..=3 => self.reset(),
-                _ => return false,
-            }
-            return true;
+            return match column {
+                5 => Some(Hit::Previous),
+                6 => Some(Hit::Next),
+                0..=3 => Some(Hit::Name),
+                _ => None,
+            };
         }
-        let Some(index) = row.checked_sub(2).map(|week| week * 7 + column) else {
+        let index = row.checked_sub(2)? * 7 + column;
+        (index < self.faces.len()).then_some(Hit::Day(index))
+    }
+
+    /// The day, arrow or month's name at `(x, y)` on the page. The name only
+    /// answers when there is a way back to today.
+    pub fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        let hit = self.hit(ctx, x, y)?;
+        let layout = self.layout;
+        let (left, top, ..) = self.frame?.rect;
+        let (grid, first) = (left + layout.grid, top + layout.padding);
+        // Round, like the mark of today.
+        let mark = layout.row.min(layout.column);
+        let cell = |column: usize, row: usize| {
+            let x = grid + column as f32 * layout.column + (layout.column - mark) / 2.0;
+            let y = first + row as f32 * layout.row + (layout.row - mark) / 2.0;
+            Spot::new((x, y, mark, mark), mark / 2.0)
+        };
+        let arrow = |index: usize| {
+            let face = self.arrows.get(index)?;
+            Some(cell(5 + index, 0).with(face, (left, top)))
+        };
+        match hit {
+            Hit::Previous => arrow(0),
+            Hit::Next => arrow(1),
+            Hit::Name if self.offset == 0 && self.selected.is_none() => None,
+            Hit::Name => {
+                let rect = (grid, first, 4.0 * layout.column, layout.row);
+                Some(Spot::new(rect, layout.row / 2.0).with(&self.title, (left, top)))
+            }
+            Hit::Day(index) => {
+                let (column, week) = (index % 7, index / 7);
+                let weeks = (grid, first + 2.0 * layout.row);
+                let faces = self.faces.get(index)?;
+                let spot = cell(column, week + 2);
+                Some(faces.iter().fold(spot, |spot, face| spot.with(face, weeks)))
+            }
+        }
+    }
+
+    /// The date panel, where it is the way back to the date card.
+    pub fn panel_touch(&self, ctx: &Ctx) -> Option<Spot> {
+        let (left, top, _, height) = self.frame?.rect;
+        let Layout { padding, panel, .. } = self.layout;
+        let rect = (left + padding, top + padding, panel, height - 2.0 * padding);
+        let radius = ctx.px(ctx.tokens.radius.control);
+        let spot = Spot::new(rect, radius).with(&self.side, (left, top));
+        Some(
+            self.dates
+                .iter()
+                .fold(spot, |spot, dates| spot.with(dates, (left, top))),
+        )
+    }
+
+    /// A left click at `(x, y)` on the page. Returns whether anything changed.
+    pub fn click(&mut self, ctx: &Ctx, x: f32, y: f32) -> bool {
+        let Some((hit, frame)) = self.hit(ctx, x, y).zip(self.frame) else {
             return false;
         };
-        let Some(&date) = cells(month(frame.today, self.offset), frame.first).get(index) else {
-            return false;
-        };
-        self.selected = (date != frame.today).then_some(date);
-        self.offset = months_from(frame.today, date);
+        match hit {
+            Hit::Previous => self.offset -= 1,
+            Hit::Next => self.offset += 1,
+            Hit::Name => self.reset(),
+            Hit::Day(index) => {
+                let days = cells(month(frame.today, self.offset), frame.first);
+                let Some(&date) = days.get(index) else {
+                    return false;
+                };
+                self.selected = (date != frame.today).then_some(date);
+                self.offset = months_from(frame.today, date);
+            }
+        }
         true
     }
 }
@@ -458,7 +545,7 @@ impl DateCard {
         self.root.SetSize(v2(width, height))?;
         place(&self.root, left, top)?;
         let radius = ctx.px(t.radius.island_max - t.island.padding);
-        let back = Panel::new(
+        let back = Panel::surface(
             ctx.compositor,
             width,
             height,
@@ -553,6 +640,10 @@ impl Page for Month {
 
     fn tiles(&self) -> Vec<Visual> {
         self.calendar.root.cast().into_iter().collect()
+    }
+
+    fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        self.calendar.touch(ctx, x, y)
     }
 
     fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {

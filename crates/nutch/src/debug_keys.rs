@@ -20,6 +20,10 @@ const KEYS: [VIRTUAL_KEY; 4] = [VK_F1, VK_F2, VK_F3, VK_F4];
 
 /// Registers the hotkeys on `window`; the hotkey id is the key's position.
 pub fn register(window: HWND) {
+    // On a debug stage they stay with whoever uses the PC; the pipe does it all.
+    if crate::monitors::stage().is_some() {
+        return;
+    }
     for (id, key) in KEYS.iter().enumerate() {
         // SAFETY: registers a hotkey for our own window.
         let result =

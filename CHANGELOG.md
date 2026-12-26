@@ -4,9 +4,30 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- A `hyperglass` theme: clear, saturated glass whose edges bend what is behind them and catch the light, in place of a grey tint (D48). Accents and the album color work as in the other themes. Buttons, sliders, switches, the calendar, popups, menus and the closed island's widgets react to the pointer: light spreads from it, pressed controls swell and spring back, and a held slider thumb becomes a clear, stretching lens. Its strength is in the `color.glass.lens`, `rim`, `touch`, `ceiling` and `gamma` tokens.
+- A Timer view (`widgets.timer`, D54): a timer set to the second or from presets, and a focus mode that turns Do not disturb on for 25 minutes and offers a 5 minute break. The time left stands beside the clock. One switch removes all of it.
+- The volume of each app under the output devices (`widgets.controls.app_volumes`, D49).
+- The brightness slider sets external monitors too, over DDC/CI: each island its own, or all of them together (`widgets.controls.brightness_monitor`, D50).
+- Claude usage says when a limit will run out, if that is before it resets (`widgets.claude.forecast`, D51).
+- Login codes: a notification with a one-time code comes as a popup, and a click copies the code (activity `login.code`, D52).
+- A new screenshot comes out of the island: drag it anywhere, or click to put it on the shelf (`widgets.screenshots`, D53).
+- Nutch updates itself: it looks for a new version on GitHub once a day and installs it while you are away, or with a click in the Inbox (`widgets.updates.nutch`, D57). Copies that did not come from the installer are only told.
+
 ### Changed
 
+- The settings app's Widgets page is a list that opens a page per widget or view, in place of one long page.
+- One setting that cannot be used, such as one from another version, no longer costs the whole config at the start: it is ignored, a popup names it, and the rest works as set.
+- Uninstalling takes Nutch's hooks out of Claude Code's settings, and the installer's uninstaller offers to stop trusting Nutch's certificate.
+- The sliders of the Call view show their thumb on hover, as those of Controls do, and every slider's thumb grows in and out instead of popping up.
 - Opening the Bluetooth device list no longer leaves 3 MB behind: the list is read without Windows Search's libraries.
+
+### Fixed
+
+- In an empty Inbox, "Click to allow them" (or "it") takes the click.
+- The settings app no longer replaces a config it could not read with the defaults. Its pages are locked until the file is right; settings this version cannot use can be removed with a click, which keeps a copy as `config.yaml.bak`.
+- A crash says in the log where it happened, and the island starts again if it had run for a minute.
 
 ## [0.7.1] - 2026-12-23
 
@@ -54,7 +75,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 - An `oled` theme: pure black, solid, without the hairline edge, so the island blends into a black screen frame (D43).
 - `appearance.shadow` (also in Settings, under Look): shows or hides the island's drop shadow.
-- A per-user installer, `nutch-<version>-setup.exe`, without administrator rights, and Nutch on winget (`winget install fmgoliveira.Nutch`) (D44).
+- A per-user installer, `nutch-<version>-setup.exe`, without administrator rights (D44).
 - Without its package identity, the Inbox says "Notifications are off. Click to allow them."; the click registers it (one administrator prompt) and restarts Nutch.
 - When Windows refuses location, the weather says "Allow location" and opens Windows' location settings.
 - `behavior.dnd_popups`: Do not disturb in a "Nutch only" flavour that holds Windows' banners back but still pops notifications up in the island. A right click on the Inbox bell or the DND card flips between full and Nutch only.

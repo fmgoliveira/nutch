@@ -121,6 +121,8 @@ States: `Hidden`, `Compact`, `Peek`, `Explain`, `DropTarget`, `Activity(kind)`, 
 | Compact | wheel | stays, focuses the next or previous workspace (`nutch_core::workspaces::wheel`) of the island's monitor, or with Komorebi of the monitor `widgets.workspaces.wheel_monitor` names |
 | Compact | activity arrives | Activity(kind) for its duration, then back |
 | Activity | higher-priority activity | Activity(new), old one resumes if time remains |
+| Compact, showing a popup to use (code, screenshot, finished timer) | pointer enter | stays; its time waits, and nothing takes its place while the pointer is on it |
+| such a popup, pointer on it | it ends | Peek, which only a click opens |
 | Expanded | activity arrives | stays Expanded; activity queued or dropped by its config |
 | any visible | ghost modifier held while pointer over island, or drag over island | Ghost |
 | Ghost | modifier released AND pointer left, or drag ended | previous |
@@ -146,10 +148,14 @@ The state machine is a pure function `(State, Event, Config) -> (State, Vec<Effe
 | Fullscreen | Foreground window rect equals monitor rect and is not the desktop/shell; plus `SHQueryUserNotificationState` | Push (on foreground/location change) |
 | Media | WinRT `GlobalSystemMediaTransportControlsSessionManager`: `CurrentSessionChanged`, `MediaPropertiesChanged`, `PlaybackInfoChanged`, `TimelinePropertiesChanged` | Push. Thumbnail decoded with WIC at display size only. |
 | Volume / mic | Core Audio `IMMDeviceEnumerator`, `IAudioEndpointVolume::RegisterControlChangeNotify`, `IMMNotificationClient` for device changes; the default device is set with the undocumented `IPolicyConfig` | Push |
+| App volumes | `IAudioSessionManager2` and `IAudioSessionEvents` of the default output, on the audio thread | Push, only while the output list is open |
 | Do not disturb | Undocumented `IQuietHoursSettings`, changes on the `WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED` state | Push |
 | Radios | `Windows.Devices.Radios` `StateChanged` (Wi-Fi on the network thread, Bluetooth on its own) | Push |
 | Power mode | `PowerGetEffectiveOverlayScheme` / `PowerSetActiveOverlayScheme`, reread on effective power mode notifications | Push |
 | Brightness | WMI `WmiMonitorBrightnessEvent` (root\wmi) for internal panels | Push |
+| External monitor brightness | DDC/CI through `dxva2` (`GetMonitorBrightness`, `SetMonitorBrightness`) on the brightness thread, tens of milliseconds a call; the internal panel's monitor from `QueryDisplayConfig` | Read when Controls opens and after a display change |
+| Screenshots | `notify` on `FOLDERID_Screenshots` (or the configured folder); the thumbnail from the icon helper process | Push |
+| Timer | Wall-clock end in `timer.json`; one one-shot `SetTimer` for the end, checked again on unlock, display on and clock change; `PlaySoundW` | Push |
 | Battery / power | `RegisterPowerSettingNotification` (`GUID_BATTERY_PERCENTAGE_REMAINING`, `GUID_ACDC_POWER_SOURCE`, `GUID_POWER_SAVING_STATUS`), `GetSystemPowerStatus`, WinRT `Battery.AggregateBattery.ReportUpdated` for watts | Push |
 | Wi-Fi | `WlanRegisterNotification` (ACM + MSM), `WlanQueryInterface` for SSID/signal | Push |
 | Network status | WinRT `NetworkInformation.NetworkStatusChanged` | Push |
@@ -162,6 +168,7 @@ The state machine is a pure function `(State, Event, Config) -> (State, Vec<Effe
 | Weather | Open-Meteo forecast + geocoding, `ureq` | Every 10 min; paused when locked/screen off |
 | Claude usage | See D14 | Every 60 s, cache 120 s on disk; status page `https://status.claude.com/api/v2/status.json` optional |
 | Notifications | `UserNotificationListener`; `NotificationChanged`, else (Windows refuses it to desktop apps) the undocumented `WNF_SHEL_NOTIFICATIONS` states, as YASB. Icons the shell draws (here and in the Apps view) come from a helper process (`nutch.exe --icon-helper`) that ends with the last one, since the shell keeps ~3 MB | Push |
+| Nutch's own updates | One GET of GitHub's `releases/latest`; the installer is streamed to `%LOCALAPPDATA%\nutch\cache\setup`, checked with SHA-256 and run silently (D57) | 24 h, background thread; while one waits, whether anyone is there is looked at every 10 min and when the session locks |
 | Updates | `winget upgrade` / `scoop status` parsing; Windows Update via `Microsoft.Update.Session` COM `IUpdateSearcher::Search("IsInstalled=0")`, in a helper process (`nutch.exe --windows-update-helper`) that ends with the answer, so the island never loads the agent | 4 h / 4 h / 24 h, background thread |
 | Tray | A `WH_CALLWNDPROC` hook of our own on Explorer's taskbar thread copies `Shell_NotifyIcon` messages to a hidden window (D33); clicks go back through each icon's callback message | Push |
 | Open apps | `EnumWindows` filtered by the taskbar's rule (`nutch_core::apps::is_app`, as YASB's taskbar widget: cloaked windows kept, preloaded packaged apps on no virtual desktop left out), monitor by `MonitorFromWindow`, icon by the window's `System.AppUserModel.ID` or executable, kept between visits for windows still open; listed again 60 ms after the shell hook (`RegisterShellHookWindow`) or a `SetWinEventHook` event (show/hide, cloak/uncloak, minimize) on a top-level window; komorebi's state gives the workspace of each tiled window | Push, only while the Apps view is on screen; leaving it asks the thread to end without waiting for it |
@@ -197,6 +204,6 @@ All timers pause when the session is locked or the display is off (`WTSRegisterS
 ## Known risks
 
 - **Systray hosting** has no public API. YASB intercepts `Shell_TrayWnd` messages. Needs a research issue before implementation.
-- **Notifications** need package identity (sparse MSIX) and user consent. A winget install starts without the identity; the Inbox offers to register it (D44).
+- **Notifications** need package identity (sparse MSIX) and user consent. An install by the setup program starts without the identity; the Inbox offers to register it (D44).
 - **Host backdrop + custom blur from Rust** has few examples. The Phase 0 spike must prove it, or choose the fallback (system backdrop on a shaped window).
 - **GPU temperature/VRAM** is vendor-specific.

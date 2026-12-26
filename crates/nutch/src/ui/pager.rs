@@ -19,6 +19,7 @@ use windows::UI::Composition::{
 use windows::core::{IInspectable, Result};
 
 use super::pages::{self, Page};
+use super::touch::Touch;
 use super::{Ctx, center_on, container, jump, place};
 
 struct Slot {
@@ -40,6 +41,10 @@ pub struct Pager {
     /// The blurred copies of a page change in flight.
     copies: Vec<SpriteVisual>,
     generation: Arc<AtomicU32>,
+    /// How controls answer the pointer in a theme of glass.
+    touch: Option<Touch>,
+    /// Where the pointer is on the page, while it is there.
+    at: Option<(f32, f32)>,
 }
 
 impl Pager {
@@ -92,8 +97,11 @@ impl Pager {
             }
         }
 
+        let touch = Touch::new(ctx, &root)?;
         let mut pager = Self {
             root,
+            touch,
+            at: None,
             strip,
             slots,
             dots,
@@ -152,6 +160,7 @@ impl Pager {
         for slot in &mut self.slots {
             slot.page.update(ctx)?;
         }
+        self.look_again(ctx);
         self.place_indicator(ctx)
     }
 
@@ -215,6 +224,7 @@ impl Pager {
             return Ok(());
         }
         self.settle()?;
+        self.unlight();
         let from = self.current;
         let step = match direction {
             Direction::Next => 1,
@@ -255,6 +265,7 @@ impl Pager {
             return Ok(());
         }
         self.settle()?;
+        self.unlight();
         self.current = to;
         place(
             &self.slots[to].holder,
@@ -335,6 +346,7 @@ impl Pager {
     /// The current view's tiles come in one after another.
     pub fn enter(&mut self) -> Result<()> {
         self.settle()?;
+        self.unlight();
         let Some(slot) = self.slots.get(self.current) else {
             return Ok(());
         };
@@ -358,6 +370,12 @@ impl Pager {
 
     /// A button released at `(x, y)` pixels from the island's corner.
     pub fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {
+        if button == Button::Left
+            && let Some(touch) = &mut self.touch
+            && let Err(err) = touch.release()
+        {
+            log::warn!("touch: {err}");
+        }
         self.slots
             .get_mut(self.current)?
             .page
@@ -365,6 +383,12 @@ impl Pager {
     }
 
     pub fn press(&mut self, ctx: &Ctx, x: f32, y: f32) -> Option<Action> {
+        self.glide(ctx, x, y);
+        if let Some(touch) = &mut self.touch
+            && let Err(err) = touch.press()
+        {
+            log::warn!("touch: {err}");
+        }
         self.slots.get_mut(self.current)?.page.press(ctx, x, y)
     }
 
@@ -388,16 +412,58 @@ impl Pager {
         self.slots.get_mut(self.current)?.page.key(ctx, key)
     }
 
+    /// The pointer moved to `(x, y)`: the light goes with it.
+    pub fn glide(&mut self, ctx: &Ctx, x: f32, y: f32) {
+        self.at = Some((x, y));
+        let Some(touch) = &mut self.touch else {
+            return;
+        };
+        let spot = self
+            .slots
+            .get(self.current)
+            .and_then(|slot| slot.page.touch(ctx, x, y));
+        if let Err(err) = touch.point(spot, x, y) {
+            log::warn!("touch: {err}");
+        }
+    }
+
+    /// What is under a resting pointer may have changed.
+    fn look_again(&mut self, ctx: &Ctx) {
+        if self.touch.is_some()
+            && let Some((x, y)) = self.at
+        {
+            self.glide(ctx, x, y);
+        }
+    }
+
+    /// Puts the light out until the pointer moves again.
+    fn unlight(&mut self) {
+        self.at = None;
+        if let Some(touch) = &mut self.touch
+            && let Err(err) = touch.leave()
+        {
+            log::warn!("touch: {err}");
+        }
+    }
+
     pub fn hover(&mut self, at: Option<(f32, f32)>) {
+        if at.is_none() {
+            self.unlight();
+        }
         if let Some(slot) = self.slots.get_mut(self.current) {
             slot.page.hover(at);
         }
     }
 
     pub fn wheel(&mut self, ctx: &Ctx, x: f32, y: f32, delta: i32) -> Option<Action> {
-        self.slots
+        let action = self
+            .slots
             .get_mut(self.current)?
             .page
-            .wheel(ctx, x, y, delta)
+            .wheel(ctx, x, y, delta);
+        if action.is_some() {
+            self.look_again(ctx);
+        }
+        action
     }
 }

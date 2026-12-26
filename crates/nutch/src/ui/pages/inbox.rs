@@ -22,10 +22,12 @@ use nutch_render::anim;
 use nutch_render::draw::{Bitmap, Panel, v2};
 use nutch_render::text::TextVisual;
 use windows::UI::Composition::{ContainerVisual, Visual};
-use windows::core::Result;
+use windows::core::{Interface, Result};
 
 use super::Page;
+use super::sheet::face;
 use crate::ui::parts::glyph;
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container, jump, place};
 
 /// The title and the buttons over the list.
@@ -70,6 +72,8 @@ struct Drawn {
     root: ContainerVisual,
     /// A card's tile, and what changes places under the pointer.
     card: Option<(Panel, Option<(TextVisual, TextVisual)>)>,
+    /// The picture on the card's button.
+    button: Option<Visual>,
 }
 
 struct Slot {
@@ -196,6 +200,12 @@ pub struct Inbox {
     /// The "Clear all" button and the bell: left and width.
     clear: Option<(f32, f32)>,
     bell: Option<(f32, f32)>,
+    /// What the two are drawn with, by their left edge.
+    faces: Vec<(f32, Vec<Visual>)>,
+    /// The words of the link at the bottom.
+    link: Option<Visual>,
+    /// The words in place of an empty list.
+    words: Option<Visual>,
     height: f32,
     /// The island is open; while it is not, nothing is kept drawn.
     open: bool,
@@ -225,6 +235,9 @@ impl Inbox {
             shown: None,
             clear: None,
             bell: None,
+            faces: Vec::new(),
+            link: None,
+            words: None,
             height: size.min_height,
             open: false,
         };
@@ -285,6 +298,9 @@ impl Inbox {
         self.slots.clear();
         self.clear = None;
         self.bell = None;
+        self.faces.clear();
+        self.link = None;
+        self.words = None;
         self.shown = None;
         Ok(())
     }
@@ -329,7 +345,7 @@ impl Inbox {
             let label = ctx.label("Clear all", TypeToken::Compact, ctx.primary(), None)?;
             let width = label.size().0 + 2.0 * ctx.px(t.space[2]);
             end -= width;
-            button(end, width, ctx.px(PILL), false)?;
+            let back = button(end, width, ctx.px(PILL), false)?;
             place(
                 label.visual(),
                 end + (width - label.size().0) / 2.0,
@@ -337,12 +353,13 @@ impl Inbox {
             )?;
             children.InsertAtTop(label.visual())?;
             self.clear = Some((end, width));
+            self.faces.push((end, face(Some(&back), &[&label])));
             end -= ctx.px(t.space[1]);
         }
         if let Some(quiet) = ctx.store.dnd {
             let width = ctx.px(BUTTON);
             end -= width;
-            button(end, width, ctx.px(PILL), quiet)?;
+            let back = button(end, width, ctx.px(PILL), quiet)?;
             let icon = glyph(
                 ctx,
                 if quiet && !ctx.store.dnd_popups {
@@ -361,6 +378,7 @@ impl Inbox {
             )?;
             children.InsertAtTop(icon.visual())?;
             self.bell = Some((end, width));
+            self.faces.push((end, face(Some(&back), &[&icon])));
         }
 
         let link = ctx.label(
@@ -376,6 +394,7 @@ impl Inbox {
             footer_top + (footer - link.size().1) / 2.0,
         )?;
         children.InsertAtTop(link.visual())?;
+        self.link = link.visual().cast().ok();
         Ok(())
     }
 
@@ -421,9 +440,20 @@ impl Inbox {
             )?;
             self.fixed.Children()?.InsertAtTop(picture.visual())?;
             self.fixed.Children()?.InsertAtTop(text.visual())?;
+            self.words = text.visual().cast().ok();
         }
         let scroll = self.scroll;
         self.scroll_to(ctx, scroll, false)
+    }
+
+    /// What a click does while Nutch cannot read the notifications: opens the
+    /// way to allow it.
+    fn allow(&self) -> Option<Action> {
+        match self.shown.as_ref()?.0.as_ref()? {
+            Notes::Denied => Some(Action::Open("ms-settings:privacy-notifications".to_owned())),
+            Notes::Unpackaged => Some(Action::AllowNotifications),
+            _ => None,
+        }
     }
 
     /// The entry at a point of the page, and how far down it the point is.
@@ -499,10 +529,14 @@ fn draw(ctx: &Ctx, entry: &Entry, height: f32) -> Result<Drawn> {
         let label = ctx.label(name, TypeToken::Body, ctx.secondary(), None)?;
         place(label.visual(), x, (height - label.size().1) / 2.0)?;
         children.InsertAtTop(label.visual())?;
-        return Ok(Drawn { root, card: None });
+        return Ok(Drawn {
+            root,
+            card: None,
+            button: None,
+        });
     }
 
-    let back = Panel::new(
+    let back = Panel::surface(
         ctx.compositor,
         size.width,
         height,
@@ -515,8 +549,8 @@ fn draw(ctx: &Ctx, entry: &Entry, height: f32) -> Result<Drawn> {
     let button = ctx.px(BUTTON);
     let end = size.left + size.width - size.padding;
 
-    let swap = match entry {
-        Entry::Name(..) => None,
+    let (swap, button) = match entry {
+        Entry::Name(..) => (None, None),
         Entry::Note(notification) => {
             let mut top = size.padding;
             if let Some(path) = &notification.hero {
@@ -585,12 +619,16 @@ fn draw(ctx: &Ctx, entry: &Entry, height: f32) -> Result<Drawn> {
                 place(body.visual(), x, top + line)?;
                 children.InsertAtTop(body.visual())?;
             }
-            Some((when, cross))
+            let button = cross.visual().cast().ok();
+            (Some((when, cross)), button)
         }
         Entry::Updates(source, packages) => {
             let room = text_width(ctx, false) - button - size.padding;
             let title = ctx.paragraph(
-                &format!("{} \u{b7} {}", source.name(), packages.len()),
+                &match (source, packages.first()) {
+                    (Source::Nutch, Some(one)) => format!("Nutch {}", one.version),
+                    _ => format!("{} \u{b7} {}", source.name(), packages.len()),
+                },
                 TypeToken::Body,
                 ctx.primary(),
                 room,
@@ -612,12 +650,13 @@ fn draw(ctx: &Ctx, entry: &Entry, height: f32) -> Result<Drawn> {
             let (w, h) = icon.size();
             place(icon.visual(), end - w, (height - h) / 2.0)?;
             children.InsertAtTop(icon.visual())?;
-            None
+            (None, icon.visual().cast().ok())
         }
     };
     Ok(Drawn {
         root,
         card: Some((back, swap)),
+        button,
     })
 }
 
@@ -701,6 +740,9 @@ impl Page for Inbox {
         if y >= footer_top && y < footer_top + footer {
             return left.then(|| Action::Open("ms-actioncenter:".to_owned()));
         }
+        if self.slots.is_empty() {
+            return left.then(|| self.allow()).flatten();
+        }
         let (index, down) = self.at(y)?;
         match &self.slots[index].entry {
             Entry::Note(notification) => match button {
@@ -724,19 +766,83 @@ impl Page for Inbox {
                 if !left {
                     return None;
                 }
-                match &self.shown {
-                    Some((Some(Notes::Denied), ..)) => {
-                        Some(Action::Open("ms-settings:privacy-notifications".to_owned()))
-                    }
-                    Some((Some(Notes::Unpackaged), ..)) => Some(Action::AllowNotifications),
-                    _ => None,
-                }
+                self.allow()
             }
         }
     }
 
     /// Scrolls while there is somewhere to scroll to; at the ends the wheel
     /// changes view again.
+    fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        let (size, t) = (sizes(ctx), &ctx.tokens);
+        let header = ctx.px(HEADER);
+        if y < size.left + header {
+            let (left, width) = [self.clear, self.bell]
+                .into_iter()
+                .flatten()
+                .find(|(left, width)| x >= *left && x < left + width)?;
+            let tall = ctx.px(PILL);
+            let top = size.left + ((header - tall) / 2.0).round();
+            let spot = Spot::new((left, top, width, tall), ctx.px(t.radius.control));
+            let (_, visuals) = self.faces.iter().find(|(at, _)| *at == left)?;
+            let visuals = visuals.iter();
+            return Some(visuals.fold(spot, |spot, visual| spot.with(visual, (0.0, 0.0))));
+        }
+        let (footer_top, footer) = self.footer(ctx);
+        if y >= footer_top && y < footer_top + footer {
+            let link = self.link.as_ref()?;
+            let (at, words) = (link.Offset().ok()?, link.Size().ok()?);
+            let reach = ctx.px(t.space[1]);
+            let rect = (at.X - reach, footer_top, words.X + 2.0 * reach, footer);
+            return Some(Spot::new(rect, footer / 2.0).with(link, (0.0, 0.0)));
+        }
+        if self.slots.is_empty() {
+            self.allow()?;
+            let words = self.words.as_ref()?;
+            let (at, size) = (words.Offset().ok()?, words.Size().ok()?);
+            let (reach, tall) = (ctx.px(t.space[1]), ctx.px(PILL));
+            let rect = (
+                at.X - reach,
+                at.Y + (size.Y - tall) / 2.0,
+                size.X + 2.0 * reach,
+                tall,
+            );
+            return Some(Spot::new(rect, tall / 2.0).with(words, (0.0, 0.0)));
+        }
+        let (index, down) = self.at(y)?;
+        let slot = &self.slots[index];
+        let drawn = slot.drawn.as_ref()?;
+        let list = self.view.0 - self.scroll;
+        let on_button = on_button(ctx, x)
+            && match &slot.entry {
+                Entry::Note(notification) => on_title(ctx, notification, down),
+                _ => true,
+            };
+        if on_button && let Some(button) = &drawn.button {
+            let (at, face) = (button.Offset().ok()?, button.Size().ok()?);
+            let side = ctx.px(PILL);
+            let rect = (
+                at.X + (face.X - side) / 2.0,
+                list + slot.top + at.Y + (face.Y - side) / 2.0,
+                side,
+                side,
+            );
+            return Spot::new(rect, side / 2.0)
+                .with(button, (0.0, list + slot.top))
+                .within(self.view.0, self.view.1);
+        }
+        // Only the button of an update takes a click.
+        if matches!(slot.entry, Entry::Updates(..)) {
+            return None;
+        }
+        let tall = drawn.card.as_ref()?.0.visual.Size().ok()?.Y;
+        let rect = (size.left, list + slot.top, size.width, tall);
+        let radius = ctx.px(t.radius.island_max - t.island.padding);
+        Spot::new(rect, radius)
+            .with(&drawn.root, (0.0, list))
+            .within(self.view.0, self.view.1)
+    }
+
     fn wheel(&mut self, ctx: &Ctx, _x: f32, _y: f32, delta: i32) -> Option<Action> {
         let wanted = (self.scroll - delta as f32 / WHEEL_DELTA * ctx.px(STEP))
             .clamp(0.0, self.limit())

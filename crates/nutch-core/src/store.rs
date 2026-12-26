@@ -48,6 +48,16 @@ pub struct Devices {
     pub switchable: bool,
 }
 
+/// The volume of one app on the default output.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppVolume {
+    /// The executable, which stands for all of its sessions.
+    pub key: String,
+    pub name: String,
+    pub level: Level,
+    pub playing: bool,
+}
+
 /// One installed keyboard layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
@@ -133,6 +143,13 @@ pub struct Store {
     pub battery: Option<Battery>,
     /// The internal panel, 0 to 100.
     pub brightness: Option<u8>,
+    /// The device name of the panel's monitor, where it is known.
+    pub panel: Option<String>,
+    /// The external monitors that can be set, by device name.
+    pub monitors: std::collections::BTreeMap<String, u8>,
+    /// The volumes of the apps, while the volume sheet is open.
+    pub app_volumes: Vec<AppVolume>,
+    pub timer: crate::timer::Timer,
     /// `None` when no player has a session.
     pub media: Option<Arc<Media>>,
     /// `None` over the desktop.
@@ -161,6 +178,17 @@ pub struct Store {
     pub scripts: std::collections::BTreeMap<String, crate::script::Output>,
 }
 
+impl Store {
+    /// The brightness of the monitor of this device name, if it can be set.
+    /// While the panel's monitor is not known, it stands for every monitor
+    /// that has none of its own.
+    pub fn brightness_of(&self, device: &str) -> Option<u8> {
+        let panel = self.panel.as_deref().is_none_or(|panel| panel == device);
+        let external = self.monitors.get(device).copied();
+        external.or(self.brightness.filter(|_| panel))
+    }
+}
+
 /// The workspaces of one monitor, from Wyndow, GlazeWM or Komorebi.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceMonitor {
@@ -180,4 +208,23 @@ pub struct Workspace {
     /// The handles of its windows, where the window manager tells them
     /// (Wyndow, komorebi); empty otherwise.
     pub windows: Vec<isize>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_monitor_has_its_own_brightness() {
+        let mut store = Store {
+            brightness: Some(40),
+            ..Store::default()
+        };
+        store.monitors.insert("two".into(), 70);
+        assert_eq!(store.brightness_of("two"), Some(70));
+        assert_eq!(store.brightness_of("three"), Some(40));
+        store.panel = Some("one".into());
+        assert_eq!(store.brightness_of("one"), Some(40));
+        assert_eq!(store.brightness_of("three"), None);
+    }
 }

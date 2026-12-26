@@ -162,6 +162,11 @@ impl HitWindow {
 
     /// Asks for one `WM_MOUSELEAVE`.
     fn track_leave(&self) {
+        // On a debug stage the pointer is messages, not the mouse, which is
+        // elsewhere and would leave at once.
+        if crate::monitors::stage().is_some() {
+            return;
+        }
         let mut track = TRACKMOUSEEVENT {
             cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
             dwFlags: TME_LEAVE,

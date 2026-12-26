@@ -4,7 +4,7 @@
 
 use chrono::Utc;
 use nutch_core::action::Action;
-use nutch_core::claude::until;
+use nutch_core::claude::{forecast, until};
 use nutch_core::config::{Render, View};
 use nutch_core::gpu::Fan;
 use nutch_core::hit::Button;
@@ -18,6 +18,7 @@ use windows::core::Result;
 use super::Page;
 use super::detail::{Chart, Detail, Gauge, Grown, Rect};
 use super::tile::{Content, Line, Spark, Tile};
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container, place};
 
 /// `docs/DESIGN.md#expanded-views`: four equal tiles in the first row.
@@ -394,11 +395,13 @@ fn script(ctx: &Ctx, id: &str) -> Content {
     }
 }
 
-/// Every limit with its use and the time until it starts over.
+/// Every limit with its use and the time until it starts over, or until it runs
+/// out where that comes first.
 fn claude(ctx: &Ctx) -> Content {
     let usage = ctx.store.claude.as_ref();
     let stale = usage.is_some_and(|usage| usage.stale);
     let now = Utc::now();
+    let forecasts = ctx.config.widgets.claude.forecast;
     let lines = usage
         .and_then(|usage| usage.record.as_ref())
         .map(|record| {
@@ -406,7 +409,11 @@ fn claude(ctx: &Ctx) -> Content {
                 .limits()
                 .map(|(name, limit)| Line {
                     label: name.to_owned(),
-                    note: until(limit.resets_at.as_deref(), now).unwrap_or_default(),
+                    note: forecasts
+                        .then(|| forecast(limit, name, stale, now))
+                        .flatten()
+                        .or_else(|| until(limit.resets_at.as_deref(), now))
+                        .unwrap_or_default(),
                     value: format!("{:.0}%", limit.percent),
                     level: level(limit.percent, &ctx.tokens.color.thresholds),
                     meter: Some(limit.percent / 100.0),
@@ -552,6 +559,29 @@ impl Page for System {
             tile.show(ctx, content)?;
         }
         self.grow(ctx)
+    }
+
+    fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        if self.open.is_some() {
+            // A click anywhere puts the grown tile back.
+            let root = &self.grown.as_ref()?.root;
+            let t = &ctx.tokens;
+            let (padding, size) = (ctx.px(t.island.padding), root.Size().ok()?);
+            let radius = ctx.px(t.radius.island_max - t.island.padding);
+            let rect = (padding, padding, size.X, size.Y);
+            return Some(Spot::new(rect, radius).with(root, (0.0, 0.0)));
+        }
+        let (id, tile, rect) = self
+            .tiles
+            .iter()
+            .find(|(_, _, (left, top, width, height))| {
+                x >= *left && x < left + width && y >= *top && y < top + height
+            })?;
+        // Script tiles have nothing more to show.
+        detail(ctx, id)?;
+        let t = &ctx.tokens;
+        let radius = ctx.px(t.radius.island_max - t.island.padding);
+        Some(Spot::new(*rect, radius).with(&tile.root, (0.0, 0.0)))
     }
 
     fn click(&mut self, ctx: &Ctx, button: Button, x: f32, y: f32) -> Option<Action> {

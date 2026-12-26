@@ -10,6 +10,8 @@ use crate::tokens::{self, Rgb};
 
 /// Preempted activities with less than this left are not resumed.
 const WORTH_RESUMING_MS: u64 = 300;
+/// A popup the pointer leaves stays at least this much longer.
+const AFTER_HOLD_MS: u64 = 1500;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -34,6 +36,12 @@ pub enum Kind {
     Notification,
     /// A notification of the phone's.
     PhoneNotification,
+    /// A notification with a one-time code.
+    LoginCode,
+    /// A screenshot was saved.
+    Screenshot,
+    /// A timer, a focus session or its break ran out.
+    TimerDone,
     /// The phone's battery ran down to a level of `at`.
     PhoneLow,
     /// The phone rings, or a call was missed.
@@ -64,6 +72,14 @@ pub enum Kind {
     ConfigError,
 }
 
+impl Kind {
+    /// Whether its popup is there to be used: it stays under the pointer
+    /// instead of giving way to the island, and takes the clicks.
+    pub fn is_interactive(self) -> bool {
+        matches!(self, Kind::LoginCode | Kind::Screenshot | Kind::TimerDone)
+    }
+}
+
 /// Where a file drag would go.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum DropTo {
@@ -90,6 +106,17 @@ pub enum Payload {
         icon: Option<Arc<Pixels>>,
         title: String,
         body: String,
+    },
+    /// A one-time code and who sent it; `copied` once it was clicked.
+    Code {
+        code: Secret,
+        from: String,
+        copied: bool,
+    },
+    /// A saved screenshot, with its picture once there is one.
+    Shot {
+        path: String,
+        picture: Option<Arc<Pixels>>,
     },
     /// A glyph on a tile beside a title and, on a second line, a muted body.
     Card {
@@ -130,12 +157,30 @@ pub enum Payload {
     },
 }
 
+/// Text that stays out of the log.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(..)")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Activity {
     pub kind: Kind,
     pub priority: u8,
     pub duration_ms: u64,
     pub payload: Payload,
+}
+
+impl Activity {
+    /// Whether its time waits while the pointer is on it. A code that was
+    /// copied has nothing left to click.
+    pub fn waits(&self) -> bool {
+        self.kind.is_interactive() && !matches!(self.payload, Payload::Code { copied: true, .. })
+    }
 }
 
 /// The settings of a kind after `activities:`; `None` if it is disabled.
@@ -163,6 +208,9 @@ pub fn rules(kind: Kind, config: &Config) -> Option<(u8, u64)> {
         Kind::ShelfAdded => (&a.shelf_added, true, p.media, 1500),
         Kind::Notification => (&a.notification, true, p.notification, ms.notification),
         Kind::PhoneNotification => (&a.phone_notification, true, p.notification, ms.notification),
+        Kind::LoginCode => (&a.login_code, true, p.notification, 10_000),
+        Kind::Screenshot => (&a.screenshot_taken, true, p.notification, 6000),
+        Kind::TimerDone => (&a.timer_done, true, p.warning, 10_000),
         Kind::PhoneLow => (&a.phone_low, true, p.warning, ms.notification),
         // Long enough to look for the phone.
         Kind::PhoneCall => (&a.phone_call, true, p.warning, 10_000),
@@ -199,6 +247,15 @@ struct Running {
     activity: Activity,
     ends_ms: u64,
     order: u64,
+    /// The time it has left once the pointer lets it go.
+    held_ms: Option<u64>,
+}
+
+impl Running {
+    fn remaining(&self, now_ms: u64) -> u64 {
+        let running = self.ends_ms.saturating_sub(now_ms);
+        self.held_ms.unwrap_or(running)
+    }
 }
 
 /// A priority queue of activities. The highest priority shows; among equals the
@@ -217,7 +274,8 @@ impl Scheduler {
 
     /// When [`Scheduler::tick`] next changes something.
     pub fn deadline_ms(&self) -> Option<u64> {
-        self.current.as_ref().map(|running| running.ends_ms)
+        let running = self.current.as_ref()?;
+        running.held_ms.is_none().then_some(running.ends_ms)
     }
 
     /// Queues an activity of `kind` if the config has it enabled.
@@ -256,11 +314,16 @@ impl Scheduler {
             ends_ms: now_ms + duration_ms,
             activity,
             order,
+            held_ms: None,
         };
         match self.current.take() {
             None => self.current = Some(running),
             Some(current) if current.activity.kind == kind => self.current = Some(running),
-            Some(current) if running.activity.priority >= current.activity.priority => {
+            // Nothing takes the place of a popup that is being used.
+            Some(current)
+                if current.held_ms.is_none()
+                    && running.activity.priority >= current.activity.priority =>
+            {
                 self.park(now_ms, current);
                 self.current = Some(running);
             }
@@ -278,7 +341,7 @@ impl Scheduler {
     }
 
     fn park(&mut self, now_ms: u64, running: Running) {
-        let remaining_ms = running.ends_ms.saturating_sub(now_ms);
+        let remaining_ms = running.remaining(now_ms);
         if remaining_ms >= WORTH_RESUMING_MS {
             self.waiting.push(Waiting {
                 activity: running.activity,
@@ -292,9 +355,42 @@ impl Scheduler {
     /// Returns whether what shows changed.
     pub fn tick(&mut self, now_ms: u64) -> bool {
         match &self.current {
-            Some(running) if running.ends_ms <= now_ms => {}
+            Some(running) if running.held_ms.is_none() && running.ends_ms <= now_ms => {}
             _ => return false,
         }
+        self.advance(now_ms);
+        true
+    }
+
+    /// Ends the showing or a waiting activity of `kind` now. Returns whether
+    /// what shows changed.
+    pub fn finish(&mut self, now_ms: u64, kind: Kind) -> bool {
+        self.waiting.retain(|waiting| waiting.activity.kind != kind);
+        let showing = self.current().is_some_and(|a| a.kind == kind);
+        if showing {
+            self.advance(now_ms);
+        }
+        showing
+    }
+
+    /// Stops the time of what shows, or lets it go on with at least
+    /// [`AFTER_HOLD_MS`]. Returns whether that changed the deadline.
+    pub fn hold(&mut self, now_ms: u64, hold: bool) -> bool {
+        let Some(running) = &mut self.current else {
+            return false;
+        };
+        match (hold, running.held_ms) {
+            (true, None) => running.held_ms = Some(running.ends_ms.saturating_sub(now_ms)),
+            (false, Some(left)) => {
+                running.held_ms = None;
+                running.ends_ms = now_ms + left.max(AFTER_HOLD_MS);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn advance(&mut self, now_ms: u64) {
         let next = self
             .waiting
             .iter()
@@ -307,9 +403,9 @@ impl Scheduler {
                 ends_ms: now_ms + waiting.remaining_ms,
                 activity: waiting.activity,
                 order: waiting.order,
+                held_ms: None,
             }
         });
-        true
     }
 
     /// Replaces what the showing or a waiting activity of `kind` shows, without
@@ -364,6 +460,44 @@ mod tests {
         assert_eq!(s.deadline_ms(), Some(6500));
         assert!(s.tick(6500));
         assert_eq!(shown(&s), None);
+    }
+
+    #[test]
+    fn a_held_popup_stays_and_nothing_takes_its_place() {
+        let mut s = Scheduler::default();
+        push(&mut s, 0, Kind::Screenshot, "shot");
+        assert!(s.hold(5000, true));
+        assert!(!s.hold(5000, true));
+        assert_eq!(s.deadline_ms(), None);
+        assert!(!s.tick(60_000));
+        assert!(!push(&mut s, 60_000, Kind::PowerLow, "battery"));
+        assert_eq!(shown(&s), Some("shot"));
+        // A second was left, which is too short to come back to.
+        assert!(s.hold(61_000, false));
+        assert_eq!(s.deadline_ms(), Some(62_500));
+        assert!(s.tick(62_500));
+        assert_eq!(shown(&s), Some("battery"));
+    }
+
+    #[test]
+    fn finishing_ends_one_kind_at_once() {
+        let mut s = Scheduler::default();
+        push(&mut s, 0, Kind::Volume, "volume");
+        push(&mut s, 100, Kind::LoginCode, "code");
+        s.hold(200, true);
+        assert!(s.finish(300, Kind::LoginCode));
+        assert_eq!(shown(&s), Some("volume"));
+        assert!(!s.finish(300, Kind::Screenshot));
+    }
+
+    #[test]
+    fn a_code_stays_out_of_the_log() {
+        let payload = Payload::Code {
+            code: Secret("482913".into()),
+            from: "Bank".into(),
+            copied: false,
+        };
+        assert!(!format!("{payload:?}").contains("482913"));
     }
 
     #[test]

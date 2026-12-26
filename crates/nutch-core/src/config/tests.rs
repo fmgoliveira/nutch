@@ -232,6 +232,7 @@ fn a_view_that_comes_on_its_own_can_be_hidden_and_shown_again() {
             View::Home,
             View::Tray,
             View::Controls,
+            View::Timer,
             View::Phone,
             View::Shelf,
             View::Claude
@@ -279,4 +280,87 @@ fn the_phone_view_comes_with_a_phone() {
     assert_eq!(shown, [View::Home, View::Controls, View::Phone]);
     let hidden = shown_views(&views, &[View::Phone], present(true));
     assert_eq!(hidden, views);
+}
+
+#[test]
+fn the_timer_view_goes_with_its_switch() {
+    let views = [View::Home, View::Controls];
+    let present = |timer| Present {
+        timer,
+        phone: true,
+        ..Present::default()
+    };
+    let shown = shown_views(&views, &[], present(true));
+    let own = [View::Timer, View::Phone];
+    assert_eq!(shown, [&views[..], &own[..]].concat());
+    let off = shown_views(&[View::Timer, View::Home], &[], present(false));
+    assert_eq!(off, [View::Home, View::Phone]);
+    assert!(Config::parse("widgets: { timer: { focus: 0s } }").is_err());
+    let five = "widgets: { timer: { presets: [1m, 2m, 3m, 4m, 5m] } }";
+    assert!(Config::parse(five).is_err());
+}
+
+fn skipped(yaml: &str) -> (Config, Vec<String>) {
+    let (config, skipped) = Config::parse_usable(yaml).unwrap();
+    (config, skipped.into_iter().map(|s| s.key).collect())
+}
+
+#[test]
+fn a_usable_file_is_read_whole() {
+    assert_eq!(
+        Config::parse_usable(EXAMPLE).unwrap(),
+        (Config::parse(EXAMPLE).unwrap(), Vec::new())
+    );
+}
+
+#[test]
+fn a_bad_setting_does_not_take_the_others_with_it() {
+    let (config, keys) = skipped(
+        "monitors: { primary: mine, '*': nowhere }\n\
+         profiles: { mine: { compact: { left: [clock] }, views: [home, nosuch, system] } }\n\
+         appearance: { shape: notch, theme: vapor, offset_top: 99, spacing: 14 }\n\
+         activities: { audio.volume: { enabled: false }, some.day: { enabled: true } }\n\
+         widgets: { claude: { interval: 90s, oldkey: 1 }, future: { enabled: true } }\n\
+         scripts: [ { id: mine, command: x }, { id: clock } ]\n\
+         newer: 1\n",
+    );
+    assert_eq!(
+        keys,
+        [
+            "profiles.mine.views.2",
+            "monitors.*",
+            "appearance.theme",
+            "appearance.offset_top",
+            "activities.some.day",
+            "widgets.claude.oldkey",
+            "widgets.future",
+            "scripts.2",
+            "newer",
+        ]
+    );
+    assert_eq!(config.monitors["primary"], "mine");
+    assert_eq!(config.monitors["*"], "lite");
+    assert_eq!(config.profiles["mine"].views, [View::Home, View::System]);
+    assert_eq!(config.appearance.shape, Shape::Notch);
+    assert_eq!(config.appearance.theme, Theme::Glass);
+    assert_eq!(config.appearance.offset_top, 5.0);
+    assert_eq!(config.appearance.spacing, 14.0);
+    assert_eq!(config.activities.audio_volume.enabled, Some(false));
+    assert_eq!(config.widgets.claude.interval, Dur::secs(90));
+    assert_eq!(config.scripts.len(), 1);
+}
+
+#[test]
+fn a_list_with_nothing_usable_is_the_default_one() {
+    let (config, keys) = skipped("widgets: { timer: { presets: [soon, later], focus: 30m } }");
+    assert_eq!(keys.len(), 2);
+    assert_eq!(config.widgets.timer.presets, Timer::default().presets);
+    assert_eq!(config.widgets.timer.focus, Dur::secs(1800));
+}
+
+#[test]
+fn text_that_is_no_config_is_an_error() {
+    for yaml in ["appearance: [", "just words", "- a\n- b\n"] {
+        assert!(Config::parse_usable(yaml).is_err(), "{yaml}");
+    }
 }
