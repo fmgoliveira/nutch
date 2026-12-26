@@ -1,6 +1,7 @@
 //! The acrylic brush: the host backdrop, blurred and saturated, under the tint
 //! and a tiled noise texture. A theme can cap how bright the backdrop gets and
-//! bend it at the edge (`color.glass.lens`).
+//! bend it at the edge (`color.glass.lens`), for which it takes the sharp picture
+//! of `live` where Windows gives one.
 
 use nutch_core::surface::{LensStep, lens_steps, noise_tile, saturation_matrix};
 use nutch_core::tokens::{self, Glass};
@@ -21,6 +22,7 @@ use windows::core::{HSTRING, Interface, Result, h};
 
 use crate::effect;
 use crate::graphics::{self, Graphics};
+use crate::live::Picture;
 
 const NOISE_SIDE: u32 = 128;
 
@@ -78,6 +80,10 @@ pub fn noise_surface(graphics: &Graphics) -> Result<CompositionDrawingSurface> {
 pub struct Material {
     pub brush: CompositionBrush,
     pub lens: Vec<LensBrush>,
+    /// The plain glass over the host backdrop, for what lies beside the island.
+    pub beside: CompositionBrush,
+    /// What `brush` and `lens` show, unless that is the host backdrop.
+    pub picture: Option<Picture>,
 }
 
 /// One step of the lens. Its `lens.TransformMatrix` pulls the backdrop in.
@@ -87,11 +93,13 @@ pub struct LensBrush {
 }
 
 /// Builds the glass for a monitor at `scale`. The window must have
-/// `DWMWA_USE_HOSTBACKDROPBRUSH` set.
+/// `DWMWA_USE_HOSTBACKDROPBRUSH` set. With a `picture` the glass shows that
+/// instead; whoever draws it keeps its surface on the island.
 pub fn acrylic(
     compositor: &Compositor,
     noise: &CompositionDrawingSurface,
     scale: f32,
+    picture: Option<Picture>,
 ) -> Result<Material> {
     let glass = tokens::get().color.glass.clone();
     let factory = factory(
@@ -99,15 +107,29 @@ pub fn acrylic(
         &finish(&glass, blurred(&glass, scale)?, glass.ceiling)?,
         &[],
     )?;
-    let brush = connect(compositor, &factory, noise)?.cast()?;
+    let host = compositor.CreateHostBackdropBrush()?.cast()?;
+    let beside: CompositionBrush = connect(compositor, &factory, noise, &host)?.cast()?;
+    let (behind, brush) = match &picture {
+        Some(picture) => {
+            let behind: CompositionBrush = picture.brush(compositor)?.cast()?;
+            let brush = connect(compositor, &factory, noise, &behind)?.cast()?;
+            (behind, brush)
+        }
+        None => (host, beside.clone()),
+    };
     let lens = lens_steps(&glass)
         .into_iter()
-        .map(|step| lens_brush(compositor, noise, scale, &glass, step))
+        .map(|step| lens_brush(compositor, noise, &behind, scale, &glass, step))
         .collect::<Result<Vec<_>>>()
         // The glass is whole without it, only flat.
         .inspect_err(|err| log::warn!("the glass has no lens: {err}"))
         .unwrap_or_default();
-    Ok(Material { brush, lens })
+    Ok(Material {
+        brush,
+        lens,
+        beside,
+        picture,
+    })
 }
 
 fn source(name: &HSTRING) -> Result<IGraphicsEffectSource> {
@@ -121,6 +143,7 @@ fn blurred(glass: &Glass, scale: f32) -> Result<IGraphicsEffectSource> {
 fn lens_brush(
     compositor: &Compositor,
     noise: &CompositionDrawingSurface,
+    behind: &CompositionBrush,
     scale: f32,
     glass: &Glass,
     step: LensStep,
@@ -133,7 +156,7 @@ fn lens_brush(
         &["lens.TransformMatrix"],
     )?;
     Ok(LensBrush {
-        brush: connect(compositor, &factory, noise)?,
+        brush: connect(compositor, &factory, noise, behind)?,
         step,
     })
 }
@@ -181,14 +204,15 @@ fn factory(
     Ok(factory)
 }
 
-/// A brush of `factory` over the host backdrop and the noise.
+/// A brush of `factory` over what is `behind` and the noise.
 fn connect(
     compositor: &Compositor,
     factory: &CompositionEffectFactory,
     noise: &CompositionDrawingSurface,
+    behind: &CompositionBrush,
 ) -> Result<CompositionEffectBrush> {
     let brush = factory.CreateBrush()?;
-    brush.SetSourceParameter(h!("backdrop"), &compositor.CreateHostBackdropBrush()?)?;
+    brush.SetSourceParameter(h!("backdrop"), behind)?;
 
     let grain_brush = compositor.CreateSurfaceBrushWithSurface(noise)?;
     // One noise texel per screen pixel.

@@ -5,7 +5,8 @@ use windows::Graphics::DirectX::{DirectXAlphaMode, DirectXPixelFormat};
 use windows::UI::Composition::{CompositionDrawingSurface, CompositionGraphicsDevice, Compositor};
 use windows::Win32::Foundation::{HMODULE, POINT};
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1CreateFactory, ID2D1DeviceContext, ID2D1Factory1,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1CreateFactory, ID2D1Device, ID2D1DeviceContext,
+    ID2D1Factory1,
 };
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D11::{
@@ -24,17 +25,7 @@ pub struct Graphics {
 
 impl Graphics {
     pub fn new(compositor: &Compositor) -> Result<Self> {
-        // The software rasterizer draws these few small surfaces just as well
-        // and keeps the vendor's user-mode driver out of the process.
-        let d3d =
-            create_d3d(D3D_DRIVER_TYPE_WARP).or_else(|_| create_d3d(D3D_DRIVER_TYPE_HARDWARE))?;
-        let dxgi: IDXGIDevice = d3d.cast()?;
-        // SAFETY: plain factory creation; the DXGI device is valid.
-        let d2d = unsafe {
-            let factory: ID2D1Factory1 =
-                D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-            factory.CreateDevice(&dxgi)?
-        };
+        let (d3d, d2d) = devices()?;
         let interop: ICompositorInterop = compositor.cast()?;
         // SAFETY: the Direct2D device is valid; Composition keeps a reference.
         let device = unsafe { interop.CreateGraphicsDevice(&d2d)? };
@@ -61,6 +52,24 @@ impl Graphics {
             DirectXAlphaMode::Premultiplied,
         )
     }
+}
+
+fn devices() -> Result<(ID3D11Device, ID2D1Device)> {
+    // The software rasterizer draws these few small surfaces just as well and
+    // keeps the vendor's user-mode driver out of the process.
+    let d3d = create_d3d(D3D_DRIVER_TYPE_WARP).or_else(|_| create_d3d(D3D_DRIVER_TYPE_HARDWARE))?;
+    let dxgi: IDXGIDevice = d3d.cast()?;
+    // SAFETY: plain factory creation; the DXGI device is valid.
+    let d2d = unsafe {
+        let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+        factory.CreateDevice(&dxgi)?
+    };
+    Ok((d3d, d2d))
+}
+
+/// A Direct2D device of its own, for whoever only needs to name one.
+pub(crate) fn direct2d() -> Result<ID2D1Device> {
+    devices().map(|(_, d2d)| d2d)
 }
 
 fn create_d3d(driver: windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE) -> Result<ID3D11Device> {

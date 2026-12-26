@@ -33,6 +33,7 @@ mod pick_files;
 mod power_actions;
 mod providers;
 mod session;
+mod sharp;
 mod shelf_files;
 mod system;
 mod text_input;

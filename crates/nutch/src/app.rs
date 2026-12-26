@@ -82,6 +82,7 @@ use crate::open_app;
 use crate::paint::Paint;
 use crate::power_actions;
 use crate::providers::{self, Commands};
+use crate::sharp;
 use crate::shelf_files;
 use crate::system;
 use crate::text_input::TextInput;
@@ -330,6 +331,9 @@ impl App {
             self.watch_expanded();
             return;
         }
+        if let Some(compositor) = sharp::other_compositor(&self.compositor) {
+            self.compositor = compositor;
+        }
         self.paint = Paint::new(&self.compositor, &self.controller)
             .inspect_err(|err| log::warn!("no drawing device, using solid: {err}"))
             .ok();
@@ -363,6 +367,7 @@ impl App {
                 Err(err) => log::error!("no island on {:?}: {err}", monitor.rect),
             }
         }
+        sharp::survived();
         self.watch_expanded();
         self.refresh();
         self.update_fullscreen();

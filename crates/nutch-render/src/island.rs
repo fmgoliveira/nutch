@@ -34,6 +34,7 @@ use windows_numerics::{Vector2, Vector3};
 
 use crate::flare;
 use crate::glass::{LensBrush, Material};
+use crate::live::Picture;
 
 pub struct Island {
     root: ContainerVisual,
@@ -48,6 +49,11 @@ pub struct Island {
     /// Empty when the effect could not be built.
     /// With a lens, also its steps.
     acrylic: Vec<SpriteVisual>,
+    /// What the acrylic shows, if it is not the host backdrop; let go of while
+    /// the island is hidden or solid.
+    picture: Option<Picture>,
+    shown: std::cell::Cell<bool>,
+    glassy: std::cell::Cell<bool>,
     tint: CompositionColorBrush,
     /// The hairline stroke.
     stroke: CompositionColorBrush,
@@ -69,7 +75,7 @@ impl Island {
         scale: f32,
         target: Target,
         variant: Variant,
-        glass: Option<&Material>,
+        mut glass: Option<Material>,
     ) -> Result<Self> {
         let layout = shape::layout(target, variant, canvas_width, scale);
 
@@ -117,7 +123,10 @@ impl Island {
         let children = body.Children()?;
         children.InsertAtTop(&surface)?;
         let mut acrylic = Vec::new();
-        if let Some(glass) = glass {
+        if let Some(glass) = &glass {
+            if let Some(picture) = &glass.picture {
+                follow(compositor, picture, &root, &body)?;
+            }
             acrylic = glass_sprites(compositor, &clip_geometry, &body, glass, scale)
                 .inspect_err(|err| log::warn!("the glass has no lens: {err}"))
                 .or_else(|_| {
@@ -137,7 +146,7 @@ impl Island {
         children.InsertAtTop(&content)?;
 
         let brushes: Vec<&CompositionBrush> = std::iter::once(&fill)
-            .chain(glass.map(|glass| &glass.brush))
+            .chain(glass.as_ref().map(|glass| &glass.beside))
             .chain(std::iter::once(&tint_brush))
             .collect();
         let mut flares = Vec::new();
@@ -173,6 +182,9 @@ impl Island {
             flares,
             clip_geometry,
             acrylic,
+            picture: glass.as_mut().and_then(|glass| glass.picture.take()),
+            shown: std::cell::Cell::new(true),
+            glassy: std::cell::Cell::new(true),
             tint,
             stroke,
             springs,
@@ -205,8 +217,18 @@ impl Island {
 
     /// Whether the island is drawn at all.
     pub fn set_shown(&self, shown: bool) -> Result<()> {
+        self.shown.set(shown);
+        self.need_picture()?;
         crate::anim::stop(&self.root, "Opacity")?;
         self.root.SetOpacity(if shown { 1.0 } else { 0.0 })
+    }
+
+    /// Has DWM draw what is behind only while that shows.
+    fn need_picture(&self) -> Result<()> {
+        match &self.picture {
+            Some(picture) => picture.show(self.shown.get() && self.glassy.get()),
+            None => Ok(()),
+        }
     }
 
     /// Fades the whole island to `opacity` (ghost mode, and back).
@@ -374,6 +396,9 @@ impl Island {
             return Ok(());
         };
         let opacity = if on { 1.0 } else { 0.0 };
+        // While it fades out it still shows; the next change lets go of it.
+        self.glassy.set(on || animate);
+        self.need_picture()?;
         if !animate {
             return self
                 .acrylic
@@ -509,6 +534,32 @@ fn clipped_sprite(
     Ok(sprite)
 }
 
+/// Keeps what the picture gives the glass on the island's own place, wherever
+/// that is in the window.
+fn follow(
+    compositor: &Compositor,
+    picture: &Picture,
+    root: &ContainerVisual,
+    body: &ContainerVisual,
+) -> Result<()> {
+    let (root, body): (CompositionObject, CompositionObject) = (root.cast()?, body.cast()?);
+    let both = [("root", &root), ("body", &body)];
+    bind(
+        compositor,
+        &picture.surface,
+        h!("SourceOffset"),
+        "Vector2(root.Offset.X + body.Offset.X, root.Offset.Y + body.Offset.Y)",
+        &both,
+    )?;
+    bind(
+        compositor,
+        &picture.surface,
+        h!("SourceSize"),
+        "Vector2(Ceil(body.Size.X), Ceil(body.Size.Y))",
+        &both[1..],
+    )
+}
+
 /// The rounded rectangle `inset` pixels inside the body, following it.
 fn inset_geometry(
     compositor: &Compositor,
@@ -533,6 +584,41 @@ fn inset_geometry(
     Ok(geometry)
 }
 
+/// How much of its lens an island has room for: no more than a third of its
+/// shorter side, so that a clear middle is left on a thin one.
+const ROOM: &str = "Min(Min(body.Size.X, body.Size.Y) / (3 * width), 1)";
+
+/// The rounded rectangle one ring of the lens fills, `inset` pixels inside the
+/// body where there is room for all of it.
+fn lens_geometry(
+    compositor: &Compositor,
+    clip: &CompositionRoundedRectangleGeometry,
+    body: &ContainerVisual,
+    inset: f32,
+    width: f32,
+) -> Result<CompositionRoundedRectangleGeometry> {
+    let geometry = compositor.CreateRoundedRectangleGeometry()?;
+    for (property, expression) in [
+        (h!("Offset"), format!("Vector2(1, 1) * (i * {ROOM})")),
+        (
+            h!("Size"),
+            format!("Max(body.Size - Vector2(2, 2) * (i * {ROOM}), Vector2(0, 0))"),
+        ),
+        (
+            h!("CornerRadius"),
+            format!("Max(clip.CornerRadius - Vector2(1, 1) * (i * {ROOM}), Vector2(0, 0))"),
+        ),
+    ] {
+        let animation = compositor.CreateExpressionAnimationWithExpression(&expression.into())?;
+        animation.SetReferenceParameter(h!("body"), body)?;
+        animation.SetReferenceParameter(h!("clip"), clip)?;
+        animation.SetScalarParameter(h!("i"), inset)?;
+        animation.SetScalarParameter(h!("width"), width)?;
+        geometry.StartAnimation(property, &animation)?;
+    }
+    Ok(geometry)
+}
+
 /// The glass, bottom first: each step of the lens fills the shape a little
 /// further in and covers the middle of the one before, and the plain glass
 /// covers the rest. What shows of each step is a narrow ring.
@@ -546,25 +632,28 @@ fn glass_sprites(
     if glass.lens.is_empty() {
         return Ok(vec![clipped_sprite(compositor, clip, &glass.brush)?]);
     }
+    let width = tokens::get().color.glass.lens.width * scale;
+    // Scales the backdrop around the middle, so that what shows at the edge is
+    // what lies `pull` pixels further in. Never more than doubled.
+    let along = |side: &str| format!("Max(1 - 2 * pull * {ROOM} / Max(body.Size.{side}, 1), 0.5)");
+    let (x, y) = (along("X"), along("Y"));
+    let bend = format!(
+        "Matrix3x2(1 / {x}, 0, 0, 1 / {y}, \
+         body.Size.X / 2 * (1 - 1 / {x}), body.Size.Y / 2 * (1 - 1 / {y}))"
+    );
     let mut sprites = Vec::with_capacity(glass.lens.len() + 1);
     for LensBrush { brush, step } in &glass.lens {
-        // Scales the backdrop around the middle, so that what shows at the edge
-        // is what lies `pull` pixels further in. Never more than doubled.
-        let bend = compositor.CreateExpressionAnimationWithExpression(h!("Matrix3x2(\
-                1 / Max(1 - 2 * pull / Max(body.Size.X, 1), 0.5), 0, \
-                0, 1 / Max(1 - 2 * pull / Max(body.Size.Y, 1), 0.5), \
-                body.Size.X / 2 * (1 - 1 / Max(1 - 2 * pull / Max(body.Size.X, 1), 0.5)), \
-                body.Size.Y / 2 * (1 - 1 / Max(1 - 2 * pull / Max(body.Size.Y, 1), 0.5)))"))?;
-        bend.SetReferenceParameter(h!("body"), body)?;
-        bend.SetScalarParameter(h!("pull"), step.pull * scale)?;
+        let animation = compositor.CreateExpressionAnimationWithExpression(&(&bend).into())?;
+        animation.SetReferenceParameter(h!("body"), body)?;
+        animation.SetScalarParameter(h!("pull"), step.pull * scale)?;
+        animation.SetScalarParameter(h!("width"), width)?;
         brush
             .Properties()?
-            .StartAnimation(h!("lens.TransformMatrix"), &bend)?;
-        let shape = inset_geometry(compositor, clip, body, step.inset * scale)?;
+            .StartAnimation(h!("lens.TransformMatrix"), &animation)?;
+        let shape = lens_geometry(compositor, clip, body, step.inset * scale, width)?;
         sprites.push(clipped_sprite(compositor, &shape, &brush.cast()?)?);
     }
-    let width = tokens::get().color.glass.lens.width * scale;
-    let middle = inset_geometry(compositor, clip, body, width)?;
+    let middle = lens_geometry(compositor, clip, body, width, width)?;
     sprites.push(clipped_sprite(compositor, &middle, &glass.brush)?);
     Ok(sprites)
 }
