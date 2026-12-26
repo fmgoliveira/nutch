@@ -304,6 +304,43 @@ impl App {
         self.started.elapsed().as_millis() as u64
     }
 
+    /// Fills `islands` and what they draw with.
+    fn make_islands(&mut self) {
+        self.paint = Paint::new(&self.compositor, &self.controller)
+            .inspect_err(|err| log::warn!("no drawing device, using solid: {err}"))
+            .ok();
+        self.own_accent = Rgb::parse(&self.config.appearance.accent)
+            .or_else(system::accent)
+            .unwrap_or(tokens::get().color.ink.primary);
+        self.accent = self.wanted_accent();
+        self.paint_accent(None);
+        for monitor in monitors::enumerate() {
+            let shared = self.paint.as_ref().map(|paint| Shared {
+                compositor: &self.compositor,
+                paint,
+                config: &self.config,
+                store: &self.store,
+                accent: self.accent,
+            });
+            match IslandWindow::new(
+                &self.compositor,
+                &monitor,
+                self.islands.len(),
+                &self.controller,
+                self.look,
+                &self.config,
+                shared.as_ref(),
+                self.views.get(&monitor.device).copied().unwrap_or(0),
+            ) {
+                Ok(island) => {
+                    log::info!("island on {:?} at {} dpi", monitor.rect, monitor.dpi);
+                    self.islands.push(island);
+                }
+                Err(err) => log::error!("no island on {:?}: {err}", monitor.rect),
+            }
+        }
+    }
+
     /// Replaces every island window with a fresh one for the current monitors.
     fn rebuild(&mut self) {
         self.close_menu();
@@ -340,37 +377,18 @@ impl App {
         if let Some(compositor) = sharp::other_compositor(&self.compositor) {
             self.compositor = compositor;
         }
-        self.paint = Paint::new(&self.compositor, &self.controller)
-            .inspect_err(|err| log::warn!("no drawing device, using solid: {err}"))
-            .ok();
-        self.own_accent = Rgb::parse(&self.config.appearance.accent)
-            .or_else(system::accent)
-            .unwrap_or(tokens::get().color.ink.primary);
-        self.accent = self.wanted_accent();
-        self.paint_accent(None);
-        for monitor in monitors::enumerate() {
-            let shared = self.paint.as_ref().map(|paint| Shared {
-                compositor: &self.compositor,
-                paint,
-                config: &self.config,
-                store: &self.store,
-                accent: self.accent,
-            });
-            match IslandWindow::new(
-                &self.compositor,
-                &monitor,
-                self.islands.len(),
-                &self.controller,
-                self.look,
-                &self.config,
-                shared.as_ref(),
-                self.views.get(&monitor.device).copied().unwrap_or(0),
-            ) {
-                Ok(island) => {
-                    log::info!("island on {:?} at {} dpi", monitor.rect, monitor.dpi);
-                    self.islands.push(island);
+        self.make_islands();
+        if sharp::failed(&self.compositor, &self.islands) {
+            // On that compositor the blurred backdrop does not keep up with the
+            // windows behind it, so the glass falls back on an ordinary one.
+            match Compositor::new() {
+                Ok(compositor) => {
+                    self.islands.clear();
+                    self.paint = None;
+                    self.compositor = compositor;
+                    self.make_islands();
                 }
-                Err(err) => log::error!("no island on {:?}: {err}", monitor.rect),
+                Err(err) => log::warn!("keeping the compositor: {err}"),
             }
         }
         sharp::survived();

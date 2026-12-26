@@ -124,16 +124,17 @@ impl Island {
         let children = body.Children()?;
         children.InsertAtTop(&surface)?;
         let mut acrylic = Vec::new();
-        if let Some(glass) = &glass {
-            if let Some(sharp) = &glass.sharp {
-                follow(compositor, &sharp.picture, &root, &body)?;
-            }
-            acrylic = glass_sprites(compositor, &clip_geometry, &body, glass, scale)
-                .inspect_err(|err| log::warn!("the glass has no lens: {err}"))
-                .or_else(|_| {
-                    clipped_sprite(compositor, &clip_geometry, &glass.brush)
-                        .map(|sprite| vec![sprite])
-                })?;
+        if let Some(glass) = &mut glass {
+            acrylic = match glass_sprites(compositor, &clip_geometry, (&root, &body), glass, scale)
+            {
+                Ok(sprites) => sprites,
+                Err(err) => {
+                    log::warn!("the glass has no lens: {err}");
+                    // Not shown, so not kept; `has_picture` tells.
+                    glass.sharp = None;
+                    vec![clipped_sprite(compositor, &clip_geometry, &glass.brush)?]
+                }
+            };
             for sprite in &acrylic {
                 sprite.SetOpacity(0.0)?;
                 children.InsertAtTop(sprite)?;
@@ -540,6 +541,7 @@ fn bind<T: Interface>(
     object
         .cast::<CompositionObject>()?
         .StartAnimation(property, &animation)
+        .inspect_err(|err| log::warn!("{property} = {expression}: {err}"))
 }
 
 /// Keeps `body` horizontally centered while its width springs.
@@ -647,7 +649,9 @@ fn lens_geometry(
         animation.SetReferenceParameter(h!("clip"), clip)?;
         animation.SetScalarParameter(h!("i"), inset)?;
         animation.SetScalarParameter(h!("width"), width)?;
-        geometry.StartAnimation(property, &animation)?;
+        geometry
+            .StartAnimation(property, &animation)
+            .inspect_err(|err| log::warn!("lens, {property}: {err}"))?;
     }
     Ok(geometry)
 }
@@ -658,11 +662,12 @@ fn lens_geometry(
 fn glass_sprites(
     compositor: &Compositor,
     clip: &CompositionRoundedRectangleGeometry,
-    body: &ContainerVisual,
+    (root, body): (&ContainerVisual, &ContainerVisual),
     glass: &Material,
     scale: f32,
 ) -> Result<Vec<SpriteVisual>> {
     if let Some(sharp) = &glass.sharp {
+        follow(compositor, &sharp.picture, root, body)?;
         return sharp_sprites(compositor, clip, body, sharp, scale);
     }
     if glass.lens.is_empty() {
@@ -730,15 +735,21 @@ fn sharp_sprites(
         brush.SetHorizontalAlignmentRatio(0.0)?;
         brush.SetVerticalAlignmentRatio(0.0)?;
         if pull > 0.0 {
-            for (property, expression) in
-                [(h!("CenterPoint"), "body.Size / 2"), (h!("Scale"), &*grown)]
-            {
+            for (property, expression) in [
+                (
+                    h!("CenterPoint"),
+                    "Vector2(body.Size.X / 2, body.Size.Y / 2)",
+                ),
+                (h!("Scale"), &*grown),
+            ] {
                 let animation =
                     compositor.CreateExpressionAnimationWithExpression(&expression.into())?;
                 animation.SetReferenceParameter(h!("body"), body)?;
                 animation.SetScalarParameter(h!("pull"), pull)?;
                 animation.SetScalarParameter(h!("width"), width)?;
-                brush.StartAnimation(property, &animation)?;
+                brush
+                    .StartAnimation(property, &animation)
+                    .inspect_err(|err| log::warn!("lens, {property}: {err}"))?;
             }
         }
         clipped_sprite(compositor, shape, &brush.cast()?)

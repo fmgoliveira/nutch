@@ -7,6 +7,7 @@
 //! library or Nutch itself has changed.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
 
 use nutch_core::geometry::Rect;
@@ -15,6 +16,8 @@ use nutch_core::tokens;
 use nutch_render::live::{self, Picture};
 use windows::UI::Composition::Compositor;
 use windows::Win32::Foundation::HWND;
+
+use crate::island_window::IslandWindow;
 
 fn note() -> Option<PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA")?;
@@ -31,10 +34,24 @@ fn versions() -> Option<String> {
     Some(format!("{nutch} {} {}", file.len(), changed.as_secs()))
 }
 
+/// It did not work out: the blurred backdrop serves until the next start.
+static REFUSED: AtomicBool = AtomicBool::new(false);
+
+/// Whether an island on a compositor for live pictures ended up without one.
+pub fn failed(compositor: &Compositor, islands: &[IslandWindow]) -> bool {
+    let failed =
+        live::fits(compositor) && islands.iter().any(|island| !island.island.has_picture());
+    if failed {
+        log::warn!("the glass shows the blurred backdrop instead");
+        REFUSED.store(true, Ordering::Relaxed);
+    }
+    failed
+}
+
 /// Whether the theme bends what is behind it.
 fn wanted() -> bool {
     let glass = &tokens::get().color.glass;
-    !glass.opaque && !lens_steps(glass).is_empty()
+    !REFUSED.load(Ordering::Relaxed) && !glass.opaque && !lens_steps(glass).is_empty()
 }
 
 /// The compositor the theme needs, when `now` is not of that kind.
