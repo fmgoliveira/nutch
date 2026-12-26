@@ -23,6 +23,13 @@ pub struct TextInput {
 
 impl TextInput {
     pub fn new() -> Result<Self> {
+        // On a debug stage the keyboard stays where it is.
+        let stage = crate::monitors::stage().is_some();
+        let style = if stage {
+            WS_POPUP
+        } else {
+            WS_POPUP | WS_VISIBLE
+        };
         // SAFETY: a window of a built-in class with static names; it is
         // destroyed on drop. The click that asked for it lets this process
         // take the foreground.
@@ -32,7 +39,7 @@ impl TextInput {
                 WS_EX_TOOLWINDOW,
                 w!("STATIC"),
                 w!("Nutch input"),
-                WS_POPUP | WS_VISIBLE,
+                style,
                 -32000,
                 -32000,
                 1,
@@ -42,6 +49,9 @@ impl TextInput {
                 None,
                 None,
             )?;
+            if stage {
+                return Ok(Self { window, previous });
+            }
             if !SetForegroundWindow(window).as_bool() {
                 log::debug!("the input window was not given the foreground");
             }
@@ -56,13 +66,16 @@ impl TextInput {
 
     /// Whether some other window has the keyboard now.
     pub fn lost(&self) -> bool {
+        if crate::monitors::stage().is_some() {
+            return false;
+        }
         // SAFETY: no preconditions.
         unsafe { GetForegroundWindow() != self.window }
     }
 
     /// Closes it and, if it still had the keyboard, hands that back.
     pub fn close(self) {
-        if !self.lost() {
+        if !self.lost() && crate::monitors::stage().is_none() {
             // SAFETY: fails harmlessly if the window has gone since.
             let _ = unsafe { SetForegroundWindow(self.previous) };
         }

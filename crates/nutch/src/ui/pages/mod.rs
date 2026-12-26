@@ -15,6 +15,7 @@ mod sheet;
 pub mod shelf;
 mod system;
 mod tile;
+mod timer;
 pub mod tray;
 mod weather;
 
@@ -25,6 +26,7 @@ use windows::UI::Composition::{ContainerVisual, Visual};
 use windows::core::Result;
 
 use super::Ctx;
+use super::touch::Spot;
 
 /// One expanded view.
 pub trait Page {
@@ -90,6 +92,12 @@ pub trait Page {
     /// Where the pointer rests over the page, or `None` once it has left.
     fn hover(&mut self, _at: Option<(f32, f32)>) {}
 
+    /// The button, row or card at `(x, y)`, for the glass to answer the pointer
+    /// (see [`super::touch`]). A slider answers by itself.
+    fn touch(&self, _ctx: &Ctx, _x: f32, _y: f32) -> Option<Spot> {
+        None
+    }
+
     /// The wheel over something that takes it for itself, such as a slider.
     fn wheel(&mut self, _ctx: &Ctx, _x: f32, _y: f32, _delta: i32) -> Option<Action> {
         None
@@ -110,5 +118,6 @@ pub fn create(ctx: &Ctx, view: View) -> Result<Box<dyn Page>> {
         View::Phone => Box::new(phone::Phone::new(ctx)?),
         View::Shelf => Box::new(shelf::Shelf::new(ctx)?),
         View::Apps => Box::new(apps::Apps::new(ctx)?),
+        View::Timer => Box::new(timer::Timer::new(ctx)?),
     })
 }

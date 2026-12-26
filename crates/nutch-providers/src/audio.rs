@@ -25,6 +25,7 @@ use windows::Win32::System::Com::{
 use windows::core::{GUID, PCWSTR, PWSTR, implement};
 
 use crate::calls;
+use crate::mixer::Mixer;
 use crate::policy;
 use crate::privacy::Users;
 
@@ -46,6 +47,11 @@ pub enum Command {
     SetDefault(String),
     /// Mutes the microphones the call captures from.
     SetCallMute(bool),
+    /// Follow the volumes of the apps, or stop.
+    WatchApps(bool),
+    /// The volume of an app by its key, 0 to 100.
+    SetAppVolume(String, u8),
+    SetAppMute(String, bool),
 }
 
 pub(crate) enum Signal {
@@ -55,6 +61,8 @@ pub(crate) enum Signal {
     Sessions,
     /// A default device changed.
     Devices,
+    /// An app's session came, went or changed.
+    Apps,
     Command(Command),
     Stop,
 }
@@ -326,7 +334,25 @@ fn run(
         watch.devices(&enumerator);
     }
     let mut last_call = None;
+    // Whether the volumes of the apps are followed, and what was told of them.
+    let mut watching = false;
+    let mut mixer = None;
+    let mut last_apps = None;
+    let open_mixer = || {
+        Mixer::open(&enumerator, signals)
+            .inspect_err(|err| log::warn!("app volumes: {err}"))
+            .ok()
+    };
     loop {
+        if watching {
+            let apps = mixer.as_ref().map(Mixer::apps).unwrap_or_default();
+            if last_apps.as_ref() != Some(&apps) {
+                last_apps = Some(apps.clone());
+                if tx.send(Msg::AppVolumes(apps)).is_err() {
+                    break;
+                }
+            }
+        }
         if let Some(watch) = &mut watch {
             let call = watch.state(Instant::now());
             if let Some((ended, length)) = watch.ended.take()
@@ -388,6 +414,16 @@ fn run(
                 output = open(eRender);
                 input = open(eCapture);
                 switched = true;
+                if watching {
+                    // The old one is unregistered before the new one opens.
+                    drop(mixer.take());
+                    mixer = open_mixer();
+                }
+            }
+            Ok(Signal::Apps) => {
+                if let Some(mixer) = &mut mixer {
+                    mixer.sessions();
+                }
             }
             Ok(Signal::Command(command)) => match command {
                 Command::SetVolume(mut percent) => {
@@ -433,6 +469,39 @@ fn run(
                 Command::SetCallMute(muted) => {
                     if let Some(watch) = &mut watch {
                         watch.set_mute(muted);
+                    }
+                }
+                Command::WatchApps(on) => {
+                    watching = on;
+                    mixer = None;
+                    last_apps = None;
+                    if on {
+                        mixer = open_mixer();
+                    }
+                }
+                Command::SetAppVolume(key, mut percent) => {
+                    // A dragged slider sends more than Windows needs.
+                    for signal in receiver.try_iter() {
+                        match signal {
+                            Signal::Command(Command::SetAppVolume(other, newer))
+                                if other == key =>
+                            {
+                                percent = newer;
+                            }
+                            Signal::Changed => {}
+                            other => {
+                                queued = Some(other);
+                                break;
+                            }
+                        }
+                    }
+                    if let Some(mixer) = &mixer {
+                        mixer.set_percent(&key, percent);
+                    }
+                }
+                Command::SetAppMute(key, muted) => {
+                    if let Some(mixer) = &mixer {
+                        mixer.set_mute(&key, muted);
                     }
                 }
             },

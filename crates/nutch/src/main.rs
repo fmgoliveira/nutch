@@ -4,6 +4,7 @@
 mod app;
 mod bus;
 mod config_boot;
+mod crash;
 #[cfg(debug_assertions)]
 mod debug_keys;
 #[cfg(debug_assertions)]
@@ -74,13 +75,20 @@ fn main() {
         return;
     }
 
+    crash::wait_for_crashed();
+
     // A second launch hands over to the running one. The guard lives as long
     // as this process runs the island.
-    // A debug build can be told to run beside another, to look at it.
+    // A debug build can be told to run beside another, to look at it. It neither
+    // claims the place nor asks the running one for its settings.
     let beside = cfg!(debug_assertions) && std::env::var_os("NUTCH_SECOND").is_some();
-    let _instance = match instance::claim() {
-        None if !beside => return,
-        instance => instance,
+    let _instance = if beside {
+        None
+    } else {
+        let Some(instance) = instance::claim() else {
+            return;
+        };
+        Some(instance)
     };
 
     // A missing log file must not stop the island from starting.
@@ -88,12 +96,15 @@ fn main() {
         eprintln!("nutch: logging disabled: {err}");
     }
     log::info!("nutch {} starting", env!("CARGO_PKG_VERSION"));
+    crash::watch();
     match package() {
         Some(name) => log::info!("package identity: {name}"),
         None => log::info!("no package identity (see tools/dev-cert.ps1)"),
     }
-    if let Err(err) = app::run(config_boot::load()) {
+    let (config, config_error) = config_boot::load();
+    if let Err(err) = app::run(config, config_error) {
         log::error!("nutch stopped: {err}");
+        crash::restart();
         std::process::exit(1);
     }
 }

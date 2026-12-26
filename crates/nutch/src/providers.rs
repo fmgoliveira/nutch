@@ -10,8 +10,8 @@ use nutch_core::tokens;
 use crate::ui::pages::{inbox, tray as tray_view};
 use nutch_providers::{
     apps, audio, bluetooth, brightness, claude, disk, dnd, glazewm, gpu, hooks, komorebi, media,
-    network, notifications, power, privacy, scripts, stats, traffic, tray, updates, weather,
-    wyndow,
+    network, notifications, power, privacy, screenshots, scripts, self_update, stats, traffic,
+    tray, updates, weather, wyndow,
 };
 
 /// `docs/DESIGN.md#expanded-views`: album art in the Home view.
@@ -51,6 +51,7 @@ pub struct Commands {
     pub dnd: Option<dnd::Commands>,
     pub notifications: Option<notifications::Commands>,
     pub updates: Option<updates::Commands>,
+    pub self_update: Option<self_update::Commands>,
 }
 
 /// Starts a polled provider, which waits until the screen asks for it.
@@ -183,6 +184,12 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         start(host, Box::new(provider), tx, config);
         commands.updates = Some(handle);
     }
+    // A debug build has nothing to be replaced with.
+    if config.widgets.updates.nutch.enabled && !cfg!(debug_assertions) {
+        let (provider, handle) = self_update::SelfUpdate::new();
+        start(host, Box::new(provider), tx, config);
+        commands.self_update = Some(handle);
+    }
     // Popups for notifications stay away while Do not disturb is on.
     if (has_view(config, View::Tray) || controls) && config.widgets.tray.hook {
         let side = (tray_view::ICON * scale).round() as u32;
@@ -195,10 +202,17 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         let provider = apps::AppsProvider::new(side);
         start_idle(host, Box::new(provider), tx, config);
     }
-    if toggle("dnd") || inbox {
+    let focus = config.widgets.timer.enabled && config.widgets.timer.focus_dnd;
+    if toggle("dnd") || inbox || focus {
         let (provider, handle) = dnd::DndProvider::new();
         start(host, Box::new(provider), tx, config);
         commands.dnd = Some(handle);
+    }
+    let shots = &config.activities.screenshot_taken;
+    if config.widgets.screenshots.enabled && shots.enabled.unwrap_or(true) {
+        let side = (crate::ui::activity::SHOT * scale).round() as u32;
+        let provider = screenshots::ScreenshotsProvider::new(side);
+        start(host, Box::new(provider), tx, config);
     }
     let activities = &config.activities;
     if controls
@@ -217,8 +231,13 @@ pub fn restart(host: &mut Host, tx: &Sender<Msg>, config: &ProviderConfig, scale
         start(host, Box::new(provider), tx, config);
     }
     if controls || activities.display_brightness.enabled.unwrap_or(true) {
-        let (provider, handle) = brightness::BrightnessProvider::new();
-        start(host, Box::new(provider), tx, config);
+        // Monitors over DDC/CI are only asked about where a slider shows them.
+        let sliders = &config.widgets.controls.sliders;
+        let slider = controls && sliders.iter().any(|name| name == "brightness");
+        let (provider, handle) = brightness::BrightnessProvider::new(slider);
+        // Started idle: the monitors are read while the view is looked at.
+        // The panel's events come either way.
+        start_idle(host, Box::new(provider), tx, config);
         commands.brightness = Some(handle);
     }
     let activities = &config.activities;

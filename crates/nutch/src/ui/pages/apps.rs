@@ -19,6 +19,7 @@ use windows::core::Result;
 
 use super::Page;
 use crate::ui::parts::glyph;
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container, jump, place};
 
 const EMPTY: char = '\u{E7C4}';
@@ -231,7 +232,7 @@ impl Apps {
                 };
                 let x = left + (index % per_line) as f32 * cell;
                 let at = y + (index / per_line) as f32 * cell;
-                let back = Panel::new(
+                let back = Panel::surface(
                     ctx.compositor,
                     cell,
                     cell,
@@ -365,6 +366,15 @@ impl Page for Apps {
             log::warn!("apps: {err}");
         }
         Some(Action::Handled)
+    }
+
+    fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        let handle = self.at(ctx, x, y)?;
+        let cell = self.cells.iter().find(|cell| cell.handle == handle)?;
+        let side = ctx.px(ctx.tokens.size.apps.cell);
+        let (top, height) = self.view;
+        let rect = (cell.x, top - self.scroll + cell.y, side, side);
+        Spot::new(rect, ctx.px(ctx.tokens.radius.control)).within(top, height)
     }
 
     fn hover(&mut self, at: Option<(f32, f32)>) {

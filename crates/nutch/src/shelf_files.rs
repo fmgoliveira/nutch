@@ -16,7 +16,7 @@ use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
     IDataObject, IStream,
 };
-use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
+use windows::Win32::System::Ole::{DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     BHID_DataObject, SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHParseDisplayName,
@@ -243,10 +243,15 @@ pub fn save_virtual(files: Vec<Virtual>, shelf: &Shelf, max_mb: u64, tx: Sender<
     }
 }
 
-/// Drags `paths` out of `window`, which holds the pressed button. Returns
-/// whether the target moved them. Runs a message loop of its own, so the
-/// application must not be borrowed.
-pub fn drag_out(window: HWND, paths: &[String]) -> windows::core::Result<bool> {
+/// Drags `paths` out of `window`, which holds the pressed button. Returns what
+/// the target did, which is nothing for a drag that was given up; `copy_only`
+/// lets it take a copy only. Runs a message loop of its own, so the application
+/// must not be borrowed.
+pub fn drag_out(
+    window: HWND,
+    paths: &[String],
+    copy_only: bool,
+) -> windows::core::Result<DROPEFFECT> {
     let mut lists: Vec<*mut ITEMIDLIST> = Vec::with_capacity(paths.len());
     let result = (|| {
         for path in paths {
@@ -260,13 +265,12 @@ pub fn drag_out(window: HWND, paths: &[String]) -> windows::core::Result<bool> {
         unsafe {
             let items = SHCreateShellItemArrayFromIDLists(&borrowed)?;
             let data: IDataObject = items.BindToHandler(None, &BHID_DataObject)?;
-            let effect = SHDoDragDrop(
-                Some(window),
-                &data,
-                None,
-                DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK,
-            )?;
-            Ok(effect == DROPEFFECT_MOVE)
+            let allowed = if copy_only {
+                DROPEFFECT_COPY
+            } else {
+                DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK
+            };
+            SHDoDragDrop(Some(window), &data, None, allowed)
         }
     })();
     for list in lists {

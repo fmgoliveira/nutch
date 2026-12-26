@@ -26,6 +26,9 @@ pub const MUTE: i32 = 13;
 /// that is taken or invalid is logged and left unregistered.
 pub fn register(window: HWND, id: i32, text: &str) {
     unregister(window, id);
+    if crate::monitors::stage().is_some() {
+        return;
+    }
     match Hotkey::parse(text) {
         Ok(hotkey) => {
             let mut modifiers = MOD_NOREPEAT;
@@ -67,6 +70,10 @@ pub struct ExpandedInput {
 
 impl ExpandedInput {
     pub fn new(window: HWND) -> Self {
+        // On a debug stage the keys and the mouse are somebody else's.
+        if crate::monitors::stage().is_some() {
+            return Self { window, hook: None };
+        }
         // SAFETY: registers a hotkey for our own window.
         let escape =
             unsafe { RegisterHotKey(Some(window), ESCAPE, MOD_NOREPEAT, u32::from(VK_ESCAPE.0)) };

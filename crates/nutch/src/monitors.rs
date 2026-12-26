@@ -20,6 +20,40 @@ pub struct Monitor {
 }
 
 pub fn enumerate() -> Vec<Monitor> {
+    let mut all = attached();
+    // A debug build can keep to one rectangle of the screen, to be looked at
+    // beside the Nutch in use.
+    if let Some(stage) = stage() {
+        all.retain(|monitor| monitor.primary);
+        for monitor in &mut all {
+            monitor.rect = stage;
+        }
+    }
+    all
+}
+
+/// `NUTCH_SECOND=x,y,width,height`, in screen pixels; debug builds only.
+pub fn stage() -> Option<Rect> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    let wanted = std::env::var("NUTCH_SECOND").ok()?;
+    let parts: Vec<i32> = wanted
+        .split(',')
+        .map_while(|part| part.trim().parse().ok())
+        .collect();
+    let [x, y, width, height] = parts[..] else {
+        return None;
+    };
+    Some(Rect {
+        x,
+        y,
+        width,
+        height,
+    })
+}
+
+fn attached() -> Vec<Monitor> {
     let mut monitors: Vec<Monitor> = Vec::new();
     // SAFETY: `collect` only runs during this call, while `monitors` is alive
     // and not otherwise borrowed.

@@ -3,7 +3,8 @@
 Removes what install.ps1 put on this machine.
 
 .DESCRIPTION
-Stops the installed Nutch, removes its autostart entry, its package, its entries
+Stops the installed Nutch, takes its hooks out of Claude Code's settings, removes
+its autostart entry, its package, its entries
 in the installed apps and the Start menu, the certificates it trusted (one
 administrator prompt) and its folder. The config
 (%USERPROFILE%\.config\nutch) and the logs and caches
@@ -17,6 +18,12 @@ $target = Join-Path $env:LOCALAPPDATA 'Programs\nutch'
 Get-Process nutch, nutch-settings -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -and $_.Path.StartsWith($target, [StringComparison]::OrdinalIgnoreCase) } |
     ForEach-Object { Stop-Process -Id $_.Id -Force; $_.WaitForExit(5000) | Out-Null }
+
+$settings = Join-Path $target 'nutch-settings.exe'
+if (Test-Path $settings) {
+    $hooks = Start-Process $settings -ArgumentList '--disconnect-claude' -Wait -PassThru
+    if ($hooks.ExitCode) { Write-Warning "Nutch's hooks are still in Claude Code's settings.json" }
+}
 
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $entry = (Get-ItemProperty $run -ErrorAction SilentlyContinue).Nutch

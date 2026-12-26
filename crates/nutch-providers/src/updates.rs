@@ -152,12 +152,13 @@ fn checks(settings: &Settings) -> [Check; 3] {
         interval: (interval.as_millis() / 1000).max(SHORTEST),
         exclude: exclude.to_vec(),
     };
+    // Nutch updates itself; "Update all" would end it halfway through the list.
+    let mut winget = settings.winget.exclude.clone();
+    if settings.nutch.enabled {
+        winget.push(nutch_core::self_update::WINGET_ID.to_owned());
+    }
     [
-        check(
-            Source::Winget,
-            settings.winget.interval,
-            &settings.winget.exclude,
-        ),
+        check(Source::Winget, settings.winget.interval, &winget),
         check(
             Source::Scoop,
             settings.scoop.interval,
@@ -320,6 +321,8 @@ fn search_windows_update() -> windows::core::Result<Vec<Package>> {
 
 fn read(source: Source, job: &Job) -> Result<Vec<Package>> {
     match source {
+        // Has a provider of its own.
+        Source::Nutch => Ok(Vec::new()),
         Source::Winget => winget(job),
         Source::Scoop => scoop(job),
         Source::Windows => windows_update(job),

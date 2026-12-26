@@ -11,6 +11,8 @@
 #ifndef Version
   #define Version "0.0.0"
 #endif
+; A release candidate is 1.0.0-rc.1; the file's own version takes numbers only.
+#define Numbers Pos("-", Version) ? Copy(Version, 1, Pos("-", Version) - 1) : Version
 #ifndef Stage
   #error Pass /DStage=<folder with the release files>
 #endif
@@ -25,7 +27,7 @@ AppPublisher=The Nutch contributors
 AppPublisherURL=https://github.com/fmgoliveira/nutch
 AppSupportURL=https://github.com/fmgoliveira/nutch/issues
 AppUpdatesURL=https://github.com/fmgoliveira/nutch/releases
-VersionInfoVersion={#Version}
+VersionInfoVersion={#Numbers}
 ; The folder install.ps1 uses, so either one updates the other's install.
 DefaultDirName={localappdata}\Programs\nutch
 DisableDirPage=yes
@@ -76,6 +78,8 @@ Filename: "{app}\nutch.exe"; WorkingDir: "{app}"; Flags: nowait
 
 [UninstallRun]
 Filename: "taskkill.exe"; Parameters: "/F /IM nutch.exe /IM nutch-settings.exe"; Flags: runhidden; RunOnceId: "StopNutch"
+; Takes Nutch's hooks out of Claude Code's settings, if they are there.
+Filename: "{app}\nutch-settings.exe"; Parameters: "--disconnect-claude"; Flags: runhidden skipifdoesntexist; RunOnceId: "DisconnectClaude"
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command ""Get-AppxPackage Nutch.Island | Remove-AppxPackage"""; Flags: runhidden; RunOnceId: "RemovePackage"
 
 [UninstallDelete]
@@ -84,7 +88,7 @@ Type: files; Name: "{app}\nutch_trayhook.old*"
 
 [Code]
 var
-  Fresh: Boolean;
+  Fresh, Replacing, Finished: Boolean;
 
 function IsFreshInstall: Boolean;
 begin
@@ -116,6 +120,39 @@ end;
 // An install made by install.ps1 has its own entry in the installed apps.
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if CurStep = ssInstall then
+    Replacing := True;
+  if CurStep = ssDone then
+    Finished := True;
   if CurStep = ssPostInstall then
     RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Nutch');
+end;
+
+// Nutch updates itself with a silent install. One that fails after closing the
+// island must not leave the user without it.
+procedure DeinitializeSetup;
+var
+  Code: Integer;
+begin
+  if Replacing and not Finished and WizardSilent then
+    Exec(ExpandConstant('{localappdata}\Programs\nutch\nutch.exe'), '', '', SW_SHOWNORMAL, ewNoWait, Code);
+end;
+
+// "Allow notifications" trusted the release's certificate for the whole machine;
+// taking it out again needs an administrator. Asks only when there is one, and
+// never in a silent uninstall, which must not stop at a prompt.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Code: Integer;
+  Find: String;
+begin
+  if (CurUninstallStep <> usPostUninstall) or UninstallSilent then
+    exit;
+  Find := 'Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object { $_.Subject -eq ''CN=Nutch Dev'' }';
+  if not Exec('powershell.exe', '-NoProfile -Command "if (' + Find + ') { exit 3 }"', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    exit;
+  if Code <> 3 then
+    exit;
+  if MsgBox('Nutch''s certificate, which let it read your notifications, is still trusted on this PC. Remove it? Windows will ask for administrator rights.', mbConfirmation, MB_YESNO) = IDYES then
+    ShellExec('runas', 'powershell.exe', '-NoProfile -Command "' + Find + ' | Remove-Item"', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;

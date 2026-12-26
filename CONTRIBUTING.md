@@ -30,7 +30,7 @@ cargo run -p nutch-settings
 cargo test --workspace
 ```
 
-`nutch.exe` exits at once if another Nutch is running. In a debug build, set `NUTCH_SECOND=1` to run it beside your installed copy. Debug builds also register F1 to F4 to morph the island and listen on `\\.\pipe\nutch-debug` (see `crates/nutch/src/debug_pipe.rs`).
+`nutch.exe` exits at once if another Nutch is running. In a debug build, set `NUTCH_SECOND=1` to run it beside your installed copy, or `NUTCH_SECOND=x,y,width,height` to also keep it to that rectangle of the screen, where it takes posted mouse messages instead of the mouse and leaves every key and the focus alone, for taking pictures of it. Debug builds also register F1 to F4 to morph the island and listen on `\\.\pipe\nutch-debug` (see `crates/nutch/src/debug_pipe.rs`).
 
 ## Rules for changes
 

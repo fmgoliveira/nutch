@@ -132,6 +132,34 @@ pub fn row<R>(
     .inner
 }
 
+/// A row that opens a page: it answers the pointer as a whole.
+pub fn link(ui: &mut Ui, icon: char, name: &str, help: &str) -> Response {
+    let p = palette();
+    let size = vec2(ui.available_width(), ROW_HEIGHT + 8.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    // Room for the hover around the text, which lines up with other rows.
+    let shown = rect.expand2(vec2(8.0, 0.0));
+    let painter = ui.painter();
+    if response.hovered() || response.has_focus() {
+        painter.rect_filled(shown, 10.0, p.tile_hover);
+    }
+    let y = rect.center().y;
+    let text = |x: f32, at: Align2, y: f32, words: String, font, color| {
+        painter.text(egui::pos2(x, y), at, words, font, color);
+    };
+    let left = rect.left();
+    let glyph = Align2::CENTER_CENTER;
+    text(left + 12.0, glyph, y, icon.into(), theme::icon(16.0), p.dim);
+    let small = egui::TextStyle::Small.resolve(ui.style());
+    let body = egui::TextStyle::Body.resolve(ui.style());
+    let x = left + 38.0;
+    text(x, Align2::LEFT_CENTER, y - 9.0, name.into(), body, p.ink);
+    text(x, Align2::LEFT_CENTER, y + 9.0, help.into(), small, p.dim);
+    let end = rect.right() - 8.0;
+    text(end, glyph, y, '\u{E76C}'.into(), theme::icon(11.0), p.dim);
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
 /// An on/off switch.
 pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
     let p = palette();

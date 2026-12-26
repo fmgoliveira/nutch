@@ -16,12 +16,13 @@ jobs:
       # Installs the version pinned in rust-toolchain.toml.
       - run: rustup toolchain install
       - run: cargo build --release
-      # A manual run only makes the artifact; a tag names the version.
+      # A manual run only makes the artifact, with the version of Cargo.toml; a tag
+      # names its own.
       - name: Pack
         id: pack
         shell: pwsh
         run: |
-          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.1.0' }
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "(.+)"').Groups[1].Value }
           # The zip, then the installer (Inno Setup is on the runner image).
           $made = @(./tools/release.ps1 -Version $version)
           "zip=$($made[0])" >> $env:GITHUB_OUTPUT
@@ -52,4 +53,8 @@ jobs:
           } else {
             $notes = , '--generate-notes'
           }
-          gh release create $env:GITHUB_REF_NAME '${{ steps.pack.outputs.zip }}' '${{ steps.pack.outputs.setup }}' --title $env:GITHUB_REF_NAME @notes
+          # A candidate, v1.0.0-rc.1, stays off "latest" and out of the updates of
+          # finished versions.
+          $kind = @()
+          if ($version.Contains('-')) { $kind = @('--prerelease') }
+          gh release create $env:GITHUB_REF_NAME '${{ steps.pack.outputs.zip }}' '${{ steps.pack.outputs.setup }}' --title $env:GITHUB_REF_NAME @notes @kind

@@ -289,3 +289,35 @@ pub fn open_overflow() {
         }
     });
 }
+
+/// Milliseconds since the last key or pointer move.
+pub fn idle_ms() -> u64 {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut last = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: a structure of the size it says. Both clocks wrap together.
+    unsafe {
+        if !GetLastInputInfo(&mut last).as_bool() {
+            return 0;
+        }
+        u64::from(GetTickCount().wrapping_sub(last.dwTime))
+    }
+}
+
+/// Whether Windows says that a fullscreen app or a presentation is on.
+pub fn fullscreen() -> bool {
+    use windows::Win32::UI::Shell::{
+        QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+        SHQueryUserNotificationState,
+    };
+    let busy = [
+        QUNS_BUSY,
+        QUNS_PRESENTATION_MODE,
+        QUNS_RUNNING_D3D_FULL_SCREEN,
+    ];
+    // SAFETY: no preconditions.
+    unsafe { SHQueryUserNotificationState() }.is_ok_and(|state| busy.contains(&state))
+}

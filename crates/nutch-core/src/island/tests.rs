@@ -578,3 +578,20 @@ fn a_click_on_the_privacy_dots_explains_them_at_once() {
     let ghost = run(told, &[GhostModifier(true)]).0;
     assert_eq!(ghost.visible(), Visible::Peek);
 }
+
+#[test]
+fn a_popup_to_use_stays_under_the_pointer_and_does_not_open() {
+    let code = Kind::LoginCode;
+    let (on, effects) = run(State::new(3), &[Activity(Some(code)), PointerEnter]);
+    assert_eq!(on.visible(), Visible::Activity(code));
+    assert!(!effects.contains(&Effect::StartHoverTimer));
+    let on = run(on, &[HoverElapsed, OverControl(true)]).0;
+    assert_eq!(on.visible(), Visible::Activity(code));
+    // Gone under the pointer: the island is there, and only a click opens it.
+    let bare = run(on, &[Activity(None), HoverElapsed]).0;
+    assert_eq!(bare.visible(), Visible::Peek);
+    assert_eq!(run(bare, &[Click]).0.visible(), Visible::Expanded(0));
+    // The others give way as before.
+    let plain = after(&[Activity(Some(Kind::Volume)), PointerEnter]);
+    assert_eq!(plain.visible(), Visible::Peek);
+}

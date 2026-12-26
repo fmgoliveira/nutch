@@ -95,7 +95,7 @@ pub struct Grown {
 pub fn surface(ctx: &Ctx, corner: (f32, f32), from: Rect) -> Result<Panel> {
     let t = &ctx.tokens;
     let radius = ctx.px(t.radius.island_max - t.island.padding);
-    let back = Panel::new(
+    let back = Panel::surface(
         ctx.compositor,
         ctx.px(t.size.expanded.width),
         ctx.px(t.size.expanded.max_height),
@@ -247,7 +247,7 @@ impl Grown {
             for (index, (label, figure)) in detail.figures.iter().enumerate() {
                 let x = padding + (index % COLUMNS) as f32 * (width + between);
                 let top = y + (index / COLUMNS) as f32 * (height + between);
-                let tile = Panel::new(
+                let tile = Panel::surface(
                     ctx.compositor,
                     width,
                     height,
@@ -295,7 +295,7 @@ impl Grown {
         for (index, gauge) in gauges.iter().enumerate() {
             let x = padding + (index % COLUMNS_OF_GAUGES) as f32 * (width + between);
             let y = top + (index / COLUMNS_OF_GAUGES) as f32 * (height + between);
-            let card = Panel::new(
+            let card = Panel::surface(
                 ctx.compositor,
                 width,
                 height,

@@ -156,16 +156,16 @@ pub fn read(most: usize) -> Option<String> {
     (!text.is_empty() && text.len() <= most).then_some(text)
 }
 
-pub fn write(text: &str) -> Result<()> {
-    let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
-    let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
-    let window = Window::new()?;
-    let _open = Open::by(&window)?;
+/// What a private write adds, so clipboard managers, the history, cloud sync
+/// and Nutch's own phone clipboard leave the text alone. Each holds a zero.
+const KEEP_OUT: [PCWSTR; 3] = [PRIVATE[0], ALLOWED[0], ALLOWED[1]];
+
+/// Gives one format of the open and emptied clipboard a copy of `units`.
+fn put(format: u32, units: &[u16]) -> Result<()> {
     // SAFETY: the block is as long as what is copied into it. The clipboard
     // owns it once set, and else it is freed here.
     unsafe {
-        EmptyClipboard()?;
-        let memory = GlobalAlloc(GMEM_MOVEABLE, units.len() * 2)?;
+        let memory = GlobalAlloc(GMEM_MOVEABLE, size_of_val(units))?;
         let start = GlobalLock(memory).cast::<u16>();
         if start.is_null() {
             let _ = GlobalFree(Some(memory));
@@ -173,12 +173,31 @@ pub fn write(text: &str) -> Result<()> {
         }
         start.copy_from_nonoverlapping(units.as_ptr(), units.len());
         let _ = GlobalUnlock(memory);
-        if let Err(err) = SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(HANDLE(memory.0))) {
+        if let Err(err) = SetClipboardData(format, Some(HANDLE(memory.0))) {
             let _ = GlobalFree(Some(memory));
             return Err(err.into());
         }
     }
     Ok(())
+}
+
+/// Puts `text` on the clipboard; `private` for what is not to be kept or passed
+/// on.
+pub fn write(text: &str, private: bool) -> Result<()> {
+    let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+    let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    let window = Window::new()?;
+    let _open = Open::by(&window)?;
+    // SAFETY: the clipboard is open.
+    unsafe { EmptyClipboard()? };
+    // The marks go first: a private text is never there without them.
+    if private {
+        for name in KEEP_OUT {
+            // SAFETY: a static name.
+            put(unsafe { RegisterClipboardFormatW(name) }, &[0, 0])?;
+        }
+    }
+    put(u32::from(CF_UNICODETEXT.0), &units)
 }
 
 /// Calls back on every change until dropped.

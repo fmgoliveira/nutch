@@ -12,6 +12,7 @@ use windows::core::{Interface, Result};
 
 use super::Page;
 use crate::ui::parts::glyph;
+use crate::ui::touch::Spot;
 use crate::ui::{Ctx, container, place};
 
 /// The thumbnail, and the tile it stands on.
@@ -96,7 +97,7 @@ impl Shelf {
         let left = padding + (index % COLUMNS) as f32 * (width + gap);
         let top = (index / COLUMNS) as f32 * (tall + gap);
         let children = self.list.Children()?;
-        let back = Panel::new(
+        let back = Panel::surface(
             ctx.compositor,
             width,
             tall,
@@ -301,6 +302,25 @@ impl Page for Shelf {
             log::warn!("shelf: {err}");
         }
         (self.scroll != before).then_some(Action::Handled)
+    }
+
+    fn touch(&self, ctx: &Ctx, x: f32, y: f32) -> Option<Spot> {
+        let cell = self.at(x, y)?;
+        let (top, height) = self.view;
+        if self.on_cross(ctx, cell, x, y)
+            && let Some((disc, icon)) = &cell.cross
+        {
+            let list = (0.0, top - self.scroll);
+            let (at, size) = (disc.visual.Offset().ok()?, disc.visual.Size().ok()?);
+            let rect = (at.X, list.1 + at.Y, size.X, size.Y);
+            return Spot::new(rect, size.X / 2.0)
+                .with(&disc.visual, list)
+                .with(icon.visual(), list)
+                .within(top, height);
+        }
+        let (width, tall) = self.tile;
+        let rect = (cell.left, top - self.scroll + cell.top, width, tall);
+        Spot::new(rect, ctx.px(ctx.tokens.radius.control)).within(top, height)
     }
 
     fn hover(&mut self, at: Option<(f32, f32)>) {

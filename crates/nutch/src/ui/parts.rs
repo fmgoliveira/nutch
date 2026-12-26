@@ -118,7 +118,8 @@ pub fn art(ctx: &Ctx, pixels: Option<&Pixels>, side: f32, radius: f32) -> Result
         }
         None => {
             let tile = &ctx.tokens.color.tile;
-            let panel = Panel::new(ctx.compositor, side, side, radius, tile.color, tile.opacity)?;
+            let panel =
+                Panel::surface(ctx.compositor, side, side, radius, tile.color, tile.opacity)?;
             root.Children()?.InsertAtTop(&panel.visual)?;
             let note = glyph(ctx, '\u{E8D6}', TypeToken::Icon, ctx.secondary())?;
             let (width, height) = note.size();

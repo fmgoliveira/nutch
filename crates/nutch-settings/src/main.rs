@@ -28,6 +28,14 @@ fn main() -> eframe::Result {
         println!("nutch-settings {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    // The uninstallers run this, so that Claude Code keeps no hook to Nutch.
+    if std::env::args().nth(1).as_deref() == Some("--disconnect-claude") {
+        if let Err(err) = claude::disconnect() {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     // A debug build started on a given page, to look at it, may run beside an
     // open window.
     let looking = cfg!(debug_assertions) && std::env::var_os("NUTCH_SETTINGS_PAGE").is_some();

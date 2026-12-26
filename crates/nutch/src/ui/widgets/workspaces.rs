@@ -13,10 +13,10 @@ use nutch_core::workspaces::{Command, Mark, mark, visible};
 use nutch_render::anim;
 use nutch_render::draw::{Panel, v2};
 use nutch_render::text::TextVisual;
-use windows::UI::Composition::ContainerVisual;
-use windows::core::Result;
+use windows::UI::Composition::{ContainerVisual, Visual};
+use windows::core::{Interface, Result};
 
-use super::Item;
+use super::{Item, Part};
 use crate::ui::{Ctx, container, place};
 
 /// `docs/DESIGN.md#components`, Workspace dots.
@@ -164,6 +164,16 @@ impl Workspaces {
     }
 }
 
+impl Workspaces {
+    /// The workspace at `x` pixels into the widget.
+    fn at(&self, ctx: &Ctx, x: f32) -> Option<usize> {
+        let reach = ctx.px(GAP) / 2.0;
+        self.spans
+            .iter()
+            .position(|&(left, width)| x >= left - reach && x < left + width + reach)
+    }
+}
+
 impl Item for Workspaces {
     fn visual(&self) -> &ContainerVisual {
         &self.root
@@ -190,15 +200,34 @@ impl Item for Workspaces {
         true
     }
 
+    fn part(&self, ctx: &Ctx, x: f32) -> Option<Option<Part>> {
+        let part = |index: usize| {
+            let (left, width) = *self.spans.get(index)?;
+            let visual: Visual = match self.dots.get(index) {
+                Some(dot) => dot.visual.cast().ok()?,
+                None => self.names.get(index)?.visual().cast().ok()?,
+            };
+            let height = self.root.Size().ok()?.Y;
+            let reach = ctx.px(GAP) / 2.0;
+            Some(Part {
+                visual,
+                origin: (left, 0.0),
+                rect: (
+                    left - reach,
+                    -reach,
+                    width + 2.0 * reach,
+                    height + 2.0 * reach,
+                ),
+            })
+        };
+        Some(self.at(ctx, x).and_then(part))
+    }
+
     fn click(&mut self, ctx: &Ctx, button: Button, x: f32) -> Option<Action> {
         if button != Button::Left {
             return None;
         }
-        let reach = ctx.px(GAP) / 2.0;
-        let at = self
-            .spans
-            .iter()
-            .position(|&(left, width)| x >= left - reach && x < left + width + reach)?;
+        let at = self.at(ctx, x)?;
         let (index, workspace) = self.shown.get(at)?;
         Some(Action::Workspace(Command::Focus {
             device: ctx.device.to_owned(),

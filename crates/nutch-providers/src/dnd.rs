@@ -32,6 +32,7 @@ unsafe trait IQuietHoursSettings: IUnknown {
 enum Signal {
     Changed,
     Toggle,
+    Set(bool),
     Stop,
 }
 
@@ -42,6 +43,10 @@ impl Commands {
     pub fn toggle(&self) {
         // The receiver only goes away on shutdown.
         let _ = self.0.send(Signal::Toggle);
+    }
+
+    pub fn set(&self, on: bool) {
+        let _ = self.0.send(Signal::Set(on));
     }
 }
 
@@ -138,6 +143,13 @@ fn run(tx: &Sender<Msg>, signals: Sender<Signal>, receiver: &Receiver<Signal>) -
             Ok(Signal::Changed) => {}
             Ok(Signal::Toggle) => {
                 if let Err(err) = write(!on.unwrap_or(false)) {
+                    log::warn!("cannot change do not disturb: {err}");
+                }
+            }
+            Ok(Signal::Set(wanted)) => {
+                if on != Some(wanted)
+                    && let Err(err) = write(wanted)
+                {
                     log::warn!("cannot change do not disturb: {err}");
                 }
             }

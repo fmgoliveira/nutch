@@ -72,7 +72,7 @@ With `hooks.enabled: true` Nutch listens on `127.0.0.1:<port>` and nowhere else.
 
 `POST /claude` takes a Claude Code hook's stdin JSON as it is and feeds the Claude view (D27). Of it Nutch keeps the session id, the folder name of `cwd`, the tool's name, the file name or the first 40 characters of the command, and the processes the caller runs under; prompts and the rest of a tool's input are read past, never stored or logged. Its body may be up to 16 MiB.
 
-The settings app (Widgets, "Connect Claude Code") puts this command on `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Notification`, `Stop` and `SessionEnd` in Claude Code's `settings.json` (a copy goes to `settings.json.nutch-backup` first), and "Disconnect" takes only these out again:
+The settings app (Widgets, Claude, "Connect Claude Code") puts this command on `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Notification`, `Stop` and `SessionEnd` in Claude Code's `settings.json` (a copy goes to `settings.json.nutch-backup` first), and "Disconnect" takes only these out again:
 
 ```
 curl -s -m 1 -X POST http://127.0.0.1:18923/claude --data-binary @- || true

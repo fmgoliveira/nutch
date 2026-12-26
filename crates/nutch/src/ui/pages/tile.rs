@@ -80,7 +80,7 @@ impl Tile {
         let t = &ctx.tokens;
         let root = container(ctx.compositor, width, height)?;
         let radius = ctx.px(t.radius.island_max - t.island.padding);
-        let back = Panel::new(
+        let back = Panel::surface(
             ctx.compositor,
             width,
             height,
@@ -238,16 +238,16 @@ impl Tile {
             let children = self.body.Children()?;
             children.InsertAtTop(label.visual())?;
             children.InsertAtTop(value.visual())?;
-            let after = padding + label.size().0 + tight;
+            let after = padding + label.size().0 + ctx.px(ctx.tokens.space[1]);
             let room = width - padding - value.size().0 - tight - after;
             if !line.note.is_empty() && room > 0.0 {
                 let note = ctx.label(
                     &line.note,
-                    TypeToken::Caption,
-                    ctx.secondary(),
+                    TypeToken::Note,
+                    ctx.quiet(),
                     Some(room / ctx.scale),
                 )?;
-                place(note.visual(), after, baseline)?;
+                place(note.visual(), after, y + text - note.size().1)?;
                 children.InsertAtTop(note.visual())?;
             }
             if let Some(fraction) = line.meter {

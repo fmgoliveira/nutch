@@ -357,7 +357,7 @@ impl Worker {
                 Step::News(one) => news.push(one),
                 Step::Copy(text) => {
                     self.copied = Some(text.clone());
-                    if let Err(err) = phone_clipboard::write(&text) {
+                    if let Err(err) = phone_clipboard::write(&text, false) {
                         log::warn!("phone: cannot fill the clipboard: {err}");
                     }
                 }

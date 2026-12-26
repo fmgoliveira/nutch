@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use notify::{EventKind, RecursiveMode, Watcher as _};
 
-use super::{Config, ConfigError, EXAMPLE};
+use super::{Config, ConfigError, EXAMPLE, Skipped};
 
 const SCHEMA_NAME: &str = "config.schema.json";
 const DEBOUNCE: Duration = Duration::from_millis(200);
@@ -67,14 +67,40 @@ pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
 
 /// Reads and parses the file. A missing file is the defaults.
 pub fn load(path: &Path) -> Result<Config, ConfigError> {
+    match read(path)? {
+        Some(text) => Config::parse(&text),
+        None => Ok(Config::default()),
+    }
+}
+
+/// Like [`load`], but leaves out the settings that cannot be used and says
+/// which. An error is a file nothing can be read from.
+pub fn load_usable(path: &Path) -> Result<(Config, Vec<Skipped>), ConfigError> {
+    match read(path)? {
+        Some(text) => Config::parse_usable(&text),
+        None => Ok((Config::default(), Vec::new())),
+    }
+}
+
+/// The text of the file, `None` if there is none.
+fn read(path: &Path) -> Result<Option<String>, ConfigError> {
     match fs::read_to_string(path) {
-        Ok(text) => Config::parse(text.trim_start_matches('\u{feff}')),
-        Err(err) if err.kind() == ErrorKind::NotFound => Ok(Config::default()),
+        Ok(text) => Ok(Some(text.trim_start_matches('\u{feff}').to_owned())),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
         Err(err) => Err(ConfigError::new(format!(
             "cannot read {}: {err}",
             path.display()
         ))),
     }
+}
+
+/// Copies the file to `config.yaml.bak` beside it, over an older copy.
+pub fn back_up(path: &Path) -> io::Result<PathBuf> {
+    let mut copy = path.as_os_str().to_owned();
+    copy.push(".bak");
+    let copy = PathBuf::from(copy);
+    fs::copy(path, &copy)?;
+    Ok(copy)
 }
 
 /// Watches the file and reports each change of meaning: a new config that

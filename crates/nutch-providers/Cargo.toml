@@ -19,10 +19,13 @@ log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ureq.workspace = true
+# Already there for TLS; checks the installer of an update.
+ring = "0.17"
 windows-core.workspace = true
 windows-collections.workspace = true
 windows = { workspace = true, features = [
     "Devices_Bluetooth",
+    "Win32_Devices_Display",
     "Devices_Bluetooth_GenericAttributeProfile",
     "Devices_Enumeration",
     "Devices_Geolocation",
