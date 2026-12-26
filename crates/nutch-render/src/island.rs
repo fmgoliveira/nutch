@@ -241,6 +241,14 @@ impl Island {
         }
     }
 
+    /// The window in front moved or changed its size.
+    pub fn redraw_picture(&self) -> Result<()> {
+        match &self.picture {
+            Some(picture) if self.seen() => picture.redraw(),
+            _ => Ok(()),
+        }
+    }
+
     /// Has DWM draw what is behind only while that shows.
     fn need_picture(&self) -> Result<()> {
         match &self.picture {

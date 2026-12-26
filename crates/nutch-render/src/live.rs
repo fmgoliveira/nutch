@@ -10,6 +10,7 @@
 //! ones ADeltaX published. Everything here can fail after a Windows update, and
 //! the glass then falls back to the host backdrop.
 
+use std::cell::Cell;
 use std::ffi::c_void;
 
 use nutch_core::geometry::Rect;
@@ -111,6 +112,7 @@ pub struct Picture {
     id: isize,
     without: Vec<HWND>,
     area: Rect,
+    nudged: Cell<bool>,
     visual: Visual,
     pub surface: CompositionVisualSurface,
 }
@@ -154,6 +156,7 @@ impl Picture {
                     id,
                     without: without.to_vec(),
                     area,
+                    nudged: Cell::new(false),
                     visual,
                     surface,
                 }),
@@ -168,7 +171,17 @@ impl Picture {
     /// Takes in the windows there are now. DWM fixes the list when it is asked
     /// for, so one opened later is missing from the picture until this.
     pub fn renew(&self) -> Result<()> {
-        update(self.id, &self.without, self.area)
+        update(self.id, &self.without, self.area)?;
+        self.redraw()
+    }
+
+    /// Has DWM draw it again. A window that opened or grew counts as no damage
+    /// to the picture, which would stay as it was until something else moves.
+    pub fn redraw(&self) -> Result<()> {
+        // Any change to the visual will do; this one cannot be seen.
+        let nudged = !self.nudged.get();
+        self.nudged.set(nudged);
+        self.visual.SetOpacity(if nudged { 0.999 } else { 1.0 })
     }
 
     /// The part of it that `surface` is set to, pixel for pixel.
