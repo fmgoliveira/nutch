@@ -232,6 +232,7 @@ impl Tile {
 pub struct Ink {
     pub primary: Rgb,
     pub secondary: Paint,
+    pub quiet: Paint,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -271,6 +272,7 @@ pub struct Scale {
     pub body: TextStyle,
     pub compact: TextStyle,
     pub caption: TextStyle,
+    pub note: TextStyle,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -580,12 +582,15 @@ mod tests {
     #[test]
     fn secondary_ink_has_contrast_over_any_wallpaper() {
         // Hyperglass trades some of it for glass that is not dark (D48).
-        for (theme, least) in [("milky", 4.5), ("hyperglass", 3.4)] {
+        for (theme, least) in [("milky", 4.5_f32), ("hyperglass", 3.4)] {
             let color = build_themed(theme, &Overrides::new()).unwrap().color;
-            let ink = &color.ink.secondary;
-            for wall in [0.0, 255.0] {
-                let ratio = contrast(&color.glass, ink.color, ink.opacity, wall);
-                assert!(ratio >= least, "{theme}: {ratio} over {wall}");
+            let ink = &color.ink;
+            // A note repeats in words what a meter shows, so it may be fainter.
+            for (paint, least) in [(&ink.secondary, least), (&ink.quiet, least.min(3.0))] {
+                for wall in [0.0, 255.0] {
+                    let ratio = contrast(&color.glass, paint.color, paint.opacity, wall);
+                    assert!(ratio >= least, "{theme}: {ratio} over {wall}");
+                }
             }
         }
     }

@@ -26,6 +26,8 @@ pub enum TypeToken {
     Body,
     Compact,
     Caption,
+    /// Beside a caption, quieter than it.
+    Note,
     Icon,
     IconToggle,
     IconMediaControls,
@@ -47,6 +49,7 @@ impl TypeToken {
             TypeToken::Body => style(scale.body),
             TypeToken::Compact => style(scale.compact),
             TypeToken::Caption => style(scale.caption),
+            TypeToken::Note => style(scale.note),
             TypeToken::Icon => (t.icon.size, 400),
             TypeToken::IconToggle => (t.icon.size_toggle, 400),
             TypeToken::IconMediaControls => (t.icon.size_media_controls, 400),
@@ -61,7 +64,9 @@ impl TypeToken {
             | TypeToken::DisplayLg
             | TypeToken::DisplayMd
             | TypeToken::Title => Family::Display,
-            TypeToken::Body | TypeToken::Compact | TypeToken::Caption => Family::Text,
+            TypeToken::Body | TypeToken::Compact | TypeToken::Caption | TypeToken::Note => {
+                Family::Text
+            }
             TypeToken::Icon
             | TypeToken::IconToggle
             | TypeToken::IconMediaControls

@@ -144,6 +144,11 @@ impl<'a> Ctx<'a> {
         let ink = self.tokens.color.ink.secondary;
         (ink.color, ink.opacity)
     }
+
+    pub fn quiet(&self) -> (Rgb, f32) {
+        let ink = self.tokens.color.ink.quiet;
+        (ink.color, ink.opacity)
+    }
 }
 
 /// The parts of a [`Ctx`] that are the same on every monitor.

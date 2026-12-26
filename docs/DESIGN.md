@@ -55,7 +55,7 @@ Laid out like Windows 11 Settings: a page list with icons on the left, then a ti
 - **Cards:** up to 4, each a `tile` card (52 to 68 px) with a 36 px status circle (working: the tool's icon inside a sweeping accent ring; needs you: solid `state.warn`; idle: a muted check), the project name in `body` over the action or reason in `caption` (`state.warn` while it needs you), and the time since the prompt in a pill. At the bottom, two tiles side by side for the 5 h and 7 d usage: the name, the figure in `display_md` and a 4 px bar (color by threshold).
 - **Popups:** `claude.needs_you` and `claude.done`: the Claude glyph, the project as title, the reason as the muted second line (72 px).
 
-The forecast of a limit follows its tile's name as a `caption` in `state.warn`.
+The forecast of a limit follows its name as a `note` in `ink.quiet`, here and on the System view's tile: the name and the figure come first, and the figure's color is the warning.
 
 ## Timer view
 
