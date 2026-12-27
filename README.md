@@ -9,7 +9,7 @@ One glass island at the top of the screen that takes the place of a status bar: 
 
 Native Rust on the Windows compositor. Idle, it uses 20 to 25 MB of memory and almost no CPU.
 
-https://github.com/user-attachments/assets/5683d721-610f-4397-bc48-f0a220007b60
+https://github.com/user-attachments/assets/1e982c39-6fc2-4dc0-9834-156caa430f9d
 
 </div>
 
