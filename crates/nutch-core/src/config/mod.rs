@@ -258,7 +258,7 @@ pub struct Behavior {
     pub keep_open_on_shrink: bool,
     /// While Do not disturb is on, notifications still pop up in Nutch (and
     /// Windows' own banners stay away). A right click on the bell or the DND
-    /// card flips it until Nutch restarts; this is where it starts.
+    /// card flips it, and that is remembered until this setting changes.
     pub dnd_popups: bool,
 }
 

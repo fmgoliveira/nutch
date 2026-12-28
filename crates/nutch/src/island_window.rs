@@ -373,18 +373,28 @@ impl IslandWindow {
     /// [`Window::raise`]. An island that shows nothing is left until it comes
     /// back, so it never sits over a fullscreen app for no reason.
     pub fn raise(&self) {
-        let defer = window::foreground_is_topmost();
-        let lift = |window: &Window| {
-            if !defer || !window.is_topmost() {
+        let front = window::topmost_foreground();
+        // Gives way only where the window in front would be covered.
+        let lift = |window: &Window, area: Option<Rect>| {
+            let covers = front.zip(area).is_some_and(|(f, a)| f.intersects(&a));
+            if !covers || !window.is_topmost() {
                 window.raise();
             }
         };
         if !matches!(self.state.visible(), Visible::Hidden | Visible::Stashed) {
+            // The hit window is larger than what shows.
+            let shape = self.hit_shape();
+            let area = self.hit.window().rect().map(|at| Rect {
+                x: at.x + shape.left,
+                y: at.y + shape.top,
+                width: shape.right - shape.left,
+                height: shape.bottom - shape.top,
+            });
             // The hit window owns the island window, which comes along.
-            lift(self.hit.window());
+            lift(self.hit.window(), area);
         }
         if let Some(edge) = &self.edge {
-            lift(edge);
+            lift(edge, edge.rect());
         }
     }
 

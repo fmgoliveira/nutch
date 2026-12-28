@@ -1,6 +1,7 @@
 //! The UI thread: dispatcher queue, compositor, island windows, message loop.
 
 mod caffeine;
+mod flavour;
 mod phone;
 mod popups;
 mod timer;
@@ -503,6 +504,7 @@ impl App {
             }
             Action::ToggleDndPopups => {
                 self.store.dnd_popups = !self.store.dnd_popups;
+                flavour::save(self.config.behavior.dnd_popups, self.store.dnd_popups);
                 self.timer_saw_flavour();
                 self.refresh();
             }
@@ -2452,6 +2454,7 @@ impl App {
         }
         if config.behavior.dnd_popups != self.config.behavior.dnd_popups {
             self.store.dnd_popups = config.behavior.dnd_popups;
+            flavour::forget();
             self.timer_saw_flavour();
         }
         self.timer_reconfigured(&config);
@@ -3070,7 +3073,7 @@ pub fn run(config: Config, config_error: Option<ConfigError>) -> Result<()> {
 
     let controller = Window::controller()?;
     let controller_hwnd = controller.hwnd();
-    let dnd_popups = config.behavior.dnd_popups;
+    let dnd_popups = flavour::load(config.behavior.dnd_popups);
     let mut app = App {
         armed: None,
         drag_out: None,

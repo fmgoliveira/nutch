@@ -538,7 +538,7 @@
           "default": true
         },
         "dnd_popups": {
-          "description": "While Do not disturb is on, notifications still pop up in Nutch (and\nWindows' own banners stay away). A right click on the bell or the DND\ncard flips it until Nutch restarts; this is where it starts.",
+          "description": "While Do not disturb is on, notifications still pop up in Nutch (and\nWindows' own banners stay away). A right click on the bell or the DND\ncard flips it, and that is remembered until this setting changes.",
           "type": "boolean",
           "default": false
         }

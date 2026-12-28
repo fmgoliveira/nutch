@@ -4,7 +4,7 @@
 use std::sync::OnceLock;
 
 use nutch_core::geometry::Rect;
-use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -15,10 +15,10 @@ use windows::Win32::System::SystemServices::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWLP_USERDATA,
-    GetForegroundWindow, GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, LoadCursorW,
-    MA_NOACTIVATE, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW, RegisterShellHookWindow,
-    RegisterWindowMessageW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA,
+    LoadCursorW, MA_NOACTIVATE, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW,
+    RegisterShellHookWindow, RegisterWindowMessageW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
     WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_COPYDATA, WM_DISPLAYCHANGE,
     WM_DPICHANGED, WM_MOUSEACTIVATE, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE,
     WM_TIMECHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
@@ -263,6 +263,11 @@ impl Window {
         }
     }
 
+    /// Where the window is on the screen.
+    pub fn rect(&self) -> Option<Rect> {
+        rect_of(self.0)
+    }
+
     /// Whether the window still has the always-on-top flag.
     pub fn is_topmost(&self) -> bool {
         // SAFETY: reads the style of our own window.
@@ -389,13 +394,31 @@ unsafe extern "system" fn controller_proc(
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
-/// Whether the window in front is always-on-top itself, such as a launcher, a
-/// quake-style terminal or a game. Nutch then stays below it rather than
-/// covering the window being used.
-pub fn foreground_is_topmost() -> bool {
+/// Where the window in front is, if it is always-on-top itself, such as a
+/// launcher, a quake-style terminal or a game. Nutch stays below one that
+/// reaches it rather than covering the window being used.
+pub fn topmost_foreground() -> Option<Rect> {
     // SAFETY: no preconditions; a null handle reads as style 0.
-    let style = unsafe { GetWindowLongPtrW(GetForegroundWindow(), GWL_EXSTYLE) };
-    style as u32 & WS_EX_TOPMOST.0 != 0
+    let front = unsafe { GetForegroundWindow() };
+    // SAFETY: as above.
+    let style = unsafe { GetWindowLongPtrW(front, GWL_EXSTYLE) };
+    if style as u32 & WS_EX_TOPMOST.0 == 0 {
+        return None;
+    }
+    rect_of(front)
+}
+
+/// A window's rectangle on the screen.
+fn rect_of(window: HWND) -> Option<Rect> {
+    let mut rect = RECT::default();
+    // SAFETY: a valid out pointer; a handle that is gone only fails the call.
+    unsafe { GetWindowRect(window, &mut rect) }.ok()?;
+    Some(Rect {
+        x: rect.left,
+        y: rect.top,
+        width: rect.right - rect.left,
+        height: rect.bottom - rect.top,
+    })
 }
 
 /// The message the shell hook sends.

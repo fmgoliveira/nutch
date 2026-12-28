@@ -327,7 +327,7 @@ pub fn behavior(
             ui,
             '\u{E7ED}',
             "Popups during Do not disturb",
-            "Windows' banners stay away but notifications still pop up in Nutch; a right click on the bell flips it",
+            "Windows' banners stay away but notifications still pop up in Nutch; a right click on the bell flips it and is remembered",
             &mut b.dnd_popups,
         );
         divider(ui);

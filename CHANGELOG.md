@@ -4,6 +4,13 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-28
+
+### Fixed
+
+- "Nutch only" Do not disturb, picked with a right click on the bell or the card, stays after a restart. A later change of `behavior.dnd_popups` still wins.
+- The island no longer stays behind Wyndow's scratchpad, or behind another focused always-on-top window that does not reach it.
+
 ## [1.1.0] - 2026-12-28
 
 **Not tried yet:** Caffeine coming back on after a restart, and the update from 1.0.0 to this version, have not been run on a real PC. Installing over an older version and uninstalling have not either. If one of them goes wrong, please [open an issue](https://github.com/fmgoliveira/nutch/issues). 1.0.0 and older cannot read the new `widgets.controls.caffeine_screen` setting. If your config lists `widgets.controls.toggles`, add `caffeine` to it to get the switch.
@@ -206,7 +213,8 @@ The first public version.
 - `install.ps1` installs per user, registers the sparse package for notifications, adds Nutch to Installed apps and the Start menu, and starts it with Windows; `uninstall.ps1` removes it.
 - Tray icon and right-click menu in Nutch's own glass.
 
-[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/fmgoliveira/nutch/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/fmgoliveira/nutch/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/fmgoliveira/nutch/compare/v0.7.1...v1.0.0
 [0.7.1]: https://github.com/fmgoliveira/nutch/compare/v0.7.0...v0.7.1

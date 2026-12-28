@@ -10,6 +10,16 @@ pub struct Rect {
     pub height: i32,
 }
 
+impl Rect {
+    /// Whether the two share any pixel; touching edges do not count.
+    pub fn intersects(&self, other: &Rect) -> bool {
+        self.x < other.x + other.width
+            && other.x < self.x + self.width
+            && self.y < other.y + other.height
+            && other.y < self.y + self.height
+    }
+}
+
 /// The scale factor of a monitor with the given DPI.
 pub fn scale_for_dpi(dpi: u32) -> f32 {
     dpi as f32 / 96.0
@@ -39,6 +49,21 @@ pub fn window_rect(monitor: Rect, scale: f32) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rects_that_only_touch_do_not_intersect() {
+        let rect = |x, y| Rect {
+            x,
+            y,
+            width: 10,
+            height: 10,
+        };
+        let island = rect(100, 0);
+        assert!(island.intersects(&rect(105, 5)));
+        assert!(!island.intersects(&rect(110, 0)));
+        assert!(!island.intersects(&rect(100, 10)));
+        assert!(!island.intersects(&rect(-100, 0)));
+    }
 
     fn monitor(x: i32, width: i32) -> Rect {
         Rect {
