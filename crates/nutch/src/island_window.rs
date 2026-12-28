@@ -135,6 +135,9 @@ pub struct IslandWindow {
     pub dpi: u32,
     controller: HWND,
     index: usize,
+    /// The shape at rest, which decides whether a window in front may keep
+    /// the island under it.
+    resting: HitShape,
     /// The album color washed over the glass.
     tint: Option<Rgb>,
     /// The stroke shows a muted call.
@@ -225,6 +228,8 @@ impl IslandWindow {
             .ok();
         let mut created = Self {
             _drops: drops,
+            // Set below, once the compact shape is known.
+            resting: hit_shape(island.target_layout().0, island.target_layout().1, 0.0),
             zone: None,
             held_bottom: None,
             held_at: (0, 0),
@@ -265,6 +270,7 @@ impl IslandWindow {
             created.target_for(Visible::Compact, config),
             tokens::get().motion.spring.morph,
         )?;
+        created.resting = created.hit_shape();
         created.update_hit_shape()?;
         created.hit.window().show();
         created._window.show();
@@ -382,8 +388,14 @@ impl IslandWindow {
             }
         };
         if !matches!(self.state.visible(), Visible::Hidden | Visible::Stashed) {
-            // The hit window is larger than what shows.
-            let shape = self.hit_shape();
+            // Judged by the shape at rest, so that what opens over a window
+            // that leaves the top free, such as a scratchpad, comes to the
+            // front of it. The hit window is larger than what shows.
+            let shape = if self.state.visible() == Visible::Compact {
+                self.hit_shape()
+            } else {
+                self.resting
+            };
             let area = self.hit.window().rect().map(|at| Rect {
                 x: at.x + shape.left,
                 y: at.y + shape.top,
@@ -582,6 +594,13 @@ impl IslandWindow {
         if shown {
             let keep = config.behavior.keep_open_on_shrink;
             self.morph(self.target_for(to, config), spring_for(from, to), keep)?;
+            if to == Visible::Compact {
+                self.resting = self.hit_shape();
+            } else if to != Visible::Strip {
+                // A window raised since the last change of the one in front
+                // would cover what now opens.
+                self.raise();
+            }
         } else if self.zone.is_some() {
             self.update_hit_shape()?;
         } else {

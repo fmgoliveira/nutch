@@ -9,7 +9,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 ### Fixed
 
 - "Nutch only" Do not disturb, picked with a right click on the bell or the card, stays after a restart. A later change of `behavior.dnd_popups` still wins.
-- The island no longer stays behind Wyndow's scratchpad, or behind another focused always-on-top window that does not reach it.
+- The island no longer stays behind Wyndow's scratchpad, or behind another focused always-on-top window that does not reach it, and opens in front of one that only reaches the opened island.
 
 ## [1.1.0] - 2026-12-28
 
