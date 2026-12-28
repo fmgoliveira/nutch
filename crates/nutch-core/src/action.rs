@@ -17,6 +17,8 @@ pub enum Action {
     /// Flip Do not disturb between full and "Nutch only" (popups kept).
     ToggleDndPopups,
     ToggleMicMute,
+    /// Keep the PC awake, or let it sleep again.
+    ToggleCaffeine,
     /// Mute or unmute the call's microphones; the default one without a call.
     ToggleCallMute,
     /// Say which apps use the camera and the microphone.

@@ -115,10 +115,11 @@ widgets:               # per-widget options; each widget issue defines its block
     # show UK and INTL). The log line "keyboard layout: ..." gives the name.
     labels: {}           # e.g. { "United States-International": "INTL" }
   controls:
-    toggles: [wifi, bluetooth, dnd, mic_mute]
+    toggles: [wifi, bluetooth, dnd, mic_mute, caffeine]
     sliders: [volume, brightness, mic]
     power: [lock, sleep, restart, shutdown]
     app_volumes: true             # the volume of each app under the output devices
+    caffeine_screen: true         # Caffeine keeps the screen on too
     brightness_monitor: island    # island | all, the monitors the slider moves
   screenshots: { enabled: true, folder: "" }   # a popup to drag a new screenshot from; empty = Windows' Screenshots folder
   timer:                          # the Timer view and focus mode

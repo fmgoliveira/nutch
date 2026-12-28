@@ -1161,6 +1161,8 @@ pub struct Controls {
     pub app_volumes: bool,
     /// Which monitors the brightness slider moves.
     pub brightness_monitor: BrightnessOf,
+    /// Caffeine keeps the screen on too, not only the PC awake.
+    pub caffeine_screen: bool,
 }
 
 /// The monitors a brightness slider belongs to.
@@ -1177,11 +1179,12 @@ pub enum BrightnessOf {
 impl Default for Controls {
     fn default() -> Self {
         Controls {
-            toggles: names(&["wifi", "bluetooth", "dnd", "mic_mute"]),
+            toggles: names(&["wifi", "bluetooth", "dnd", "mic_mute", "caffeine"]),
             sliders: names(&["volume", "brightness", "mic"]),
             power: names(&["lock", "sleep", "restart", "shutdown"]),
             app_volumes: true,
             brightness_monitor: BrightnessOf::Island,
+            caffeine_screen: true,
         }
     }
 }

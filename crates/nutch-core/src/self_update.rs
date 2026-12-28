@@ -140,6 +140,8 @@ pub struct Moment {
     pub locked: bool,
     /// Milliseconds since the last key or pointer move.
     pub idle_ms: u64,
+    /// Caffeine is on. Installing restarts Nutch, which would turn it off.
+    pub caffeine: bool,
     pub call: bool,
     /// A fullscreen app or a presentation, as Windows says.
     pub fullscreen: bool,
@@ -154,7 +156,7 @@ pub const IDLE_MS: u64 = 5 * 60 * 1000;
 
 pub fn may_install(now: &Moment) -> bool {
     let away = now.locked || now.idle_ms >= IDLE_MS;
-    away && !(now.call || now.fullscreen || now.timer || now.files)
+    away && !(now.caffeine || now.call || now.fullscreen || now.timer || now.files)
 }
 
 /// What the installer was started for, kept until Nutch starts again.
@@ -305,6 +307,10 @@ mod tests {
         }));
         for busy in [
             Moment { call: true, ..away },
+            Moment {
+                caffeine: true,
+                ..away
+            },
             Moment {
                 fullscreen: true,
                 ..away

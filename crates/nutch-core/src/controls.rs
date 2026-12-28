@@ -14,6 +14,8 @@ pub enum Toggle {
     Bluetooth,
     Dnd,
     MicMute,
+    /// Keeps the PC awake.
+    Caffeine,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +48,7 @@ impl Toggle {
             "bluetooth" => Some(Toggle::Bluetooth),
             "dnd" => Some(Toggle::Dnd),
             "mic_mute" => Some(Toggle::MicMute),
+            "caffeine" => Some(Toggle::Caffeine),
             _ => None,
         }
     }

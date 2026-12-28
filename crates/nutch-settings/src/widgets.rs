@@ -1052,7 +1052,7 @@ fn sliders(ui: &mut Ui, w: &mut Widgets) {
     section(ui, "", |ui| {
         note(
             ui,
-            "Toggles: wifi, bluetooth, dnd, mic_mute. Sliders: volume, brightness, mic. \
+            "Toggles: wifi, bluetooth, dnd, mic_mute, caffeine. Sliders: volume, brightness, mic. \
              Power: lock, sleep, restart, shutdown. What the machine lacks is left out.",
         );
         for (name, value) in [
@@ -1070,6 +1070,14 @@ fn sliders(ui: &mut Ui, w: &mut Widgets) {
             "Volume of each app",
             "Under the output devices",
             &mut w.controls.app_volumes,
+        );
+        divider(ui);
+        toggle(
+            ui,
+            '\u{EC32}',
+            "Caffeine keeps the screen on",
+            "Off: only the PC stays awake",
+            &mut w.controls.caffeine_screen,
         );
         divider(ui);
         choice(

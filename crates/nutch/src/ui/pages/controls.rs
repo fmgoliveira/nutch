@@ -49,6 +49,8 @@ const ETHERNET: char = '\u{E839}';
 const ETHERNET_SETTINGS: &str = "ms-settings:network-ethernet";
 const DND: char = '\u{E7ED}';
 const BELL: char = '\u{EA8F}';
+/// A coffee cup.
+const CAFFEINE: char = '\u{EC32}';
 const TRAY: char = '\u{E8A9}';
 const LOCK: char = '\u{E72E}';
 const SLEEP: char = '\u{E708}';
@@ -520,6 +522,7 @@ fn state(ctx: &Ctx, toggle: Toggle) -> Option<bool> {
         Toggle::Bluetooth => ctx.store.bluetooth.as_ref().and_then(|b| b.radio_on),
         Toggle::Dnd => ctx.store.dnd,
         Toggle::MicMute => ctx.store.audio.input.map(|input| input.muted),
+        Toggle::Caffeine => Some(ctx.store.caffeine),
     }
 }
 
@@ -534,6 +537,7 @@ fn settings_of(toggle: Toggle) -> &'static str {
         Toggle::Bluetooth => "ms-settings:bluetooth",
         Toggle::Dnd => "ms-settings:notifications",
         Toggle::MicMute => "ms-settings:sound",
+        Toggle::Caffeine => "ms-settings:powersleep",
     }
 }
 
@@ -866,6 +870,7 @@ impl Controls {
                 }),
                 // Nutch only (popups kept) shows the bell, full shows the quiet icon.
                 Toggle::Dnd if on && ctx.store.dnd_popups => BELL,
+                Toggle::Caffeine => CAFFEINE,
                 _ => DND,
             };
             square.show(ctx, glyph, on)?;
@@ -1091,6 +1096,7 @@ impl Page for Controls {
             return Some(match button {
                 Button::Left if *toggle == Toggle::Dnd => Action::ToggleDnd,
                 Button::Right if *toggle == Toggle::Dnd => Action::ToggleDndPopups,
+                Button::Left if *toggle == Toggle::Caffeine => Action::ToggleCaffeine,
                 Button::Left => Action::ToggleMicMute,
                 _ => Action::Open(settings_of(*toggle).to_owned()),
             });

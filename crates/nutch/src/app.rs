@@ -510,6 +510,14 @@ impl App {
                     self.audio(audio::Command::SetMicMute(!input.muted));
                 }
             }
+            Action::ToggleCaffeine => {
+                self.store.caffeine = !self.store.caffeine;
+                system::keep_awake(
+                    self.store.caffeine,
+                    self.config.widgets.controls.caffeine_screen,
+                );
+                self.refresh();
+            }
             Action::ToggleCallMute => self.toggle_mute(),
             Action::ClearShelf => {
                 let left = self.store.shelf.clear();
@@ -803,6 +811,7 @@ impl App {
         let moment = Moment {
             locked: self.locked,
             idle_ms: system::idle_ms(),
+            caffeine: self.store.caffeine,
             call: self.store.call.is_some(),
             fullscreen: system::fullscreen(),
             timer: self.store.timer.is_active(),
@@ -2441,6 +2450,12 @@ impl App {
         }
         self.timer_reconfigured(&config);
         self.config = config;
+        if self.store.caffeine {
+            let controls = &self.config.widgets.controls;
+            // Without its switch nothing could turn it off.
+            self.store.caffeine = controls.toggles.iter().any(|name| name == "caffeine");
+            system::keep_awake(self.store.caffeine, controls.caffeine_screen);
+        }
         if self.config.widgets.shelf.persist && !kept {
             shelf_files::save(&self.store.shelf);
         }

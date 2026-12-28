@@ -290,6 +290,28 @@ pub fn open_overflow() {
     });
 }
 
+/// Keeps the PC, and with `screen` the display, from going idle while `on`.
+/// The request belongs to the calling thread and ends with it, so this is only
+/// for the thread that lives as long as Nutch. No power plan is changed.
+pub fn keep_awake(on: bool, screen: bool) {
+    use windows::Win32::System::Power::{
+        ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+    };
+    let mut state = ES_CONTINUOUS;
+    if on {
+        state |= ES_SYSTEM_REQUIRED;
+        if screen {
+            state |= ES_DISPLAY_REQUIRED;
+        }
+    }
+    // SAFETY: takes flags only.
+    if unsafe { SetThreadExecutionState(state) }.0 == 0 {
+        log::warn!("caffeine: Windows refused the request");
+    } else {
+        log::info!("caffeine: on={on} screen={}", on && screen);
+    }
+}
+
 /// Milliseconds since the last key or pointer move.
 pub fn idle_ms() -> u64 {
     use windows::Win32::System::SystemInformation::GetTickCount;

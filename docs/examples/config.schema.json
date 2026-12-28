@@ -316,7 +316,8 @@
             "wifi",
             "bluetooth",
             "dnd",
-            "mic_mute"
+            "mic_mute",
+            "caffeine"
           ],
           "sliders": [
             "volume",
@@ -330,7 +331,8 @@
             "shutdown"
           ],
           "app_volumes": true,
-          "brightness_monitor": "island"
+          "brightness_monitor": "island",
+          "caffeine_screen": true
         },
         "tray": {
           "hook": true
@@ -1144,7 +1146,8 @@
               "wifi",
               "bluetooth",
               "dnd",
-              "mic_mute"
+              "mic_mute",
+              "caffeine"
             ],
             "sliders": [
               "volume",
@@ -1158,7 +1161,8 @@
               "shutdown"
             ],
             "app_volumes": true,
-            "brightness_monitor": "island"
+            "brightness_monitor": "island",
+            "caffeine_screen": true
           }
         },
         "tray": {
@@ -1979,7 +1983,8 @@
             "wifi",
             "bluetooth",
             "dnd",
-            "mic_mute"
+            "mic_mute",
+            "caffeine"
           ]
         },
         "sliders": {
@@ -2014,6 +2019,11 @@
           "description": "Which monitors the brightness slider moves.",
           "$ref": "#/$defs/BrightnessOf",
           "default": "island"
+        },
+        "caffeine_screen": {
+          "description": "Caffeine keeps the screen on too, not only the PC awake.",
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false
