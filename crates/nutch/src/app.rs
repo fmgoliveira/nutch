@@ -1,5 +1,6 @@
 //! The UI thread: dispatcher queue, compositor, island windows, message loop.
 
+mod caffeine;
 mod phone;
 mod popups;
 mod timer;
@@ -511,11 +512,7 @@ impl App {
                 }
             }
             Action::ToggleCaffeine => {
-                self.store.caffeine = !self.store.caffeine;
-                system::keep_awake(
-                    self.store.caffeine,
-                    self.config.widgets.controls.caffeine_screen,
-                );
+                self.set_caffeine(!self.store.caffeine);
                 self.refresh();
             }
             Action::ToggleCallMute => self.toggle_mute(),
@@ -785,6 +782,16 @@ impl App {
     }
 
     /// Whether new versions of Nutch install by themselves.
+    /// Turns Caffeine on or off and keeps that for the next start. It stays
+    /// off without its switch, as nothing could turn it off.
+    fn set_caffeine(&mut self, on: bool) {
+        let controls = &self.config.widgets.controls;
+        let on = on && controls.toggles.iter().any(|name| name == "caffeine");
+        self.store.caffeine = on;
+        system::keep_awake(on, controls.caffeine_screen);
+        caffeine::save(on);
+    }
+
     fn updates_itself(&self) -> bool {
         self.config.widgets.updates.nutch.auto_install && self_update::from_setup()
     }
@@ -811,7 +818,6 @@ impl App {
         let moment = Moment {
             locked: self.locked,
             idle_ms: system::idle_ms(),
-            caffeine: self.store.caffeine,
             call: self.store.call.is_some(),
             fullscreen: system::fullscreen(),
             timer: self.store.timer.is_active(),
@@ -2451,10 +2457,7 @@ impl App {
         self.timer_reconfigured(&config);
         self.config = config;
         if self.store.caffeine {
-            let controls = &self.config.widgets.controls;
-            // Without its switch nothing could turn it off.
-            self.store.caffeine = controls.toggles.iter().any(|name| name == "caffeine");
-            system::keep_awake(self.store.caffeine, controls.caffeine_screen);
+            self.set_caffeine(true);
         }
         if self.config.widgets.shelf.persist && !kept {
             shelf_files::save(&self.store.shelf);
@@ -3136,6 +3139,9 @@ pub fn run(config: Config, config_error: Option<ConfigError>) -> Result<()> {
     }
     if app.config.widgets.shelf.persist {
         app.store.shelf = shelf_files::load();
+    }
+    if caffeine::saved() {
+        app.set_caffeine(true);
     }
     app.rebuild();
     app.register_hotkeys();

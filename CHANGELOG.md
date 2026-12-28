@@ -6,7 +6,7 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ### Added
 
-- Caffeine, a switch in Controls that keeps the PC (and, unless `widgets.controls.caffeine_screen` is off, the screen) awake until you switch it off. Off at every start.
+- Caffeine, a switch in Controls that keeps the PC (and, unless `widgets.controls.caffeine_screen` is off, the screen) awake until you switch it off, also across restarts.
 
 ### Fixed
 

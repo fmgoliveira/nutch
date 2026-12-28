@@ -115,7 +115,7 @@ pub struct Store {
     pub dnd: Option<bool>,
     /// Do not disturb keeps the popups: Windows' banners are off, Nutch's are not.
     pub dnd_popups: bool,
-    /// Nutch is keeping the PC awake. Off at every start.
+    /// Nutch is keeping the PC awake.
     pub caffeine: bool,
     /// Whether the Wi-Fi radio is on; `None` without one.
     pub wifi_radio: Option<bool>,
