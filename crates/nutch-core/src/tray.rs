@@ -22,6 +22,11 @@ const HAS_INFO: u32 = 0x10;
 const HAS_GUID: u32 = 0x20;
 const HIDDEN: u32 = 0x01;
 
+/// `WM_CONTEXTMENU`.
+pub const CONTEXT_MENU: u32 = 0x7B;
+/// `NIN_SELECT`.
+pub const SELECT: u32 = 0x400;
+
 /// What names an icon: its GUID if it gives one, else its window and number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -115,8 +120,10 @@ pub struct Icon {
     pub id: u32,
     /// The message the application hears clicks through.
     pub callback: u32,
-    /// The behavior it asked for; 4 is the current one.
-    pub version: u32,
+    /// The behavior it asked for; 4 is the current one. `None` if we never
+    /// heard: an application whose add fails because Explorer already has the
+    /// icon (we asked for it again) may then skip `NIM_SETVERSION`.
+    pub version: Option<u32>,
     pub tip: String,
     pub hidden: bool,
     pub image: Option<Arc<Pixels>>,
@@ -162,8 +169,8 @@ impl Area {
                 None => false,
             },
             SET_VERSION => match (found, update.version) {
-                (Some(index), Some(version)) if self.icons[index].version != version => {
-                    self.icons[index].version = version;
+                (Some(index), Some(version)) if self.icons[index].version != Some(version) => {
+                    self.icons[index].version = Some(version);
                     true
                 }
                 _ => false,
@@ -177,7 +184,7 @@ impl Area {
                         window: update.window,
                         id: update.id,
                         callback: 0,
-                        version: 0,
+                        version: None,
                         tip: String::new(),
                         hidden: false,
                         image: None,
@@ -201,7 +208,7 @@ impl Area {
                     icon.hidden = hidden;
                 }
                 if let Some(version) = update.version {
-                    icon.version = version;
+                    icon.version = Some(version);
                 }
                 if image.is_some() {
                     icon.image = image;
@@ -215,11 +222,19 @@ impl Area {
 
 /// The window messages a click stands for, as `(message, number)` pairs the
 /// application expects: `wparam` and `lparam` of its callback message.
+///
+/// With an unknown version, the mouse messages go the old way and what the
+/// click meant goes the way of version 4. An old application finds nothing it
+/// knows in the latter, and a version 4 one gets the pointer it expects.
 pub fn click(icon: &Icon, messages: &[u32], pointer: (i32, i32)) -> Vec<(usize, isize)> {
     messages
         .iter()
         .map(|&message| {
-            if icon.version >= 4 {
+            let current = match icon.version {
+                Some(version) => version >= 4,
+                None => matches!(message, CONTEXT_MENU | SELECT),
+            };
+            if current {
                 let at = (pointer.0 as u16 as usize) | ((pointer.1 as u16 as usize) << 16);
                 let what = (message & 0xFFFF) | (icon.id << 16);
                 (at, what as i32 as isize)
@@ -295,16 +310,16 @@ mod tests {
         let mut area = Area::default();
         // As Qt adds its icon again, without NIM_SETVERSION after.
         assert!(area.apply(&with(ADD, HAS_MESSAGE, 4), None));
-        assert_eq!(area.icons[0].version, 4);
+        assert_eq!(area.icons[0].version, Some(4));
         // A change that leaves the field empty keeps it.
         area.apply(&with(MODIFY, HAS_TIP, 0), None);
-        assert_eq!(area.icons[0].version, 4);
+        assert_eq!(area.icons[0].version, Some(4));
         // There it is a balloon's timeout.
         assert_eq!(with(ADD, HAS_INFO, 4).version, None);
         assert_eq!(with(ADD, 0, 10_000).version, None);
         assert_eq!(with(SET_VERSION, 0, 0).version, Some(0));
         assert!(area.apply(&with(SET_VERSION, 0, 0), None));
-        assert_eq!(area.icons[0].version, 0);
+        assert_eq!(area.icons[0].version, Some(0));
     }
 
     #[test]
@@ -314,7 +329,7 @@ mod tests {
             window: 1,
             id: 7,
             callback: 0x8001,
-            version: 0,
+            version: Some(0),
             tip: String::new(),
             hidden: false,
             image: None,
@@ -326,10 +341,16 @@ Updating"
             .into();
         assert_eq!(icon.name(), "Updating");
         assert_eq!(click(&icon, &[0x202], (10, 20)), [(7, 0x202)]);
-        icon.version = 4;
+        icon.version = Some(4);
         assert_eq!(
             click(&icon, &[0x202], (10, 20)),
             [(0x0014_000A, 0x0007_0202)]
+        );
+        // Unknown: the button the old way, what it meant the new way.
+        icon.version = None;
+        assert_eq!(
+            click(&icon, &[0x205, CONTEXT_MENU], (10, 20)),
+            [(7, 0x205), (0x0014_000A, 0x0007_007B)]
         );
     }
 }

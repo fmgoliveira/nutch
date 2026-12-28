@@ -4,6 +4,10 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Fixed
+
+- Right and left clicks on tray icons of apps that started before Nutch and take the current click behavior (Wyndow is one) now do something.
+
 ## [1.0.0] - 2026-12-26
 
 **Not tried yet:** installing this version over an older one, its update to a newer version, and uninstalling have not been run on a real PC. If one of them goes wrong, please [open an issue](https://github.com/fmgoliveira/nutch/issues). Your settings are in `%USERPROFILE%\.config\nutch\config.yaml`; a copy of that file is worth having first, as 0.7.1 and older cannot read the new settings.

@@ -11,7 +11,7 @@ use std::thread;
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
 use nutch_core::store::Pixels;
-use nutch_core::tray::{Area, Icon, click, parse};
+use nutch_core::tray::{Area, CONTEXT_MENU, Icon, SELECT, click, parse};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
@@ -31,9 +31,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, DrawIconEx, FindWindowExW, GetCursorPos, GetMessageW,
     GetWindowThreadProcessId, HHOOK, HICON, HOOKPROC, HWND_BROADCAST, IsWindow, KillTimer, MSG,
     PostThreadMessageW, RegisterClassW, RegisterWindowMessageW, SendNotifyMessageW, SetTimer,
-    SetWindowsHookExW, UnhookWindowsHookEx, WH_CALLWNDPROC, WM_CONTEXTMENU, WM_COPYDATA,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_NULL, WM_QUIT,
-    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    SetWindowsHookExW, UnhookWindowsHookEx, WH_CALLWNDPROC, WM_COPYDATA, WM_LBUTTONDBLCLK,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_NULL, WM_QUIT, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{HSTRING, PCSTR, PCWSTR, PWSTR, w};
 
@@ -42,8 +42,6 @@ const MARK: usize = 0x4E54_5259;
 /// Icons that animate are passed on no faster than this.
 const SETTLE_MS: u32 = 150;
 const TIMER: usize = 1;
-/// `NIN_SELECT`.
-const SELECT: u32 = 0x400;
 
 /// What a click on an icon is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,11 +72,12 @@ pub fn press(icon: &Icon, press: Press) {
         Press::Right => vec![WM_RBUTTONDOWN, WM_RBUTTONUP],
         Press::Middle => vec![WM_MBUTTONDOWN, WM_MBUTTONUP],
     };
-    // Newer behavior also hears what the click meant.
-    if icon.version >= 3 {
+    // Newer behavior also hears what the click meant; so does an icon that
+    // never told us its behavior.
+    if icon.version.is_none_or(|version| version >= 3) {
         match press {
             Press::Left => messages.push(SELECT),
-            Press::Right => messages.push(WM_CONTEXTMENU),
+            Press::Right => messages.push(CONTEXT_MENU),
             _ => {}
         }
     }
