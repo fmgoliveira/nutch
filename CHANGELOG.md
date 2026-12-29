@@ -4,6 +4,8 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-29
+
 ### Fixed
 
 - A menu opened by right-clicking a tray icon no longer ends up behind the island.
@@ -217,7 +219,8 @@ The first public version.
 - `install.ps1` installs per user, registers the sparse package for notifications, adds Nutch to Installed apps and the Start menu, and starts it with Windows; `uninstall.ps1` removes it.
 - Tray icon and right-click menu in Nutch's own glass.
 
-[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/fmgoliveira/nutch/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/fmgoliveira/nutch/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/fmgoliveira/nutch/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/fmgoliveira/nutch/compare/v0.7.1...v1.0.0
