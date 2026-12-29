@@ -4,6 +4,10 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Fixed
+
+- A menu opened by right-clicking a tray icon no longer ends up behind the island.
+
 ## [1.1.1] - 2026-12-28
 
 ### Fixed

@@ -626,6 +626,9 @@ impl App {
                         menu_of: (button == Button::Right).then(|| tray_icons::process_of(&icon)),
                         own_menu: false,
                     });
+                    if button == Button::Right {
+                        window::menu_of(tray_icons::process_of(&icon));
+                    }
                     tray_icons::press(&icon, press);
                 }
             }

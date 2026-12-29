@@ -1,6 +1,7 @@
 //! The Win32 windows: one island window per monitor and one hidden controller
 //! window that hears about display changes.
 
+use std::cell::Cell;
 use std::sync::OnceLock;
 
 use nutch_core::geometry::Rect;
@@ -14,11 +15,12 @@ use windows::Win32::System::SystemServices::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWLP_USERDATA,
-    GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA,
-    LoadCursorW, MA_NOACTIVATE, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW,
-    RegisterShellHookWindow, RegisterWindowMessageW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, EnumWindows, GWL_EXSTYLE, GWLP_USERDATA,
+    GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+    HWND_TOPMOST, IDC_ARROW, IsWindowVisible, LWA_ALPHA, LoadCursorW, MA_NOACTIVATE,
+    PBT_POWERSETTINGCHANGE, PostMessageW, RegisterClassW, RegisterShellHookWindow,
+    RegisterWindowMessageW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
     WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_COPYDATA, WM_DISPLAYCHANGE,
     WM_DPICHANGED, WM_MOUSEACTIVATE, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE,
     WM_TIMECHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
@@ -246,12 +248,15 @@ impl Window {
     /// windows it owns. Windows only orders topmost windows by who came last,
     /// so one shown or raised after ours covers it until we do this; and the
     /// flag itself can be taken away by another process.
+    ///
+    /// While a menu from the tray is up, it goes just under that instead.
     pub fn raise(&self) {
+        let after = lowest_menu().unwrap_or(HWND_TOPMOST);
         // SAFETY: our own window; no size, position or activation change.
         if let Err(err) = unsafe {
             SetWindowPos(
                 self.0,
-                Some(HWND_TOPMOST),
+                Some(after),
                 0,
                 0,
                 0,
@@ -392,6 +397,54 @@ unsafe extern "system" fn controller_proc(
     }
     // SAFETY: forwards the message exactly as received.
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+}
+
+thread_local! {
+    /// The program of the tray icon last right-clicked, 0 for none.
+    static MENU_OF: Cell<u32> = const { Cell::new(0) };
+}
+
+/// A tray icon of `process` was right-clicked: what it puts always-on-top
+/// stays above the islands.
+pub fn menu_of(process: u32) {
+    // Nutch's islands are its own too; its menu is told by its class.
+    let own = process == std::process::id();
+    MENU_OF.set(if own { 0 } else { process });
+}
+
+/// The lowest menu showing: a system menu, one of Nutch's, or an
+/// always-on-top window of the program named by [`menu_of`].
+fn lowest_menu() -> Option<HWND> {
+    let mut found = HWND::default();
+    // SAFETY: the callback only writes to `found`, which outlives the call.
+    let listed = unsafe { EnumWindows(Some(find_menu), LPARAM((&raw mut found) as isize)) };
+    if let Err(err) = listed {
+        log::debug!("EnumWindows: {err}");
+    }
+    (!found.is_invalid()).then_some(found)
+}
+
+/// Windows are listed from the top down, so the last match is the lowest.
+unsafe extern "system" fn find_menu(window: HWND, found: LPARAM) -> BOOL {
+    let process = MENU_OF.get();
+    // SAFETY: valid out pointer and buffer; a window that has gone answers
+    // with nothing. `found` is the handle `lowest_menu` passed.
+    unsafe {
+        if IsWindowVisible(window).as_bool()
+            && GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0
+        {
+            let mut owner = 0;
+            GetWindowThreadProcessId(window, Some(&mut owner));
+            let mut class = [0u16; 16];
+            let length = GetClassNameW(window, &mut class).max(0) as usize;
+            let class = String::from_utf16_lossy(&class[..length]);
+            // The first is the class of the system's menus.
+            if (process != 0 && owner == process) || class == "#32768" || class == "NutchMenu" {
+                *(found.0 as *mut HWND) = window;
+            }
+        }
+    }
+    true.into()
 }
 
 /// Where the window in front is, if it is always-on-top itself, such as a
