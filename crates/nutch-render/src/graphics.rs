@@ -5,13 +5,14 @@ use windows::Graphics::DirectX::{DirectXAlphaMode, DirectXPixelFormat};
 use windows::UI::Composition::{CompositionDrawingSurface, CompositionGraphicsDevice, Compositor};
 use windows::Win32::Foundation::{HMODULE, POINT};
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1CreateFactory, ID2D1DeviceContext, ID2D1Factory1,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1CreateFactory, ID2D1Device, ID2D1DeviceContext,
+    ID2D1Factory1,
 };
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
 };
-use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGIDevice3};
 use windows::Win32::System::WinRT::Composition::{
     ICompositionDrawingSurfaceInterop, ICompositorInterop,
 };
@@ -19,6 +20,7 @@ use windows::core::{Interface, Result};
 
 pub struct Graphics {
     d3d: ID3D11Device,
+    d2d: ID2D1Device,
     device: CompositionGraphicsDevice,
 }
 
@@ -38,7 +40,18 @@ impl Graphics {
         let interop: ICompositorInterop = compositor.cast()?;
         // SAFETY: the Direct2D device is valid; Composition keeps a reference.
         let device = unsafe { interop.CreateGraphicsDevice(&d2d)? };
-        Ok(Self { d3d, device })
+        Ok(Self { d3d, d2d, device })
+    }
+
+    /// Gives back what Direct2D and the software rasterizer kept from drawing.
+    /// They make it again at the next drawing.
+    pub fn release_caches(&self) {
+        // SAFETY: only drops caches; what is drawn stays.
+        unsafe { self.d2d.ClearResources(0) };
+        if let Ok(dxgi) = self.d3d.cast::<IDXGIDevice3>() {
+            // SAFETY: as above.
+            unsafe { dxgi.Trim() };
+        }
     }
 
     /// For watching device removal.

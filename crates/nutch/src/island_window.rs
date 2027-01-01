@@ -142,6 +142,8 @@ pub struct IslandWindow {
     tint: Option<Rgb>,
     /// The stroke shows a muted call.
     muted: bool,
+    /// Whether the island is open or shows a popup.
+    busy: bool,
     /// While something is dragged, the hit region reaches this many pixels
     /// around the island.
     zone: Option<i32>,
@@ -251,6 +253,7 @@ impl IslandWindow {
             index,
             tint: None,
             muted: false,
+            busy: false,
             expanded_height: tokens::get().size.expanded.min_height,
             activity_height: tokens::get().size.activity.height_single,
             explain_height: tokens::get().size.activity.height_single,
@@ -792,6 +795,14 @@ impl IslandWindow {
             content.pager.rest();
         }
         content.pager.set_open(open);
+        // Back to compact: what the drawing of the larger view kept can go.
+        let busy = matches!(
+            self.state.visible(),
+            Visible::Expanded(_) | Visible::Activity(_)
+        );
+        if std::mem::replace(&mut self.busy, busy) && !busy {
+            ctx.graphics.release_caches();
+        }
         if let Err(err) = content.pager.update(&ctx) {
             log::warn!("pages: {err}");
         }
