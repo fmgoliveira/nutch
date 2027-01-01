@@ -8,20 +8,12 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ### Added
 
-- A "Check now" button for Nutch's own updates in Settings, and a link to it from About.
+- A "Check now" button for Nutch's own updates in Settings, and a link to it from About. The island says what it found.
 
 ### Fixed
 
-- A menu opened from a tray icon now closes when the pointer leaves both it and the island. The menu of a program running as administrator stays.
+- A menu opened from a tray icon now closes when the pointer leaves both it and the island, or when the island closes. The menu of a program running as administrator stays.
 - Less memory held after the island has been open: Nutch lets go of its drawing caches when the island closes. After opening the pages once and taking a screenshot, private memory settled at 21 MB instead of 28 MB in one measurement of each.
-
-### Fixed
-
-- A menu opened from a tray icon in the island closes when the pointer leaves both, or when the island closes.
-
-### Added
-
-- A "Check now" button in the settings for Nutch's own updates. The island says what it found.
 
 ## [1.1.2] - 2026-12-29
 
