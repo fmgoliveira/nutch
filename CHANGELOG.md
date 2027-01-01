@@ -4,6 +4,17 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [1.1.3] - 2027-01-01
+
+### Added
+
+- A "Check now" button for Nutch's own updates in Settings, and a link to it from About.
+
+### Fixed
+
+- A menu opened from a tray icon now closes when the pointer leaves both it and the island. The menu of a program running as administrator stays.
+- Less memory held after the island has been open: Nutch lets go of its drawing caches when the island closes. After opening the pages once and taking a screenshot, private memory settled at 21 MB instead of 28 MB in one measurement of each.
+
 ### Fixed
 
 - A menu opened from a tray icon in the island closes when the pointer leaves both, or when the island closes.
@@ -227,7 +238,8 @@ The first public version.
 - `install.ps1` installs per user, registers the sparse package for notifications, adds Nutch to Installed apps and the Start menu, and starts it with Windows; `uninstall.ps1` removes it.
 - Tray icon and right-click menu in Nutch's own glass.
 
-[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/fmgoliveira/nutch/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/fmgoliveira/nutch/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/fmgoliveira/nutch/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/fmgoliveira/nutch/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/fmgoliveira/nutch/compare/v1.0.0...v1.1.0
