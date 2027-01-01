@@ -4,6 +4,10 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- A "Check now" button in the settings for Nutch's own updates. The island says what it found.
+
 ## [1.1.2] - 2026-12-29
 
 ### Fixed

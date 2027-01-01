@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::sync::OnceLock;
 
 use nutch_core::geometry::Rect;
+use nutch_core::self_update::CHECK_MESSAGE;
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH};
@@ -70,6 +71,8 @@ pub const WM_APP_TASKBAR: u32 = WM_APP + 10;
 /// Posted to the controller when the menu window in `wparam` lost the
 /// keyboard or was told to close.
 pub const WM_APP_MENU_CLOSE: u32 = WM_APP + 12;
+/// Posted to itself by the controller: look for a new Nutch now.
+pub const WM_APP_UPDATE_CHECK: u32 = WM_APP + 14;
 
 /// What `WM_APP_SESSION` reports.
 pub mod session_event {
@@ -364,6 +367,10 @@ unsafe extern "system" fn controller_proc(
             post(hwnd, WM_APP_SESSION, event);
         }
         return LRESULT(1);
+    }
+    if message == CHECK_MESSAGE {
+        post(hwnd, WM_APP_UPDATE_CHECK, 0);
+        return LRESULT(0);
     }
     // The tray icon's callback is sent, not posted, so it is queued here.
     if message == WM_APP_TRAY {

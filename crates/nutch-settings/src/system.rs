@@ -3,10 +3,11 @@
 use std::time::Instant;
 
 use eframe::CreationContext;
+use nutch_core::self_update::CHECK_MESSAGE;
 use nutch_core::tokens::Rgb;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ALREADY_EXISTS, FILETIME, GetLastError, HANDLE, HWND, LPARAM, RECT,
+    CloseHandle, ERROR_ALREADY_EXISTS, FILETIME, GetLastError, HANDLE, HWND, LPARAM, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Dwm::{
     DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -26,8 +27,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LWIN, VK_RWIN};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetWindowThreadProcessId, MONITORINFOF_PRIMARY, SW_RESTORE, SetForegroundWindow,
-    ShowWindow,
+    FindWindowW, GetWindowThreadProcessId, MONITORINFOF_PRIMARY, PostMessageW, SW_RESTORE,
+    SetForegroundWindow, ShowWindow,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
@@ -211,6 +212,17 @@ pub struct Usage {
     pub private_bytes: usize,
     /// Of all cores, since the previous sample.
     pub cpu_percent: Option<f32>,
+}
+
+/// Has the running Nutch look for a new version now. `false` when none is
+/// running.
+pub fn check_for_update() -> bool {
+    // SAFETY: a static class name; the message carries no pointer.
+    unsafe {
+        FindWindowW(w!("NutchController"), None).is_ok_and(|window| {
+            PostMessageW(Some(window), CHECK_MESSAGE, WPARAM(0), LPARAM(0)).is_ok()
+        })
+    }
 }
 
 /// Reads the island process, remembering the last CPU time.

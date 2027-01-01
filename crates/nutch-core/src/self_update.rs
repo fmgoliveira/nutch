@@ -133,6 +133,23 @@ fn read_release(release: &Value, now: Version) -> Option<Release> {
     Some(Release { version, setup })
 }
 
+/// Posted to Nutch's controller window by the settings app to look for a new
+/// version at once (`WM_APP + 13`).
+pub const CHECK_MESSAGE: u32 = 0x8000 + 13;
+
+/// What to say after a check that was asked for. `latest` is `None` when the
+/// check failed; `from_setup` is whether this Nutch can replace itself.
+pub fn verdict(latest: Option<&Release>, now: Version, from_setup: bool) -> String {
+    match latest {
+        None => "Could not check for Nutch updates".into(),
+        Some(release) if release.version <= now => "Nutch is up to date".into(),
+        Some(release) if release.setup.is_none() && from_setup => {
+            format!("Nutch {} is not ready to install yet", release.version)
+        }
+        Some(release) => format!("Nutch {} is there", release.version),
+    }
+}
+
 /// What an update by itself must not interrupt.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Moment {
@@ -177,6 +194,26 @@ pub fn note(text: String) -> Payload {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_what_a_check_found() {
+        let version = |text| Version::parse(text).unwrap();
+        let release = Release {
+            version: version("1.2.0"),
+            setup: None,
+        };
+        let say = |latest, now, from_setup| verdict(latest, version(now), from_setup);
+        assert_eq!(
+            say(None, "1.1.0", true),
+            "Could not check for Nutch updates"
+        );
+        assert_eq!(say(Some(&release), "1.2.0", true), "Nutch is up to date");
+        assert_eq!(say(Some(&release), "1.1.0", false), "Nutch 1.2.0 is there");
+        assert_eq!(
+            say(Some(&release), "1.1.0", true),
+            "Nutch 1.2.0 is not ready to install yet"
+        );
+    }
 
     fn answer(tag: &str, url: &str, digest: &str) -> String {
         format!(

@@ -929,6 +929,8 @@ fn updates(ui: &mut Ui, w: &mut Widgets) {
                 &mut nutch.interval,
             );
             divider(ui);
+            check_now(ui);
+            divider(ui);
             toggle(
                 ui,
                 '\u{E896}',
@@ -980,6 +982,23 @@ fn updates(ui: &mut Ui, w: &mut Widgets) {
                 );
             },
         );
+    });
+}
+
+/// Asks the running Nutch to look at once; it says what it found.
+fn check_now(ui: &mut Ui) {
+    let id = ui.scope_id().with("check now");
+    let missing = ui.data(|data| data.get_temp::<bool>(id)) == Some(true);
+    let help = if missing {
+        "Nutch is not running"
+    } else {
+        "Nutch says on the island what it found"
+    };
+    row(ui, '\u{E72C}', "Check now", help, |ui| {
+        if ui.button("Check now").clicked() {
+            let sent = crate::system::check_for_update();
+            ui.data_mut(|data| data.insert_temp(id, !sent));
+        }
     });
 }
 

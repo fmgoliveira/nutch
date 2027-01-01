@@ -2834,6 +2834,12 @@ impl App {
                     }
                     return true;
                 }
+                window::WM_APP_UPDATE_CHECK => {
+                    if let Some(commands) = &self.commands.self_update {
+                        commands.check();
+                    }
+                    return true;
+                }
                 window::WM_APP_SECOND_LAUNCH => {
                     open_settings(None);
                     return true;

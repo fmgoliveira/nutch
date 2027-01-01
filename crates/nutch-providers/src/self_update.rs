@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use nutch_core::msg::Msg;
 use nutch_core::provider::{Demand, Provider, ProviderConfig, Result};
-use nutch_core::self_update::{Attempt, Release, Setup, Version, parse_release};
+use nutch_core::self_update::{Attempt, Release, Setup, Version, parse_release, verdict};
 use nutch_core::updates::{Package, Source};
 use ring::digest::{Context, SHA256};
 use serde::{Deserialize, Serialize};
@@ -36,6 +36,7 @@ const SHORTEST: u64 = 3600;
 enum Signal {
     Awake(bool),
     Install,
+    Check,
     Stop,
 }
 
@@ -43,6 +44,11 @@ enum Signal {
 pub struct Commands(Sender<Signal>);
 
 impl Commands {
+    /// Looks for a new version now and says what it found.
+    pub fn check(&self) {
+        let _ = self.0.send(Signal::Check);
+    }
+
     /// Starts the installer, which closes Nutch and starts the new one.
     pub fn install(&self) {
         // The thread ends only with the provider.
@@ -195,8 +201,16 @@ fn run(interval: u64, auto: bool, tx: &Sender<Msg>, receiver: &Receiver<Signal>)
         .map(|_| unix_now() + SETTLE);
     let mut awake = false;
     let mut started = false;
+    // Someone waits to hear what the next check finds.
+    let mut asked = false;
+    let say = |latest: Option<&Release>| {
+        let text = verdict(latest, now, from_setup());
+        tx.send(Msg::UpdateNote(text)).is_ok()
+    };
     loop {
-        let signal = if awake {
+        let signal = if asked {
+            Err(RecvTimeoutError::Timeout)
+        } else if awake {
             let next = fetch.map_or(check, |fetch| fetch.min(check));
             // The wall clock, since the machine may have slept meanwhile.
             receiver.recv_timeout(Duration::from_secs(next.saturating_sub(unix_now())))
@@ -206,6 +220,10 @@ fn run(interval: u64, auto: bool, tx: &Sender<Msg>, receiver: &Receiver<Signal>)
         match signal {
             Ok(Signal::Awake(now)) => awake = now,
             Ok(Signal::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+            Ok(Signal::Check) => {
+                asked = true;
+                check = 0;
+            }
             Ok(Signal::Install) => {
                 let Some(wanted) = release.as_ref().filter(|_| !started) else {
                     continue;
@@ -233,9 +251,15 @@ fn run(interval: u64, auto: bool, tx: &Sender<Msg>, receiver: &Receiver<Signal>)
                         Err(err) => {
                             log::info!("self update: {err}");
                             check = unix_now() + RETRY;
+                            if std::mem::take(&mut asked) && !say(None) {
+                                return;
+                            }
                             continue;
                         }
                     };
+                if std::mem::take(&mut asked) && !say(found.as_ref()) {
+                    return;
+                }
                 check = unix_now() + pause(&found);
                 write_cache(
                     CACHE,
