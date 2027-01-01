@@ -4,6 +4,10 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Fixed
+
+- A menu opened from a tray icon in the island closes when the pointer leaves both, or when the island closes.
+
 ### Added
 
 - A "Check now" button in the settings for Nutch's own updates. The island says what it found.

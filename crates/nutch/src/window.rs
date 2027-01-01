@@ -1,7 +1,7 @@
 //! The Win32 windows: one island window per monitor and one hidden controller
 //! window that hears about display changes.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::OnceLock;
 
 use nutch_core::geometry::Rect;
@@ -73,6 +73,9 @@ pub const WM_APP_TASKBAR: u32 = WM_APP + 10;
 pub const WM_APP_MENU_CLOSE: u32 = WM_APP + 12;
 /// Posted to itself by the controller: look for a new Nutch now.
 pub const WM_APP_UPDATE_CHECK: u32 = WM_APP + 14;
+/// Posted to the controller with the screen position of the pointer, while a
+/// tray menu is watched.
+pub const WM_APP_POINTER: u32 = WM_APP + 15;
 
 /// What `WM_APP_SESSION` reports.
 pub mod session_event {
@@ -254,7 +257,7 @@ impl Window {
     ///
     /// While a menu from the tray is up, it goes just under that instead.
     pub fn raise(&self) {
-        let after = lowest_menu().unwrap_or(HWND_TOPMOST);
+        let after = menus().last().copied().unwrap_or(HWND_TOPMOST);
         // SAFETY: our own window; no size, position or activation change.
         if let Err(err) = unsafe {
             SetWindowPos(
@@ -409,49 +412,71 @@ unsafe extern "system" fn controller_proc(
 thread_local! {
     /// The program of the tray icon last right-clicked, 0 for none.
     static MENU_OF: Cell<u32> = const { Cell::new(0) };
+    /// What it had always-on-top before that click, which is no menu.
+    static BEFORE: RefCell<Vec<isize>> = const { RefCell::new(Vec::new()) };
 }
 
 /// A tray icon of `process` was right-clicked: what it puts always-on-top
-/// stays above the islands.
+/// from now on is its menu.
 pub fn menu_of(process: u32) {
     // Nutch's islands are its own too; its menu is told by its class.
     let own = process == std::process::id();
     MENU_OF.set(if own { 0 } else { process });
+    BEFORE.take();
+    let there = menus().iter().map(|menu| menu.0 as isize).collect();
+    BEFORE.set(there);
 }
 
-/// The lowest menu showing: a system menu, one of Nutch's, or an
-/// always-on-top window of the program named by [`menu_of`].
-fn lowest_menu() -> Option<HWND> {
-    let mut found = HWND::default();
+/// The menus showing, from the top down: system menus, Nutch's, and the
+/// new always-on-top windows of the program named by [`menu_of`].
+pub fn menus() -> Vec<HWND> {
+    let mut found: Vec<HWND> = Vec::new();
     // SAFETY: the callback only writes to `found`, which outlives the call.
     let listed = unsafe { EnumWindows(Some(find_menu), LPARAM((&raw mut found) as isize)) };
     if let Err(err) = listed {
         log::debug!("EnumWindows: {err}");
     }
-    (!found.is_invalid()).then_some(found)
+    found
 }
 
-/// Windows are listed from the top down, so the last match is the lowest.
 unsafe extern "system" fn find_menu(window: HWND, found: LPARAM) -> BOOL {
-    let process = MENU_OF.get();
-    // SAFETY: valid out pointer and buffer; a window that has gone answers
-    // with nothing. `found` is the handle `lowest_menu` passed.
-    unsafe {
-        if IsWindowVisible(window).as_bool()
-            && GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0
-        {
-            let mut owner = 0;
-            GetWindowThreadProcessId(window, Some(&mut owner));
-            let mut class = [0u16; 16];
-            let length = GetClassNameW(window, &mut class).max(0) as usize;
-            let class = String::from_utf16_lossy(&class[..length]);
-            // The first is the class of the system's menus.
-            if (process != 0 && owner == process) || class == "#32768" || class == "NutchMenu" {
-                *(found.0 as *mut HWND) = window;
-            }
+    // SAFETY: a valid out pointer; a window that has gone answers with
+    // nothing.
+    let (shown, topmost, owner) = unsafe {
+        let mut owner = 0;
+        GetWindowThreadProcessId(window, Some(&mut owner));
+        (
+            IsWindowVisible(window).as_bool(),
+            GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0,
+            owner,
+        )
+    };
+    if shown && topmost {
+        let class = class_of(window);
+        let of_program = owner == MENU_OF.get()
+            && owner != 0
+            && BEFORE.with_borrow(|before| !before.contains(&(window.0 as isize)));
+        // The first is the class of the system's menus.
+        if of_program || class == "#32768" || class == "NutchMenu" {
+            // SAFETY: `found` is the list `menus` passed.
+            unsafe { (*(found.0 as *mut Vec<HWND>)).push(window) };
         }
     }
     true.into()
+}
+
+pub fn class_of(window: HWND) -> String {
+    let mut class = [0u16; 16];
+    // SAFETY: a valid buffer.
+    let length = unsafe { GetClassNameW(window, &mut class) }.max(0) as usize;
+    String::from_utf16_lossy(&class[..length])
+}
+
+/// Whether a point of the screen is on `window`.
+pub fn covers(window: HWND, x: i32, y: i32) -> bool {
+    rect_of(window).is_some_and(|at| {
+        (at.x..at.x + at.width).contains(&x) && (at.y..at.y + at.height).contains(&y)
+    })
 }
 
 /// Where the window in front is, if it is always-on-top itself, such as a

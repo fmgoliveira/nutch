@@ -5,6 +5,7 @@ mod flavour;
 mod phone;
 mod popups;
 mod timer;
+mod tray_menu;
 
 pub use timer::now as timer_now;
 
@@ -263,6 +264,7 @@ struct App {
     /// The island taking typed text, and the window that has the keyboard.
     typing: Option<(usize, TextInput)>,
     pinned: Option<Pinned>,
+    tray_menu: Option<tray_menu::Watch>,
     /// The open menu, with the drawing device it made if there was none.
     menu: Option<(menu::Popup, Option<Paint>)>,
     /// The lock keys as last read.
@@ -320,6 +322,7 @@ impl App {
         self.unwatch_apps();
         self.held = None;
         self.pinned = None;
+        self.tray_menu = None;
         if let Some((_, input)) = self.typing.take() {
             input.close();
         }
@@ -628,6 +631,7 @@ impl App {
                     });
                     if button == Button::Right {
                         window::menu_of(tray_icons::process_of(&icon));
+                        self.watch_tray_menu(self.island_under_pointer());
                     }
                     tray_icons::press(&icon, press);
                 }
@@ -1398,6 +1402,13 @@ impl App {
         if was_open && self.islands.get(island).is_some_and(|w| !w.expanded()) {
             if self.pinned.as_ref().is_some_and(|pin| pin.island == island) {
                 self.pinned = None;
+            }
+            if self
+                .tray_menu
+                .as_ref()
+                .is_some_and(|w| w.island() == island)
+            {
+                self.close_tray_menu();
             }
             // Nobody looks at the lists any more.
             if let Some(network) = &self.commands.network
@@ -2834,6 +2845,10 @@ impl App {
                     }
                     return true;
                 }
+                window::WM_APP_POINTER => {
+                    self.tray_menu_pointer(message.wParam.0 as i32, message.lParam.0 as i32);
+                    return true;
+                }
                 window::WM_APP_UPDATE_CHECK => {
                     if let Some(commands) = &self.commands.self_update {
                         commands.check();
@@ -2994,6 +3009,7 @@ impl App {
                 self.check_timer();
             }
             phone::PAIRING_TIMER => self.pairing_over(),
+            tray_menu::TRAY_MENU_TIMER => self.close_tray_menu(),
             ACTIVITY_TIMER => {
                 let now = self.now_ms();
                 self.scheduler.tick(now);
@@ -3122,6 +3138,7 @@ pub fn run(config: Config, config_error: Option<ConfigError>) -> Result<()> {
         tray: None,
         held: None,
         pinned: None,
+        tray_menu: None,
         typing: None,
         announced: None,
         update_ready: false,
