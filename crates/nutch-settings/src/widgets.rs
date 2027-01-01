@@ -39,6 +39,8 @@ type Search = Receiver<Result<Vec<Found>, String>>;
 pub struct State {
     /// The page that is open; none is the list of them.
     pub open: Option<Sub>,
+    /// The page was opened from elsewhere, to be shown from its top.
+    pub to_top: bool,
     query: String,
     /// A search under way.
     waiting: Option<Search>,
@@ -1295,6 +1297,9 @@ fn index(ui: &mut Ui, open: &mut Option<Sub>) {
 }
 
 pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
+    if std::mem::take(&mut state.to_top) {
+        ui.scroll_to_cursor(Some(egui::Align::TOP));
+    }
     let w = &mut config.widgets;
     match state.open {
         None => index(ui, &mut state.open),

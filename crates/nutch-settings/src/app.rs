@@ -331,7 +331,13 @@ impl Settings {
             Page::Phone => phone::page(ui, config, &mut self.phone),
             Page::Activities => activities::page(ui, config),
             Page::Monitors => pages::monitors(ui, config, &self.monitors),
-            Page::About => pages::about(ui, self.usage),
+            Page::About => {
+                if pages::about(ui, self.usage) {
+                    self.page = Page::Widgets;
+                    self.widgets.open = Some(widgets::Sub::Updates);
+                    self.widgets.to_top = true;
+                }
+            }
         }
         ui.add_space(24.0);
     }

@@ -6,7 +6,8 @@ use eframe::egui::{
 use nutch_core::config::{AppMode, AppRule, Config, Shape};
 
 use crate::controls::{
-    card, choice, choice_control, divider, duration, hotkey, number, row, section, switch, toggle,
+    card, choice, choice_control, divider, duration, hotkey, link, number, row, section, switch,
+    toggle,
 };
 use crate::fields::typed;
 use crate::system::{self, Monitor, Usage};
@@ -551,8 +552,9 @@ fn stat(ui: &mut Ui, caption: &str, value: &str) {
     });
 }
 
-pub fn about(ui: &mut Ui, usage: Option<Usage>) {
-    section(ui, "", |ui| {
+/// Returns whether the page of Nutch's updates was asked for.
+pub fn about(ui: &mut Ui, usage: Option<Usage>) -> bool {
+    let updates = section(ui, "", |ui| {
         row(
             ui,
             '\u{E946}',
@@ -560,6 +562,14 @@ pub fn about(ui: &mut Ui, usage: Option<Usage>) {
             concat!("Version ", env!("CARGO_PKG_VERSION")),
             |_| {},
         );
+        divider(ui);
+        link(
+            ui,
+            '\u{E895}',
+            "Updates",
+            "Check now, and how often Nutch looks",
+        )
+        .clicked()
     });
     ui.add_space(10.0);
     ui.label(RichText::new("Island process").font(theme::semibold(14.0)));
@@ -567,7 +577,7 @@ pub fn about(ui: &mut Ui, usage: Option<Usage>) {
         card(ui, |ui| {
             ui.label("Nutch is not running.");
         });
-        return;
+        return updates;
     };
     ui.columns(2, |columns| {
         let memory = format!("{:.1} MB", usage.private_bytes as f64 / 1048576.0);
@@ -578,4 +588,5 @@ pub fn about(ui: &mut Ui, usage: Option<Usage>) {
         );
         stat(&mut columns[1], "CPU", &cpu);
     });
+    updates
 }
