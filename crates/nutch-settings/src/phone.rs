@@ -168,6 +168,12 @@ pub fn page(ui: &mut Ui, config: &mut Config, state: &mut State) {
                 &mut phone.notifications,
             ),
             (
+                '\u{E8C8}',
+                "Hide duplicates",
+                "A message that Windows shows too is listed once",
+                &mut phone.hide_duplicates,
+            ),
+            (
                 '\u{E77F}',
                 "Clipboard",
                 "Text copied on one is there on the other",

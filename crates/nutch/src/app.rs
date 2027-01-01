@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use chrono::{Local, Timelike};
 use nutch_core::accent;
 use nutch_core::action::Action;
-use nutch_core::activity::{DropTo, Kind, Payload, Scheduler};
+use nutch_core::activity::{self, DropTo, Kind, Payload, Scheduler};
 use nutch_core::bluetooth::{self, Bluetooth};
 use nutch_core::brightness::targets;
 use nutch_core::call::Call;
@@ -47,6 +47,7 @@ use nutch_core::shape::Variant;
 use nutch_core::store::{Audio, Pixels, Store};
 use nutch_core::surface::wants_acrylic;
 use nutch_core::tokens::{self, Rgb};
+use nutch_core::twins::Twins;
 use nutch_core::updates::{self, Package, Source};
 use nutch_core::workspaces;
 use nutch_providers::audio;
@@ -253,6 +254,8 @@ struct App {
     seen: BTreeSet<u32>,
     /// An Inbox was on screen when last asked.
     looking: bool,
+    /// The messages that both the PC and the phone tell of.
+    twins: Twins,
     /// Notifications asked to be removed that Windows may still list.
     dismissed: BTreeSet<u32>,
     /// The day the updates were last summed up.
@@ -754,12 +757,25 @@ impl App {
         // Do not disturb keeps the popups away, unless it is the Nutch-only
         // flavour; the Inbox has them either way.
         let quiet = self.store.dnd == Some(true) && !self.store.dnd_popups;
-        if quiet || self.islands.iter().any(|w| w.showing(View::Inbox)) {
+        if quiet {
             return;
         }
+        let watched = self.islands.iter().any(|w| w.showing(View::Inbox));
         for new in notifications::arrived(before.list(), inbox.list()) {
-            if self.offer_code(&new.title, &new.body, &new.app_name) {
+            if watched {
+                self.twins.tell(new.id);
                 continue;
+            }
+            // The phone has said it already (D58).
+            if self.twins.twin_told(new.id) {
+                continue;
+            }
+            if self.offer_code(&new.title, &new.body, &new.app_name) {
+                self.twins.tell(new.id);
+                continue;
+            }
+            if activity::rules(Kind::Notification, &self.config).is_some() {
+                self.twins.tell(new.id);
             }
             self.activity(
                 Kind::Notification,
@@ -2472,7 +2488,11 @@ impl App {
             self.timer_saw_flavour();
         }
         self.timer_reconfigured(&config);
+        let hides = self.config.widgets.phone.hide_duplicates;
         self.config = config;
+        if self.config.widgets.phone.hide_duplicates != hides {
+            self.show_inbox();
+        }
         if self.store.caffeine {
             self.set_caffeine(true);
         }
@@ -3145,6 +3165,7 @@ pub fn run(config: Config, config_error: Option<ConfigError>) -> Result<()> {
         summing: false,
         seen: BTreeSet::new(),
         looking: false,
+        twins: Twins::default(),
         dismissed: BTreeSet::new(),
         menu: None,
         scheduler: Scheduler::default(),

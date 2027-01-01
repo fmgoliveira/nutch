@@ -49,6 +49,7 @@ pub mod timer;
 pub mod tokens;
 pub mod traffic;
 pub mod tray;
+pub mod twins;
 pub mod updates;
 pub mod weather;
 pub mod wifi;

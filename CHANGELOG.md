@@ -4,6 +4,10 @@ All notable changes to Nutch are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Fixed
+
+- A message that reaches both the PC and the linked phone, such as one on WhatsApp, is listed once in the Inbox and pops up once. The switch is "Hide duplicates" on the settings app's Phone page (`widgets.phone.hide_duplicates`, on by default).
+
 ## [1.1.3] - 2027-01-01
 
 ### Added

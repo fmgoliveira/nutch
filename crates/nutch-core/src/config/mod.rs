@@ -771,6 +771,8 @@ pub struct Phone {
     /// How the phone shows this computer; empty for the computer's name.
     pub name: String,
     pub notifications: bool,
+    /// A notification that Windows shows too is listed and popped up once.
+    pub hide_duplicates: bool,
     pub clipboard: bool,
     pub files: bool,
     pub music: bool,
@@ -791,6 +793,7 @@ impl Default for Phone {
             enabled: true,
             name: String::new(),
             notifications: true,
+            hide_duplicates: true,
             clipboard: true,
             files: true,
             music: true,

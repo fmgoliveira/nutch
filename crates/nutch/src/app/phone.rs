@@ -2,10 +2,11 @@
 //! looks like, its share of the Inbox, and the files and the network that go
 //! between it and Windows.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use nutch_core::action::Action;
-use nutch_core::activity::{DropTo, Kind, Payload};
+use nutch_core::activity::{self, DropTo, Kind, Payload};
 use nutch_core::config::{self, View};
 use nutch_core::island::Event;
 use nutch_core::notifications::{self, Inbox};
@@ -372,7 +373,15 @@ impl App {
         let watched = [View::Inbox, View::Phone];
         let watched =
             |w: &crate::island_window::IslandWindow| watched.iter().any(|v| w.showing(*v));
-        if self.is_quiet() || self.islands.iter().any(watched) {
+        if self.is_quiet() {
+            return;
+        }
+        if self.islands.iter().any(watched) {
+            self.twins.tell(number);
+            return;
+        }
+        // The PC has said it already (D58).
+        if self.twins.twin_told(number) {
             return;
         }
         let phones = self.store.phone.clone();
@@ -387,7 +396,11 @@ impl App {
         };
         let body = notifications::flat(&said.text);
         if self.offer_code(title, &body, &said.app) {
+            self.twins.tell(number);
             return;
+        }
+        if activity::rules(Kind::PhoneNotification, &self.config).is_some() {
+            self.twins.tell(number);
         }
         self.activity(
             Kind::PhoneNotification,
@@ -403,7 +416,25 @@ impl App {
     pub(super) fn show_inbox(&mut self) {
         let ours = self.phone.windows.as_ref();
         let ours = ours.map(|inbox| inbox.without(&self.dismissed));
-        self.store.notifications = notifications::with_phone(ours, self.store.phone.inbox());
+        // What the PC tells of too is listed once (D58).
+        let hidden = if self.config.widgets.phone.hide_duplicates && self.phone.link.is_some() {
+            let pc = self.phone.windows.as_ref().map_or(&[][..], Inbox::list);
+            self.twins.see(pc, &self.store.phone)
+        } else {
+            self.twins.clear();
+            BTreeSet::new()
+        };
+        let mut theirs = self.store.phone.inbox();
+        theirs.retain(|n| !hidden.contains(&n.id));
+        self.store.notifications = notifications::with_phone(ours, theirs);
+        // Read in the phone's entry is read. Those resent as seen already do
+        // not count: nobody looked.
+        for (pc, number) in self.twins.pairs() {
+            let said = self.store.phone.numbered(number);
+            if self.seen.contains(&number) && said.is_some_and(|(_, n)| !n.silent) {
+                self.seen.insert(pc);
+            }
+        }
         let inbox = self.store.notifications.as_ref();
         self.store.unread =
             inbox.is_some_and(|inbox| notifications::unread(inbox.list(), &self.seen));

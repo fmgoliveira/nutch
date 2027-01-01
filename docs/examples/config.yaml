@@ -133,6 +133,7 @@ widgets:               # per-widget options; each widget issue defines its block
     enabled: true                # nothing runs until a phone is linked
     name: ""                     # this PC on the phone; empty = the computer's name
     notifications: true
+    hide_duplicates: true        # a message that Windows shows too is listed once
     clipboard: true
     files: true
     music: true
