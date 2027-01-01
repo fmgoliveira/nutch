@@ -25,3 +25,16 @@ the same list through `DevCreateObjectQuery` keeps 0.4 and finds the same paired
 Also measured, and left alone: `winget upgrade` (0.05), 20 rebuilds of the islands (3),
 15 restarts of each provider (under 0.8 each), trimming the heaps with
 `HeapOptimizeResources` (gave back 0.2 at most).
+
+## Drawing caches (2027-01-01, 1.1.2)
+
+Direct2D and the software rasterizer kept what they made for the larger views. One tour of the
+pages and a screenshot, measured the same way before and after, private bytes in MiB:
+
+| Build | At rest | Highest | Two minutes after the tour |
+|---|---|---|---|
+| 1.1.2 | 19.2 | 28.1 | 27.9 |
+| with `release_caches` on the way back to compact | 17.8 | 26.4 | 21.4 |
+
+The private working set ended at 19.5 before and 16.8 after. The climb to 33 seen after days of
+use was not reproduced, so it is not proven gone.
