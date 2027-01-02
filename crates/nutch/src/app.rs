@@ -3023,6 +3023,7 @@ impl App {
                 self.watch_sessions();
             }
             phone::HOTSPOT_TIMER => self.hotspot_timeout(),
+            phone::TWINS_TIMER => self.twins_timeout(),
             timer::TIMER_END => {
                 // SAFETY: this countdown fires once.
                 let _ = unsafe { KillTimer(controller, timer::TIMER_END) };

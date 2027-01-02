@@ -38,6 +38,9 @@ const JOINING_MS: u32 = 20_000;
 pub const PAIRING_TIMER: usize = 13;
 const PAIRING_MS: u32 = 5 * 60_000;
 
+/// One-shot controller timer that lists a phone's copy again.
+pub const TWINS_TIMER: usize = 17;
+
 /// Battery levels to warn at unless the config has others.
 const LOW_AT: [u8; 1] = [20];
 
@@ -418,8 +421,13 @@ impl App {
         let ours = ours.map(|inbox| inbox.without(&self.dismissed));
         // What the PC tells of too is listed once (D58).
         let hidden = if self.config.widgets.phone.hide_duplicates && self.phone.link.is_some() {
-            let pc = self.phone.windows.as_ref().map_or(&[][..], Inbox::list);
-            self.twins.see(pc, &self.store.phone)
+            let now = self.now_ms();
+            let pc = self.phone.windows.as_ref().map(Inbox::list);
+            let (hidden, again) = self.twins.see(pc, &self.store.phone, now);
+            if let Some(again) = again {
+                self.arm(TWINS_TIMER, again.saturating_sub(now) as u32);
+            }
+            hidden
         } else {
             self.twins.clear();
             BTreeSet::new()
@@ -434,12 +442,22 @@ impl App {
             if self.seen.contains(&number) && said.is_some_and(|(_, n)| !n.silent) {
                 self.seen.insert(pc);
             }
+            // Nor does the phone's copy light the bell when it comes back.
+            if self.seen.contains(&pc) {
+                self.seen.insert(number);
+            }
         }
         let inbox = self.store.notifications.as_ref();
         self.store.unread =
             inbox.is_some_and(|inbox| notifications::unread(inbox.list(), &self.seen));
         self.refresh();
         self.mark_read();
+    }
+
+    /// The PC's copy of a hidden one has been gone long enough.
+    pub(super) fn twins_timeout(&mut self) {
+        self.stop_timer(TWINS_TIMER);
+        self.show_inbox();
     }
 
     /// Takes notifications off the Inbox at once, and asks Windows and the
@@ -458,6 +476,7 @@ impl App {
             .filter(|_| !ours.is_empty())
         {
             self.dismissed.extend(&ours);
+            self.twins.dismiss(&ours);
             commands.dismiss(ours);
             self.show_inbox();
         }
